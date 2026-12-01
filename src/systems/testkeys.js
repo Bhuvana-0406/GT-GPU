@@ -12,20 +12,19 @@ export function setupTestKeys(game) {
     game.player.enterCar(car);
   };
   // pose on a street edge nearest (x,z), heading toward (hx,hz)
-  const lanePoseToward = (x, z, hx, hz, back) => {
+  const lanePoseToward = (x, z, hx, hz, back, inner) => {
     const n = net.nearestEdge(x, z, 40);
     const fwd = (hx - x) * n.dx + (hz - z) * n.dz >= 0;
     const dir = n.e.oneway ? 1 : fwd ? 1 : -1;
     const s = (dir > 0 ? n.s : n.e.len - n.s) - (back || 0);
-    return net.lanePose(n.e, dir, net.lanesFor(n.e, dir) - 1, Math.max(1, s), {});
+    return net.lanePose(n.e, dir, inner ? 0 : net.lanesFor(n.e, dir) - 1, Math.max(1, s), {});
   };
   input.onKey(async (code) => {
     if (code === 'Digit1') {
       // founder beside the parked car on the long 2nd Street straight (Tehama -> Folsom), facing SE
-      const p = lanePoseToward(130, 38, 300, 210);
+      const p = lanePoseToward(130, 38, 300, 210, 0, true);
       const car = game.parkedCar;
       if (game.player.car) game.player.exitCar();
-      const off = 0.9; p.x += -p.fz * off; p.z += p.fx * off;
       car.teleport(p.x, p.z, Math.atan2(p.fx, p.fz));
       const fx = p.x + -p.fz * 2.8 - p.fx * 1.5, fz = p.z + p.fx * 2.8 - p.fz * 1.5;
       game.founder.teleport(fx, groundY(fx, fz) ?? p.y, fz, Math.atan2(p.fx, p.fz));
@@ -35,7 +34,7 @@ export function setupTestKeys(game) {
     if (code === 'Digit2') {
       // medium-heat wheeled chase: in the car on 2nd St, ~50 m before the wide Folsom intersection (90 deg)
       const inter = { x: 197.96, z: 103.34 };
-      const p = lanePoseToward(162, 68, inter.x, inter.z);
+      const p = lanePoseToward(162, 68, inter.x, inter.z, 0, true);
       putInCar(game.parkedCar, p.x, p.z, Math.atan2(p.fx, p.fz));
       game.rig.yaw = Math.atan2(p.fx, p.fz);
       game.heat.heat = 2.5; game.heat.unseenT = 0;

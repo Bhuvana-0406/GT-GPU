@@ -8,7 +8,7 @@ import { Vehicle } from '../entities/vehicle.js';
 import { LaneAI } from './traffic.js';
 
 export const CAST = {
-  vc: { name: 'Vance Capitale · VC', avatar: 'business-male-01', idle: 'm-idle-neutral-03', talk: 'm-gestic-talk-self-assured-01', color: '#3EE6FF' },
+  vc: { name: 'Vance Capitale · VC', avatar: 'business-male-01', idle: 'm-idle-neutral-03', talk: 'm-gestic-talk-neutral-02', color: '#3EE6FF' },
   anon: { name: '@gpu_whale · anon', avatar: 'male-adult-04', idle: 'm-idle-look-around-01', talk: 'm-gestic-talk-nervous-01', color: '#9B6BFF' },
   hype: { name: 'Blaze · hype beast', avatar: 'male-adult-07', idle: 'm-idle-shake-leg-01', talk: 'm-gestic-talk-excited-01', color: '#FF5A5F' },
   recruiter: { name: 'Priya Poach · recruiter', avatar: 'business-female-01', idle: 'f-idle-neutral-04', talk: 'f-gestic-talk-self-assured-01', color: '#F2C14E' },
@@ -34,7 +34,7 @@ export class Missions {
     const s = this.spawn, g = this.g;
     const vcP = this.along(15, 1.3);
     this.npcs.vc = await NPC.create(g.scene, CAST.vc, vcP.x, vcP.z, Math.atan2(-s.fx, -s.fz) + 0.6);
-    const gp = this.along(40, -(s.half * 2 + 3.9));
+    const gp = this.along(26, -(s.half * 2 + 3.9));
     this.dockGPU = await Loot.create(g.scene, gp.x, gp.z);
     this.loot.push(this.dockGPU);
     // HQ garage: down the spawn street, then a few blocks (≈260 m)

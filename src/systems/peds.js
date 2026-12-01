@@ -34,6 +34,34 @@ export class FootGraph {
       this.edges.push(edge);
       for (const n of [e.from, e.to]) { if (!this.adj.has(n)) this.adj.set(n, []); this.adj.get(n).push(edge); }
     }
+    // Streets tagged with sidewalks but without a mapped footway nearby get a kerbside walk line
+    // (middle of the curbed sidewalk); its ends join the nearest footway node when one is close.
+    const nodeList = [...this.adj.keys()].map((k) => ({ k, p: nodes.get(k) })).filter((n) => n.p);
+    const nearNode = (x, z, r) => { let b = null, bd = r; for (const n of nodeList) { const d = Math.hypot(n.p[0] - x, n.p[2] - z); if (d < bd) { bd = d; b = n.k; } } return b; };
+    for (const se of net.edges) {
+      if (se.len < 20 || se.cls === 'service') continue;
+      for (const side of [1, -1]) {
+        const pts = [];
+        const n = Math.max(2, Math.ceil(se.len / 6));
+        let bad = 0;
+        for (let k = 0; k <= n; k++) {
+          const q = net.sample(se, (se.len * k) / n, {});
+          const x = q.x - q.dz * side * (se.half + 1.9), z = q.z + q.dx * side * (se.half + 1.9);
+          if (net.insideBuilding(x, z, 0.3)) bad++;
+          pts.push({ x, z });
+        }
+        if (bad > 0) continue;
+        const mid = pts[Math.floor(pts.length / 2)];
+        if (this.edges.some((e) => !e.crossing && e.pts.some((p) => Math.hypot(p.x - mid.x, p.z - mid.z) < 3.5))) continue;
+        let L = 0; const cum = [0];
+        for (let i = 1; i < pts.length; i++) { L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); cum.push(L); }
+        const a = pts[0], b = pts[pts.length - 1];
+        const from = nearNode(a.x, a.z, 8) || `kerb:${se.id}:${side}:a`, to = nearNode(b.x, b.z, 8) || `kerb:${se.id}:${side}:b`;
+        const edge = { from, to, pts, cum, len: L, crossing: false, kerb: true };
+        this.edges.push(edge);
+        for (const nn of [from, to]) { if (!this.adj.has(nn)) this.adj.set(nn, []); this.adj.get(nn).push(edge); }
+      }
+    }
     this.sidewalks = this.edges.filter((e) => !e.crossing && e.len > 12);
   }
   sample(e, s, out) {
@@ -78,6 +106,15 @@ export class Ped {
   }
   fixedUpdate(dt, graph, filter) {
     const e = this.edge;
+    if (this.loiter) {
+      const t = this.body.translation();
+      this.vy = this.grounded ? -1 : this.vy - 9.81 * dt;
+      this.kcc.computeColliderMovement(this.collider, { x: 0, y: this.vy * dt, z: 0 }, undefined, filter);
+      const m = this.kcc.computedMovement(); this.grounded = this.kcc.computedGrounded();
+      this.body.setNextKinematicTranslation({ x: t.x, y: t.y + m.y, z: t.z });
+      this.prev.copy(this.cur); this.cur.set(t.x, t.y + m.y - HALF - RADIUS - OFF, t.z); this.planar = 0;
+      return;
+    }
     const target = graph.sample(e, this.s + this.dir * 1.2, _t);
     const t = this.body.translation();
     const dx = target.x - t.x, dz = target.z - t.z, d = Math.hypot(dx, dz) || 1;
@@ -122,9 +159,10 @@ export class Peds {
     this.filter = groups(ALL, G.STATIC | G.BOUNDARY | G.CAR | G.PLAYER | G.PROP);
     this.timer = 0;
   }
-  pickSpot(center, minD, maxD, avoidVisible) {
+  pickSpot(center, minD, maxD, avoidVisible, fwd) {
     const sw = this.graph.sidewalks.filter((e) => {
       const a = e.pts[0];
+      if (fwd) { const m = e.pts[Math.floor(e.pts.length / 2)]; const dx = m.x - center.x, dz = m.z - center.z, d = Math.hypot(dx, dz) || 1; if ((dx * fwd.x + dz * fwd.z) / d < 0.75) return false; }
       return Math.hypot(a.x - center.x, a.z - center.z) < maxD + e.len;
     });
     if (!sw.length) return null;
@@ -134,19 +172,26 @@ export class Peds {
       const p = this.graph.sample(e, s, {});
       const d = Math.hypot(p.x - center.x, p.z - center.z);
       if (d < minD || d > maxD) continue;
+      if (fwd && ((p.x - center.x) * fwd.x + (p.z - center.z) * fwd.z) / d < 0.8) continue;
       if (avoidVisible && this.g.isVisible(p.x, p.z) && d < 70) continue;
       return { e, s };
     }
     return null;
   }
-  async fill(center) {
+  async fill(center, fwd) {
     // load avatar types one at a time (big files), then fill; half of them near the spawn sidewalk
     for (let i = 0; i < this.count; i++) {
-      const sp = this.pickSpot(center, 4, i < this.count * 0.6 ? 45 : TUNE.pedRing, false);
+      const hero = i < 12 && fwd;
+      const sp = this.pickSpot(center, hero ? 7 : 4, hero ? 55 : TUNE.pedRing, false, hero ? fwd : null);
       if (!sp) continue;
       try {
-        const p = await Ped.create(this.g.scene, PED_TYPES[i % PED_TYPES.length], sp.e, sp.s, Math.random() < 0.5 ? 1 : -1);
-        p.yaw = Math.random() * 6; this.list.push(p); if (window.__pedlog) console.log('ped', i, (performance.now() | 0));
+        // hero walkers mostly head away from the camera; a few loiter at storefronts
+        let dir = Math.random() < 0.5 ? 1 : -1;
+        if (hero) { const a = this.graph.sample(sp.e, sp.s, {}), b = this.graph.sample(sp.e, sp.s + 1, {}); const away = (b.x - a.x) * fwd.x + (b.z - a.z) * fwd.z > 0; dir = (away ? 1 : -1) * (Math.random() < 0.8 ? 1 : -1); }
+        const p = await Ped.create(this.g.scene, PED_TYPES[i % PED_TYPES.length], sp.e, sp.s, dir);
+        if (hero && i % 3 === 2) { p.loiter = true; const a = this.graph.sample(sp.e, sp.s, {}); p.yaw = Math.atan2(center.x - a.x, center.z - a.z) + (Math.random() - 0.5); }
+        if (!p.loiter) { const a = this.graph.sample(sp.e, sp.s, {}), b = this.graph.sample(sp.e, sp.s + dir, {}); p.yaw = Math.atan2(b.x - a.x, b.z - a.z); }
+        this.list.push(p); if (window.__pedlog) console.log('ped', i, (performance.now() | 0));
       } catch (err) { console.warn('ped load', err); }
     }
   }

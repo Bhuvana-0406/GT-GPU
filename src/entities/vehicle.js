@@ -24,16 +24,17 @@ function carMaterial(paint) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.userData.uPaint = { value: new THREE.Color(paint) };
   m.userData.uBrake = { value: 0 };
+  m.userData.uFadeOff = { value: 0 };
   return toonify(m, {
     key: 'car', rim: true,
     hooks: {
-      uniforms: { uSunView: SUN_VIEW, uPaint: m.userData.uPaint, uBrake: m.userData.uBrake },
+      uniforms: { uSunView: SUN_VIEW, uPaint: m.userData.uPaint, uBrake: m.userData.uBrake, uFadeOff: m.userData.uFadeOff },
       vertPars: 'attribute float aKind; varying float vKind;' + OCCLUDER_FADE.vertPars,
       vertBegin: 'vKind = aKind;',
       tail: OCCLUDER_FADE.tail,
       vertWorld: OCCLUDER_FADE.vertWorld,
-      fragPars: 'uniform vec3 uSunView; uniform vec3 uPaint; uniform float uBrake; varying float vKind;' + OCCLUDER_FADE.fragPars,
-      afterColor: (m.userData.player ? '' : OCCLUDER_FADE.afterColor) + `
+      fragPars: 'uniform vec3 uSunView; uniform vec3 uPaint; uniform float uBrake; uniform float uFadeOff; varying float vKind;' + OCCLUDER_FADE.fragPars,
+      afterColor: 'if (uFadeOff < 0.5) ' + OCCLUDER_FADE.afterColor + `
         if (vKind > 0.5 && vKind < 1.5) diffuseColor.rgb = uPaint;
         else if (vKind > 1.5 && vKind < 2.5) diffuseColor.rgb = vec3(0.16, 0.17, 0.27);
         else if (vKind > 2.5 && vKind < 3.5) diffuseColor.rgb = vec3(0.95, 0.92, 0.8);

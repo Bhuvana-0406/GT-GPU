@@ -37,7 +37,7 @@ function facadeMaterial(band) {
         vec3 detail = mix(vec3(lum), sqrt(tex), uHueKeep) / 0.5;
         float isWall = 1.0 - step(0.5, kind);
         float store = isWall * uStore * (1.0 - step(4.2, vUvM.y));
-        diffuseColor.rgb *= mix(vec3(1.0), clamp(detail, 0.55, 1.25), isWall * (1.0 - store) * 0.7);
+        diffuseColor.rgb *= mix(vec3(1.0), clamp(detail, 0.62, 1.2), isWall * (1.0 - store) * 0.5);
         // storefront: glass bays with mullions + a trim band
         if (store > 0.5) {
           float bay = fract(vUvM.x / 3.2);

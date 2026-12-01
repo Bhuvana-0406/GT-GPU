@@ -63,7 +63,7 @@ export function createSky(scene) {
   function apply(n) {
     TOON.uNight.value = n;
     const day = {
-      sun: c(0xffffff).lerp(c(PAL.sun), 0.7).multiplyScalar(0.9), skyAmb: c(0x8A82C0), gndAmb: c(0x8C6F7E), ambI: 0.85 * Math.PI,
+      sun: c(0xffffff).lerp(c(PAL.sun), 0.5).multiplyScalar(0.85), skyAmb: c(0x8A82C0), gndAmb: c(0x8C6F7E), ambI: 0.85 * Math.PI,
       fog: c(0xD7C2C9), near: 90, far: 1100,
     };
     const night = {

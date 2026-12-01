@@ -12,7 +12,7 @@ import { SIGN_NAMES, makeSignAtlas } from './signs.js';
 
 const RADIUS = 190;
 const KIND_R = { tree: 0.68, palm: 0.68, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
-const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 90, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 90, palm: 14 };
+const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 90, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 140, palm: 14 };
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
 async function treeGeometry(url, leaf, trunk, height) {
@@ -47,7 +47,6 @@ async function treeGeometry(url, leaf, trunk, height) {
 
 export async function buildProps(net, scene, avoid = []) {
   const kit = buildKit();
-  kit.tree = await treeGeometry('trees-google-poly/objects/sycamore-tree-2s3-h6xexyc/sycamore-tree-2s3-h6xexyc.glb', 0x93B57E, 0x7A6152, 12).catch(() => null);
   kit.palm = await treeGeometry('trees-google-poly/objects/date-palm-tree-f9hq8fjxn-o/date-palm-tree-f9hq8fjxn-o.glb', 0x5E8A62, 0x8A7560, 10).catch(() => null);
   const mat = toonMat({ vertexColors: true, side: THREE.DoubleSide }, { key: 'kit', hooks: WIND_VERT });
 
@@ -171,7 +170,7 @@ export async function buildProps(net, scene, avoid = []) {
       for (const it of items) {
         if (n >= im.instanceMatrix.count) break;
         _q.setFromAxisAngle(UP, it.yaw);
-        if (k === 'awning') _s.set(it.s, 1, 1); else _s.setScalar(it.s * (k === 'tree' ? 0.42 : k === 'palm' ? 0.6 : 1));
+        if (k === 'awning') _s.set(it.s, 1, 1); else _s.setScalar(it.s * (k === 'palm' ? 0.6 : 1));
         _p.set(it.x, it.y, it.z);
         _m.compose(_p, _q, _s);
         im.setMatrixAt(n, _m);
@@ -196,10 +195,13 @@ export async function buildProps(net, scene, avoid = []) {
         const w = 1.5, h = 0.75, out = 0.25;
         const cx = s.x + s.nx * (out + w / 2), cz = s.z + s.nz * (out + w / 2);
         corners = [[cx - s.nx * w / 2, s.y - h / 2, cz - s.nz * w / 2], [cx + s.nx * w / 2, s.y - h / 2, cz + s.nz * w / 2], [cx + s.nx * w / 2, s.y + h / 2, cz + s.nz * w / 2], [cx - s.nx * w / 2, s.y + h / 2, cz - s.nz * w / 2]];
-        const b = pos.length / 3;
-        for (const c of corners) { pos.push(...c); nrm.push(tx, 0, tz); }
-        uv.push(cell.u0, cell.v0, cell.u1, cell.v0, cell.u1, cell.v1, cell.u0, cell.v1);
-        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+        for (const sd of [1, -1]) {
+          const b = pos.length / 3;
+          for (const c of corners) { pos.push(c[0] + tx * 0.03 * sd, c[1], c[2] + tz * 0.03 * sd); nrm.push(tx * sd, 0, tz * sd); }
+          if (sd < 0) uv.push(cell.u1, cell.v0, cell.u0, cell.v0, cell.u0, cell.v1, cell.u1, cell.v1);
+          else uv.push(cell.u0, cell.v0, cell.u1, cell.v0, cell.u1, cell.v1, cell.u0, cell.v1);
+          idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+        }
       } else {
         const w = 3.0, h = 0.75, cx = s.x + s.nx * 0.12, cz = s.z + s.nz * 0.12;
         corners = [[cx - tx * w / 2, s.y - h / 2, cz - tz * w / 2], [cx + tx * w / 2, s.y - h / 2, cz + tz * w / 2], [cx + tx * w / 2, s.y + h / 2, cz + tz * w / 2], [cx - tx * w / 2, s.y + h / 2, cz - tz * w / 2]];

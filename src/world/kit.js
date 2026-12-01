@@ -87,6 +87,14 @@ export function buildKit() {
     part(box(0.34, 0.95, 0.3), 0x2F2B3A, 0, 3.6, -2.9),
     part(new THREE.SphereGeometry(0.1, 6, 4), 0xFF5A5F, 0, 3.9, -2.74), part(new THREE.SphereGeometry(0.1, 6, 4), 0xF2C14E, 0, 3.6, -2.74), part(new THREE.SphereGeometry(0.1, 6, 4), 0x5BE38A, 0, 3.3, -2.74),
   ]);
+  // stylised street tree: slim trunk + three flat-shaded canopy clumps (wind sway rises with height)
+  K.tree = merge([
+    part(cyl(0.09, 0.14, 2.6, 6), 0x6B5A4E, 0, 1.3, 0, 0, 0, 0, 0.05),
+    part(new THREE.IcosahedronGeometry(1.25, 0), 0x7E9C6A, 0, 3.4, 0, 0, 0, 0, 0.5),
+    part(new THREE.IcosahedronGeometry(0.95, 0), 0x93B57E, 0.55, 4.1, 0.3, 0.3, 0.5, 0, 0.8),
+    part(new THREE.IcosahedronGeometry(0.85, 0), 0x6E8F5E, -0.5, 3.9, -0.35, 0.2, 1.1, 0, 0.7),
+    part(cyl(0.5, 0.5, 0.12, 8), 0x5B4E44, 0, 0.06, 0),
+  ]);
   K.cone = merge([part(new THREE.ConeGeometry(0.17, 0.6, 8), 0xF27A3A, 0, 0.32, 0), part(box(0.36, 0.04, 0.36), 0xF27A3A, 0, 0.02, 0)]);
   // awning: sloped striped canopy (stripes baked as alternating colours), front valance flaps in the wind
   {

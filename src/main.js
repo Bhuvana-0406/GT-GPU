@@ -68,6 +68,7 @@ const game = {
   isVisible(x, z) { _vp.set(x, (groundY(x, z) ?? 5) + 1, z); return frustum.containsPoint(_vp); },
 };
 window.__game = game;
+game.input = input;
 game.player = new PlayerControl(game);
 game.hud = new HUD();
 game.minimap = new Minimap(game.hud.mctx, net, city.footprints);
@@ -88,11 +89,12 @@ props.stream(founder.cur, true);
   game.vehicles.push(game.parkedCar);
 }
 game.traffic = new Traffic(game, 13);
-await game.traffic.fill(founder.cur, 13);
+await game.traffic.fillHero(sEdge, spawn);
+await game.traffic.fill(founder.cur, 9);
 game.missions = new Missions(game, spawn);
 await game.missions.init();
 game.peds = new Peds(game, new FootGraph(pathsData, net), 18);
-await game.peds.fill(founder.cur);
+await game.peds.fill(founder.cur, { x: spawn.fx, z: spawn.fz });
 wireFeedback(game);
 if (TEST_MODE) setupTestKeys(game);
 installSelfTest(game);
@@ -150,7 +152,7 @@ renderer.setAnimationLoop(() => {
   props.stream(focus);
   game.halos.update(focus);
   game.fx.update(dt);
-  TOON.uCamPos.value.copy(camera.position); TOON.uFocus.value.copy(game.player.car ? camera.position : focus);
+  TOON.uCamPos.value.copy(camera.position); TOON.uFocus.value.copy(focus);
   sky.update(dt, focus);
   sunV.copy(sky.sunDir).transformDirection(camera.matrixWorldInverse);
   SUN_VIEW.value.copy(sunV);

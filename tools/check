@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// Fast static checks (zero npm deps, < 1 s): asset URLs exist, street/path graphs connected,
+// spawn/mission Right-of-Way clearance, no real-world names in visible game text.
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const A = path.join(ROOT, 'public/assets/gt-gpu');
+const fails = [];
+const fail = (m) => fails.push(m);
+const t0 = Date.now();
+
+const srcFiles = [];
+(function walk(d) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/\.(js|css|html)$/.test(f)) srcFiles.push(p); } })(path.join(ROOT, 'src'));
+srcFiles.push(path.join(ROOT, 'index.html'));
+const src = Object.fromEntries(srcFiles.map((f) => [f, fs.readFileSync(f, 'utf8')]));
+
+// 1. asset URLs: literal asset paths + id lists expanded through their URL templates
+const exts = /\.(glb|jpg|png|ogg|wav|mp3|ttf)$/;
+let nAssets = 0;
+for (const [f, s] of Object.entries(src)) {
+  for (const m of s.matchAll(/['"`]((?:\/assets\/gt-gpu\/)?[\w\-./]+\.(?:glb|jpg|png|ogg|wav|mp3|ttf))['"`]/g)) {
+    let p = m[1].replace(/^\/assets\/gt-gpu\//, '');
+    if (p.includes('${')) continue;
+    if (!/^(sf-city|rocketbox|quaternius|vehicles|kenney|usdcraft|gpu|trees|polyhaven|ambientcg|audio|music|google-fonts)/.test(p)) continue;
+    nAssets++;
+    if (!fs.existsSync(path.join(A, p))) fail(`missing asset ${p} (${path.relative(ROOT, f)})`);
+  }
+}
+const ids = (re, s) => [...s.matchAll(re)].map((m) => m[1]);
+const all = Object.values(src).join('\n');
+for (const id of new Set([...ids(/avatar: '([\w-]+)'/g, all), ...ids(/Avatar\.create\('([\w-]+)'/g, all), ...ids(/'((?:male|female|business)-[\w-]+-\d\d)'/g, all)])) {
+  nAssets++;
+  if (!fs.existsSync(path.join(A, `rocketbox-avatars/objects/${id}/${id}.glb`))) fail(`missing avatar ${id}`);
+}
+for (const id of new Set([...ids(/(?:idle|talk): '([mf]-[\w-]+)'/g, all), ...ids(/'([mf]-idle-[\w-]+)'/g, all), ...ids(/setIdle\('([mf]-[\w-]+)'/g, all)])) {
+  nAssets++;
+  if (!fs.existsSync(path.join(A, `rocketbox-motions/objects/${id}/${id}.glb`))) fail(`missing motion ${id}`);
+}
+
+// 2. graphs connected (largest component share)
+function component(edges, ok) {
+  const adj = new Map();
+  for (const e of edges) { if (!ok(e)) continue; for (const [a, b] of [[e.from, e.to], [e.to, e.from]]) { if (!adj.has(a)) adj.set(a, []); adj.get(a).push(b); } }
+  const seen = new Set(); let best = 0;
+  for (const n of adj.keys()) {
+    if (seen.has(n)) continue;
+    let c = 0; const st = [n]; seen.add(n);
+    while (st.length) { const x = st.pop(); c++; for (const y of adj.get(x)) if (!seen.has(y)) { seen.add(y); st.push(y); } }
+    best = Math.max(best, c);
+  }
+  return { best, total: adj.size };
+}
+const streets = JSON.parse(fs.readFileSync(path.join(A, 'sf-city/streets.json')));
+const paths = JSON.parse(fs.readFileSync(path.join(A, 'sf-city/paths.json')));
+const buildings = JSON.parse(fs.readFileSync(path.join(A, 'sf-city/buildings.json')));
+const DRIVE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
+const drivable = (e) => DRIVE.has(e.class) && !e.tunnel && !e.layer && !e.bridge && e.access !== false && e.access !== 'private';
+const sc = component(streets.edges, drivable);
+if (sc.best / sc.total < 0.85) fail(`street graph fragmented: largest component ${sc.best}/${sc.total}`);
+const pc = component(paths.edges, (e) => e.class === 'footway' || e.class === 'pedestrian');
+if (pc.best / pc.total < 0.5) fail(`path graph fragmented: largest component ${pc.best}/${pc.total}`);
+
+// 3. Right-of-Way clearance of spawn + opening mission placements (mirrors src/main.js + missions.js)
+const dEdges = streets.edges.filter(drivable);
+function nearest(x, z) {
+  let best = null;
+  for (const e of dEdges) for (let i = 0; i < e.polyline.length - 1; i++) {
+    const a = e.polyline[i], b = e.polyline[i + 1];
+    const dx = b[0] - a[0], dz = b[2] - a[2], l2 = dx * dx + dz * dz || 1;
+    let t = ((x - a[0]) * dx + (z - a[2]) * dz) / l2; t = Math.max(0, Math.min(1, t));
+    const qx = a[0] + dx * t, qz = a[2] + dz * t, d = Math.hypot(x - qx, z - qz);
+    if (!best || d < best.d) best = { d, e, i, t, qx, qz, dx: dx / Math.sqrt(l2), dz: dz / Math.sqrt(l2) };
+  }
+  return best;
+}
+const rowClear = (x, z) => { let m = 1e9; for (const e of dEdges) { const w = (e.width_m || 8) / 2; for (let i = 0; i < e.polyline.length - 1; i++) { const a = e.polyline[i], b = e.polyline[i + 1]; const dx = b[0] - a[0], dz = b[2] - a[2], l2 = dx * dx + dz * dz || 1; let t = ((x - a[0]) * dx + (z - a[2]) * dz) / l2; t = Math.max(0, Math.min(1, t)); m = Math.min(m, Math.hypot(x - a[0] - dx * t, z - a[2] - dz * t) - w); } } return m; };
+const inPoly = (x, z, fp) => { let c = false; for (let i = 0, j = fp.length - 1; i < fp.length; j = i++) { const [xi, zi] = fp[i], [xj, zj] = fp[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+const inBuilding = (x, z) => buildings.some((b) => b.type !== 'roof' && b.footprint && inPoly(x, z, b.footprint));
+const n0 = nearest(8, -84);
+const e = n0.e, half = (e.width_m || 8) / 2;
+let acc = 0, P = null;
+for (let i = 0; i < e.polyline.length - 1 && !P; i++) {
+  const a = e.polyline[i], b = e.polyline[i + 1], l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+  if (acc + l >= 20 || i === e.polyline.length - 2) { const t = Math.min(1, (20 - acc) / l); P = { x: a[0] + (b[0] - a[0]) * t, z: a[2] + (b[2] - a[2]) * t, dx: (b[0] - a[0]) / l, dz: (b[2] - a[2]) / l }; }
+  acc += l;
+}
+const fx = P.dx, fz = P.dz, rx = -fz, rz = fx;
+const sx = P.x + rx * (half + 1.7), sz = P.z + rz * (half + 1.7);
+const place = { spawn: [sx, sz], vc: [sx + fx * 15 + rx * 1.3, sz + fz * 15 + rz * 1.3], gpu: [sx + fx * 26 - rx * (half * 2 + 3.9), sz + fz * 26 - rz * (half * 2 + 3.9)] };
+for (const [k, [x, z]] of Object.entries(place)) {
+  const c = rowClear(x, z);
+  if (c < 0.15 + 0.3) fail(`${k} inside Right-of-Way keep-out (clearance ${c.toFixed(2)} m)`);
+  if (inBuilding(x, z)) fail(`${k} inside a building footprint`);
+}
+
+// 4. no real people/companies/products/apps in visible text (string literals, not asset paths)
+const BANNED = ['nvidia', 'openai', 'google', 'apple', 'tesla', 'waymo', 'uber', 'lyft', 'twitter', 'facebook', 'instagram', 'tiktok', 'microsoft', 'amazon', 'salesforce', 'anthropic', 'chatgpt', 'gpt-4', 'claude', 'gemini', 'llama', 'elon', 'musk', 'altman', 'zuckerberg', 'bezos', 'jensen', 'h100', 'a100', 'b200', 'geforce', 'rtx', 'hopper', 'blackwell', 'cuda', 'golden gate', 'transamerica', 'sutro', 'moscone', 'bay bridge', 'ferry building', 'coit', 'linkedin', 'reddit', 'youtube', 'discord', 'slack', 'cruise', 'zoox', 'y combinator', 'sequoia', 'a16z', 'andreessen', 'wells fargo', 'starbucks'];
+for (const [f, s] of Object.entries(src)) {
+  if (f.endsWith('.css')) continue;
+  for (const m of s.matchAll(/(['"`])((?:\\.|(?!\1).)*?)\1/g)) {
+    const lit = m[2];
+    if (/^[\w\-./]+\.(glb|jpg|png|ogg|wav|mp3|ttf|json)$/.test(lit) || lit.startsWith('/assets') || lit.includes('/objects/')) continue;
+    const low = lit.toLowerCase();
+    for (const w of BANNED) if (new RegExp(`(^|[^a-z])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(low)) fail(`real-world name "${w}" in text: ${path.relative(ROOT, f)}: "${lit.slice(0, 60)}"`);
+  }
+}
+
+const ms = Date.now() - t0;
+if (fails.length) { for (const f of fails) console.error('CHECK FAIL ' + f); console.error(`${fails.length} failure(s) in ${ms} ms`); process.exit(1); }
+console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW — ${ms} ms`);

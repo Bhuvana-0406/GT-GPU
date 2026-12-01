@@ -76,6 +76,28 @@ export class Traffic {
     await Promise.all(jobs);
   }
 
+  // a few cars on the spawn street ahead of the hero view, both directions
+  async fillHero(n, spawn) {
+    const net = this.g.net;
+    let e = n.e, s0 = n.s;
+    const spots = [[1, 30], [-1, 55], [1, 85], [-1, 110], [1, 140]];
+    for (const [d, ahead] of spots) {
+      // walk forward along the street (following the straightest continuation)
+      let ee = e, s = s0 + ahead;
+      let guard = 0;
+      while (s > ee.len && guard++ < 6) {
+        s -= ee.len;
+        const opts = (net.adj.get(ee.to) || []).filter((x) => x !== ee && x.name === ee.name && x.from === ee.to);
+        if (!opts.length) break; ee = opts[0];
+      }
+      if (s > ee.len) continue;
+      const dir = ee.oneway ? 1 : d;
+      const sp = { e: ee, dir, lane: 0, s: dir > 0 ? s : ee.len - s };
+      if (this.g.vehicles.some((v) => { const p = net.lanePose(sp.e, sp.dir, 0, sp.s, {}); return Math.hypot(v.curP.x - p.x, v.curP.z - p.z) < 10; })) continue;
+      await this.spawnAt(sp);
+    }
+  }
+
   // per fixed step
   drive(v, dt, vehicles, founderPos) {
     const ai = v.ai;

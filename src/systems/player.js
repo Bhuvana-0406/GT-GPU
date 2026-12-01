@@ -63,7 +63,7 @@ export class PlayerControl {
 
   frame() {
     const g = this.g;
-    if (input.hit('KeyF') || input.hit('KeyE') || input.hit('Enter')) {
+    if (input.hit('KeyF') || input.hit('Enter') || (input.hit('KeyE') && this.car)) {
       if (this.car) this.exitCar();
       else if (!this.entering && g.mode === 'foot') {
         const c = this.nearestCar();
@@ -79,6 +79,7 @@ export class PlayerControl {
     if (car.role === 'traffic') car.role = 'player';
     car.ai = null;
     this.car = car;
+    car.mat.userData.uFadeOff.value = 1;
     g.founder.setEnabled(false);
     g.mode = 'drive';
     g.rig.yaw = car.heading();
@@ -99,6 +100,7 @@ export class PlayerControl {
       car.ctrl.throttle = 0; car.ctrl.brake = 0; car.ctrl.steer = 0; car.ctrl.drift = false;
       g.founder.setEnabled(true);
       g.founder.teleport(p.x, gy, p.z, car.heading());
+      car.mat.userData.uFadeOff.value = 0;
       this.car = null;
       g.mode = 'foot';
       g.events.emit('exitCar', car);
