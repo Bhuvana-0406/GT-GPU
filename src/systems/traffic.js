@@ -102,7 +102,7 @@ export class Traffic {
     const g = this.g, net = g.net, cam = g.camera;
     const fx = -cam.matrixWorld.elements[8], fz = -cam.matrixWorld.elements[10];
     const l = Math.hypot(fx, fz) || 1;
-    for (const d of [140 + Math.random() * 25, 125, 175]) {
+    for (const d of [92 + Math.random() * 18, 110, 85]) {
       const x = center.x + (fx / l) * d, z = center.z + (fz / l) * d;
       const n = net.nearestEdge(x, z, 25);
       if (!n || n.e.len < 20) continue;
@@ -179,8 +179,8 @@ export class Traffic {
     const n = g.vehicles.filter((v) => v.role === 'traffic').length;
     // keep the street in front of the camera moving: top up when fewer than 4 cars are ahead within 160 m
     const cam = g.camera, fx = -cam.matrixWorld.elements[8], fz = -cam.matrixWorld.elements[10];
-    const ahead = traffic.filter((v) => { const dx = v.curP.x - center.x, dz = v.curP.z - center.z, d = Math.hypot(dx, dz); return d < 160 && (dx * fx + dz * fz) / (d || 1) > 0.6; }).length;
-    if (ahead < 4 && n < this.count + 5) {
+    const ahead = traffic.filter((v) => { const dx = v.curP.x - center.x, dz = v.curP.z - center.z, d = Math.hypot(dx, dz); return d < 100 && (dx * fx + dz * fz) / (d || 1) > 0.6; }).length;
+    if (ahead < 5 && n < this.count + 6) {
       this.spawning = true;
       try { await this.spawnAhead(center); } finally { this.spawning = false; }
       return;

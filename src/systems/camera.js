@@ -21,6 +21,8 @@ export class CameraRig {
   }
   // positive movementX turns the view right (yaw decreases with our forward = (sin, cos) convention)
   static yawDelta(dx) { return -dx * TUNE.mouseSens; }
+  // ease the view toward a world point (e.g. the next objective after a conversation)
+  turnToward(x, z, from) { this.yawGoal = Math.atan2(x - from.x, z - from.z); }
   shake(amp, dur = 0.3) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.min(0.3, Math.max(this.shakeT, dur)); }
 
   castArm(px, py, pz, dx, dy, dz, maxLen) {
@@ -34,6 +36,11 @@ export class CameraRig {
     // ctx: { mode:'foot'|'drive'|'talk', heading, speed, other }
     const sens = TUNE.mouseSens;
     this.yaw += CameraRig.yawDelta(input.mouseDX);
+    if (this.yawGoal !== undefined && ctx.mode === 'foot') {
+      const d = angDiff(this.yaw, this.yawGoal);
+      this.yaw += d * (1 - Math.exp(-5 * dt));
+      if (Math.abs(d) < 0.02 || Math.abs(input.mouseDX) > 2) this.yawGoal = undefined;
+    }
     this.pitch = clamp(this.pitch + input.mouseDY * sens, -0.35, 1.1);
     if (ctx.mode === 'drive') {
       // auto-align behind the car heading when not looking around

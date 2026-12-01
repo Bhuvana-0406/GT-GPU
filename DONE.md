@@ -146,6 +146,31 @@ centre in the kerbside lane, cruisers 30/45 m behind at the same pace.
 
 Self-test: PASS; spawn view `screenPeds` 12, `screenMovingCars` 4, 286 draw calls, 630 k triangles.
 
+## This turn (critic round 4): why ordinary play lost the chase — a system change, not a corner patch
+Root causes, found by replaying a whole cold sequence (talk → grab → walk to car → drive off and turn) with telemetry:
+- **Cruisers ended up in front of you.** Close-range intercept aimed at your position plus ~1.2 s of lead, so a cruiser beside
+  or ahead cut across into the junction you were turning into. Now the lead-intercept only applies when the cruiser is behind
+  you (relative to your travel), with ≤0.6 s lead; otherwise it follows the road route like everyone else.
+- **Parity meant no corner ever paid off.** Cruisers matched your straight-line pace at medium heat. Now their pace rises with
+  heat: 0.9× your top speed at heat 2, parity around heat 4. Responders that haven't seen you yet drive at 17 m/s (they're
+  answering a report); full pace only after contact.
+- **Capture at the car door.** Responders could box the car while you were still getting in. Now there's no capture in the first
+  6 s of a fresh alarm, and the gauge takes 2.5 s at a standstill.
+- **The other failure: heat drained before any chase.** After the theft, responders spawned 110+ m away and the heat drained
+  before they arrived. Now a fresh alarm sends two cruisers from 70–95 m (out of view), heat can't drain until one of them
+  has actually seen you (or 20 s pass), and the cruiser count follows heat (2 at heat 2).
+Cold replay, measured (founder walks to Vance, talks, crosses to the GPU, walks to the SUV, drives off along a route with a
+turn): `SPOTTED` at 73 m → `LOST YOU · CHECKING LAST SEEN` (cruisers L74–L116) → heat 2.0 → 1.4 → 0.8 → 0.1 → **HEAT LOST** in
+~9 s, mission advanced to "Bring the GPU to the garage HQ". The same replay also produced a long chase on a straight with a
+cruiser holding at 55–80 m and keeping sight (no corner taken), which is the intended pressure.
+
+Also this turn:
+- **After a conversation the camera hands control back facing the next objective** (eases toward it, any mouse move cancels),
+  so W after Vance's last line heads across the street toward the GPU, not into the shop glass.
+- **Visible traffic at spawn**: the street ahead is topped up whenever fewer than 5 cars are within 100 m in front of the
+  camera, spawning 85–110 m out. The self-test only counts a moving car within 100 m (anything farther was sub-pixel haze):
+  spawn view `screenMovingCars` 2–4, `screenPeds` 8–15.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).

@@ -177,7 +177,11 @@ export class Missions {
       if (input.hit('KeyE') || input.hit('Enter') || input.hit('Space')) {
         d.i++;
         g.events.emit('talkBlip');
-        if (d.i >= d.lines.length) { this.dialog = null; g.hud.dialogue(null); g.mode = 'foot'; g.events.emit('dialogue', false); d.onDone && d.onDone(); }
+        if (d.i >= d.lines.length) {
+          this.dialog = null; g.hud.dialogue(null); g.mode = 'foot'; g.events.emit('dialogue', false); d.onDone && d.onDone();
+          // hand control back facing the next objective
+          if (this.target) g.rig.turnToward(this.target.x, this.target.z, g.founder.cur);
+        }
       }
       return;
     }

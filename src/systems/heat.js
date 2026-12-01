@@ -28,7 +28,15 @@ export class Heat {
   }
   get level() { return Math.ceil(this.heat - 0.001); }
   // the alarm gives responders ~8 s to arrive before unseen heat starts draining
-  add(n) { this.heat = clamp(Math.max(this.heat, 0) + n, 0, 5); this.unseenT = -8; this.g.events.emit('heat', this.heat); }
+  // a new alarm: responders are dispatched close by (out of view), and heat can't drain until one of them has
+  // actually made contact (or ~20 s pass) — so a theft always produces a chase before the getaway
+  add(n) {
+    const fresh = this.heat <= 0;
+    this.heat = clamp(Math.max(this.heat, 0) + n, 0, 5); this.unseenT = 0; this.contact = false; this.alarmT = 20;
+    if (fresh) this.spawnT = 0;
+    this.closeDispatch = 2;
+    this.g.events.emit('heat', this.heat);
+  }
 
   targetPos() {
     const g = this.g;
@@ -56,7 +64,8 @@ export class Heat {
       const tv = this.targetVel(), tl = Math.hypot(tv.x, tv.z);
       let a = Math.random() * Math.PI * 2;
       if (tl > 3) a = Math.atan2(-tv.z, -tv.x) + (Math.random() - 0.5) * 2.2;
-      const r = 70 + Math.random() * 60;
+      const close = this.closeDispatch > 0;
+      const r = close ? 70 + Math.random() * 25 : tl > 3 ? 70 + Math.random() * 60 : 110 + Math.random() * 30;
       const n = net.nearestEdge(t.x + Math.cos(a) * r, t.z + Math.sin(a) * r, 30);
       if (!n || n.e.len < 15) continue;
       const dirToT = (t.x - n.qx) * n.dx + (t.z - n.qz) * n.dz >= 0 ? 1 : -1;
@@ -65,8 +74,9 @@ export class Heat {
       const p = net.lanePose(sp.e, sp.dir, 0, sp.s, {});
       const d = Math.hypot(p.x - t.x, p.z - t.z);
       if (d < 60 || d > 140) continue;
-      if (g.isVisible(p.x, p.z) && d < 110) continue;
+      if (g.isVisible(p.x, p.z) && d < 110 && !(close && k > 25)) continue;
       const v = await Vehicle.create(g.scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x2E2A44, role: 'pursuer' });
+      if (close) this.closeDispatch--;
       this.adopt(v);
       return v;
     }
@@ -80,8 +90,9 @@ export class Heat {
     // responders are dispatched to the last reported sighting, not the player's live position
     const t = this.lastReport || this.targetPos();
     v.chase = { state: 'INTERCEPT', route: null, routeT: 0, idx: 0, stuckT: 0, searchT: 0, last: { x: t.x, z: t.z } };
-    v.topSpeed = 40 + this.heat * 3;
-    v.power = 1.0 + this.heat * 0.07;
+    // straight-line pace rises with heat: slower than the player's car at low/medium heat, level by heat 4
+    v.topSpeed = 42 * (0.8 + 0.05 * this.heat);
+    v.power = 0.82 + this.heat * 0.045;
     if (!this.g.vehicles.includes(v)) this.g.vehicles.push(v);
     this.pursuers.push(v);
     this.g.events.emit('pursuerSpawn', v);
@@ -106,6 +117,14 @@ export class Heat {
     this.pursuers.splice(this.pursuers.indexOf(v), 1);
   }
 
+  // is this cruiser behind the target relative to the target's travel direction?
+  behindTarget(v) {
+    const tv = this.targetVel(), l = Math.hypot(tv.x, tv.z);
+    if (l < 3) return true;
+    const t = this.targetPos();
+    return ((v.curP.x - t.x) * tv.x + (v.curP.z - t.z) * tv.z) / l < 4;
+  }
+
   // fixed step: drive pursuers
   drive(v, dt) {
     const c = v.chase, t = this.targetPos(), p = v.curP;
@@ -115,10 +134,10 @@ export class Heat {
     if (c.state === 'COOLDOWN') {
       // drive on along lanes calmly
       if (!c.route || c.idx >= c.route.length) { c.route = this.g.net.route(p.x, p.z, p.x + (Math.random() - 0.5) * 600, p.z + (Math.random() - 0.5) * 600); c.idx = 0; }
-    } else if (seen && d < 45) {
-      // close: intercept directly with lead
+    } else if (seen && d < 45 && this.behindTarget(v)) {
+      // close and behind the target: close in directly with a short lead (no cutting across from the side)
       const tv = this.targetVel();
-      const lead = clamp(d / 25, 0, 1.2);
+      const lead = clamp(d / 30, 0, 0.6);
       aim = { x: t.x + tv.x * lead, z: t.z + tv.z * lead };
     } else {
       const goal = seen ? t : c.last;
@@ -146,7 +165,8 @@ export class Heat {
     if (reversing) { c.reverseT -= dt; v.ctrl.steer = -clamp(err * 2, -1, 1); v.ctrl.throttle = 0; v.ctrl.brake = 1; return; }
     v.ctrl.steer = clamp(err * 2.2, -1, 1);
     const sharp = Math.abs(err) > 0.9 || c.cornerAhead;
-    const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : 45;
+    // responding to a report (no sight yet) is brisk but not flat-out; full pace only once they've seen you
+    const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : seen ? 45 : 17;
     // close in: match the target's pace, then box in and stop ~6 m short instead of shoving
     const ts = this.targetSpeed();
     let tgtSpeed = sharp ? 8 : cruise;
@@ -191,14 +211,16 @@ export class Heat {
     this.state = this.heat <= 0 ? 'CALM' : this.anySeen ? 'INTERCEPT' : 'EVADING';
     if (this.heat > 0) {
       if (this.anySeen) this.unseenT = 0; else this.unseenT += dt;
-      if (this.unseenT > 1.2) this.heat = Math.max(0, this.heat - dt * 0.42 * this.drainMul);
+      if (this.anySeen) this.contact = true;
+      this.alarmT -= dt;
+      if (this.unseenT > 1.2 && (this.contact || this.alarmT < 0)) this.heat = Math.max(0, this.heat - dt * 0.42 * this.drainMul);
       if (this.heat <= 0) { this.heat = 0; g.events.emit('heatLost'); }
     }
     // wanted pursuer count
     const want = this.heat > 0 ? Math.min(4, Math.ceil(this.heat)) : 0;
     const active = this.pursuers.filter((v) => v.chase.state !== 'COOLDOWN').length;
     this.spawnT -= dt;
-    if (active < want && this.spawnT <= 0 && this.pursuers.length < 5) { this.spawnT = 2.5; this.spawnPursuer(); }
+    if (active < want && this.spawnT <= 0 && this.pursuers.length < 5) { this.spawnT = this.closeDispatch > 0 ? 0.8 : 2.5; this.spawnPursuer(); }
     if (this.heat >= 3 && this.drones.length < 1) this.spawnDrone();
     if (this.heat < 1 && this.drones.length) { for (const d of this.drones) g.scene.remove(d.grp); this.drones = []; }
     // recycle: cooled-down, far or stuck pursuers once out of sight
@@ -212,7 +234,8 @@ export class Heat {
     // capture gauge: close range and near-zero speed
     let close = false;
     if (this.heat > 0) for (const v of this.pursuers) if (Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z) < (g.player.car ? 10.5 : 11) && v.chase.state !== 'COOLDOWN') close = true;
-    if (close && this.targetSpeed() < 1.6) this.gauge = Math.min(1, this.gauge + dt / 2);
+    // no capture in the first seconds of a fresh alarm (time to reach the car); then ~2.5 s boxed in at a standstill
+    if (close && this.targetSpeed() < 1.6 && this.alarmT < 14) this.gauge = Math.min(1, this.gauge + dt / 2.5);
     else this.gauge = Math.max(0, this.gauge - dt * 0.8);
     if (this.gauge >= 1) { this.gauge = 0; g.events.emit('captured'); this.heat = 0; for (const v of this.pursuers) v.chase.state = 'COOLDOWN'; }
   }

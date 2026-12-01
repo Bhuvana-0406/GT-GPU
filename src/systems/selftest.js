@@ -146,17 +146,18 @@ export function installSelfTest(game) {
     // on-screen density: inside the frame AND not hidden behind buildings (ray from camera)
     {
       const cam = game.camera, cp = cam.position, v3 = new THREE.Vector3();
-      const onScreen = (x, y, z) => {
+      const onScreen = (x, y, z, maxD) => {
         v3.set(x, y, z).project(cam);
         if (v3.z > 1 || Math.abs(v3.x) > 0.98 || Math.abs(v3.y) > 0.98) return false;
         const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d = Math.hypot(dx, dy, dz);
-        if (d > 220) return false;
+        if (d > (maxD || 220)) return false;
         return rayToi(cp.x, cp.y, cp.z, dx / d, dy / d, dz / d, d - 0.5, G.STATIC) < 0;
       };
       let peds = 0, cars = 0;
       for (const p of game.peds.list) if (p.avatar.root.visible && onScreen(p.group.position.x, p.group.position.y + 1.2, p.group.position.z)) peds++;
       for (const n of Object.values(game.missions.npcs)) if (n.group.visible && n.avatar.root.visible && onScreen(n.pos.x, n.pos.y + 1.2, n.pos.z)) peds++;
-      for (const v of game.vehicles) if (Math.abs(v.speed) > 1 && onScreen(v.curP.x, v.curP.y + 0.9, v.curP.z)) cars++;
+      // a moving car only counts if a player can make it out: within 100 m (not sub-pixel in the haze)
+      for (const v of game.vehicles) if (Math.abs(v.speed) > 1 && onScreen(v.curP.x, v.curP.y + 0.9, v.curP.z, 100)) cars++;
       vals.screenPeds = peds; vals.screenMovingCars = cars;
     }
     // render budget snapshot
