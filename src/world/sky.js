@@ -46,7 +46,7 @@ export function createSky(scene) {
   const sun = new THREE.DirectionalLight(0xffffff, 1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  const S = 70;
+  const S = 55;
   Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: 600 });
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.04;

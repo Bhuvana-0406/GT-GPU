@@ -27,7 +27,8 @@ export class Heat {
     this.state = 'CALM';
   }
   get level() { return Math.ceil(this.heat - 0.001); }
-  add(n) { this.heat = clamp(Math.max(this.heat, 0) + n, 0, 5); this.unseenT = 0; this.g.events.emit('heat', this.heat); }
+  // the alarm gives responders ~8 s to arrive before unseen heat starts draining
+  add(n) { this.heat = clamp(Math.max(this.heat, 0) + n, 0, 5); this.unseenT = -8; this.g.events.emit('heat', this.heat); }
 
   targetPos() {
     const g = this.g;
@@ -49,12 +50,17 @@ export class Heat {
 
   async spawnPursuer() {
     const g = this.g, net = g.net, t = this.targetPos();
-    for (let k = 0; k < 30; k++) {
-      const sp = net.randomLaneSpot();
-      if (!sp) continue;
+    for (let k = 0; k < 40; k++) {
+      // sample the ring around the target and snap to the nearest street
+      const a = Math.random() * Math.PI * 2, r = 70 + Math.random() * 60;
+      const n = net.nearestEdge(t.x + Math.cos(a) * r, t.z + Math.sin(a) * r, 30);
+      if (!n || n.e.len < 15) continue;
+      const dirToT = (t.x - n.qx) * n.dx + (t.z - n.qz) * n.dz >= 0 ? 1 : -1;
+      const sp = { e: n.e, dir: n.e.oneway ? 1 : dirToT, s: 0 };
+      sp.s = sp.dir > 0 ? n.s : n.e.len - n.s;
       const p = net.lanePose(sp.e, sp.dir, 0, sp.s, {});
       const d = Math.hypot(p.x - t.x, p.z - t.z);
-      if (d < 70 || d > 170) continue;
+      if (d < 60 || d > 140) continue;
       if (g.isVisible(p.x, p.z) && d < 110) continue;
       const v = await Vehicle.create(g.scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x2E2A44, role: 'pursuer' });
       this.adopt(v);
@@ -67,7 +73,8 @@ export class Heat {
   adopt(v) {
     const bar = lightBar(); bar.position.set(0, v.tpl.size.y + 0.05, -0.1); v.group.add(bar); v.bar = bar;
     v.role = 'pursuer'; v.ai = null;
-    v.chase = { state: 'INTERCEPT', route: null, routeT: 0, idx: 0, stuckT: 0, searchT: 0, last: null };
+    const t = this.targetPos();
+    v.chase = { state: 'INTERCEPT', route: null, routeT: 0, idx: 0, stuckT: 0, searchT: 0, last: { x: t.x, z: t.z } };
     v.topSpeed = 40 + this.heat * 3;
     v.power = 1.0 + this.heat * 0.07;
     if (!this.g.vehicles.includes(v)) this.g.vehicles.push(v);
@@ -184,7 +191,7 @@ export class Heat {
     }
     // capture gauge: close range and near-zero speed
     let close = false;
-    if (this.heat > 0) for (const v of this.pursuers) if (Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z) < 7.5 && v.chase.state !== 'COOLDOWN') close = true;
+    if (this.heat > 0) for (const v of this.pursuers) if (Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z) < (g.player.car ? 7.5 : 11) && v.chase.state !== 'COOLDOWN') close = true;
     if (close && this.targetSpeed() < 1.6) this.gauge = Math.min(1, this.gauge + dt / 2);
     else this.gauge = Math.max(0, this.gauge - dt * 0.8);
     if (this.gauge >= 1) { this.gauge = 0; g.events.emit('captured'); this.heat = 0; for (const v of this.pursuers) v.chase.state = 'COOLDOWN'; }

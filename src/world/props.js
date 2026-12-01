@@ -126,7 +126,7 @@ export async function buildProps(net, scene, avoid = []) {
     if (!kit[k] || !list.length) continue;
     for (const it of list) if (it.y === undefined) it.y = groundY(it.x, it.z, 200) ?? 0;
     const im = new THREE.InstancedMesh(kit[k], mat, Math.min(MAX[k], list.length));
-    im.castShadow = !['awning', 'meter', 'cone'].includes(k);
+    im.castShadow = ['lamp', 'tree', 'palm', 'shelter', 'signal', 'cart'].includes(k);
     im.receiveShadow = true;
     im.frustumCulled = false;
     im.count = 0;

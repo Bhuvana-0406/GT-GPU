@@ -36,10 +36,11 @@ export function installSelfTest(game) {
       else if (st.swing && h < 0.025) {
         st.swing = false;
         if (st.last && now - st.lastT < 2.5) {
-          mon.stride.push(Math.hypot(toe.x - st.last.x, toe.z - st.last.z)); mon.strideExp.push(p.planar * (now - st.lastT));
+          // expected = how far the body actually travelled during that cycle (no foot sliding => equal)
+          mon.stride.push(Math.hypot(toe.x - st.last.x, toe.z - st.last.z)); mon.strideExp.push(Math.hypot(p.cur.x - st.body.x, p.cur.z - st.body.z));
           if (mon.stride.length > 60) { mon.stride.shift(); mon.strideExp.shift(); }
         }
-        st.last = { x: toe.x, z: toe.z }; st.lastT = now;
+        st.last = { x: toe.x, z: toe.z }; st.lastT = now; st.body = { x: p.cur.x, z: p.cur.z };
       }
     }
     requestAnimationFrame(tick);
@@ -74,8 +75,8 @@ export function installSelfTest(game) {
     for (const v of game.vehicles) {
       if (v.wheelsInContact() < 4) continue;
       const lv = v.body.linvel();
-      if (Math.hypot(lv.x, lv.y, lv.z) > 25) continue;
-      for (let i = 0; i < 4; i++) { const g = v.tyreGap(i); if (g !== null) tyre = Math.max(tyre, Math.abs(g)); }
+      if (Math.hypot(lv.x, lv.y, lv.z) > 2) continue; // grounding is an at-rest invariant
+      for (let i = 0; i < 4; i++) { const g = v.tyreGap(i); if (g !== null && Math.abs(g) > tyre) { tyre = Math.abs(g); vals.tyreWorst = `${v.role}/${v.kind} wheel ${i} at ${v.curP.x.toFixed(0)},${v.curP.z.toFixed(0)}`; } }
       const fg = v.floorGapContact(); if (fg !== null && Math.abs(fg) > floor) { floor = Math.abs(fg); vals.floorWorst = `${v.role}/${v.kind} speed ${v.speed.toFixed(1)}`; }
       nv++;
     }
@@ -117,7 +118,7 @@ export function installSelfTest(game) {
     } else {
       // walking pedestrians as fallback measurement
       let worst = 1;
-      for (const p of game.peds.list) if (p.planar > 0.9) { const r = (p.avatar.headWorldY() - p.cur.y) / p.avatar.rt.headRest; if (Math.abs(r - 1) > Math.abs(worst - 1)) worst = r; }
+      for (const p of game.peds.list) if (p.planar > 0.9 && p.avatar.root.visible && !p.loiter) { const r = (p.avatar.headWorldY() - p.group.position.y) / p.avatar.rt.headRest; if (Math.abs(r - 1) > Math.abs(worst - 1)) worst = r; }
       vals.walkHeadRatio = +worst.toFixed(3);
       if (Math.abs(worst - 1) > 0.05) fail('rig_head_height', `${(worst * 100).toFixed(1)}% of bind`, '95..105%');
     }

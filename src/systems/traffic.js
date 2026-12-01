@@ -5,7 +5,7 @@ import { TUNE } from '../core/config.js';
 import { angDiff, clamp } from '../utils/math.js';
 
 const PAINTS = [0xE84A5F, 0x5B8DEF, 0xF2C14E, 0x2EC4B6, 0xF7F3E8, 0x9B6BFF, 0x3A3A55, 0xFF8FA3, 0x7FD1AE];
-const KINDS = ['compact', 'suv', 'van', 'compact', 'suv'];
+const KINDS = ['taxi', 'suv', 'van', 'taxi', 'suv', 'compact'];
 const _p = {};
 
 export class LaneAI {

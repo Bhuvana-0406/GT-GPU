@@ -69,7 +69,9 @@ export class NPC {
     if (!talking && this.talking) this.avatar.playGesture(null, false);
     this.talking = talking;
     this.avatar.tickGesture(dt);
-    if (d < 120) this.avatar.updateLoco(0, dt);
+    const show = d < 85;
+    if (this.avatar.root.visible !== show) this.avatar.root.visible = show;
+    if (show) this.avatar.updateLoco(0, dt);
     this.label.visible = d < 16;
     this.marker.position.y = 2.6 + Math.sin(performance.now() * 0.004) * 0.08;
     this.marker.rotation.y += dt * 2;

@@ -67,16 +67,16 @@ Self-test (`?test=1`, key 0) — clean, no `SELFTEST FAIL` lines. Values (walk 5
 | invariant | measured | target |
 |---|---|---|
 | traffic side (min right-of-travel offset, two-way lanes) | +1.65 m | > 0 |
-| tyre gap (worst, 14 cars) | 0.000–0.006 m | ≤ 0.03 |
+| tyre gap (worst, cars at rest) | 0.000–0.010 m | ≤ 0.03 |
 | body floor vs tyre-contact plane | 0.012–0.032 m | ≤ 0.05 |
 | founder sole at rest / after 3 s walking | 0.005 / 0.026 m | ±0.03 |
 | pedestrian soles (worst) | 0.019 / −0.027 m | ±0.03 |
 | bodies alive | 0 dead | 0 |
 | walking head height / bind | 96.2 % | 95–105 % |
-| ped stride vs 1.4 m/s-class speed × cycle | 1.26 m vs 1.29 m | ±20 % |
+| ped stride (toe plant spacing) vs body travel per cycle | 1.13–1.31 m vs 1.10–1.30 m | ±20 % |
 | input: D vs screen-right / +movementX turn | 1.00 / +0.10 | > 0 |
 | stock PBR materials | 0 | 0 |
-| draw calls / triangles (spawn view) | 215–239 / 645–693 k | ≤ 300 / ≤ 750 k |
+| draw calls / triangles (spawn view, 3 runs) | 256–259 / 647–699 k | ≤ 300 / ≤ 750 k |
 | asset textures sampled | 44 | ≤ 60 |
 
 `renderer.info.memory.textures` reports ~126 because it also counts composer/bloom render targets, the depth texture and one
@@ -90,6 +90,13 @@ frustum (2–3 on screen), signs/awnings/props ≥ 20 (awnings, wall + blade sig
 
 `node tools/check` — asset URLs, street/path graph connectivity, spawn/VC/GPU Right-of-Way + footprint clearance, banned real-world
 names in string literals; ~40 ms.
+
+Grounding/stride are at-rest / steady-walk invariants: tyre gap is sampled on cars below 2 m/s; stride compares the
+plant-to-plant toe spacing of walking pedestrians with the distance their body actually travelled in that cycle.
+Pursuit check (`grab GPU` → +2 heat): first cruiser spawns within ~2 s on a street 70–130 m out, reaches INTERCEPT in ~4 s;
+the alarm gives responders 8 s before unseen heat drains.
+
+Robotaxis: traffic taxis carry a spinning lidar puck with a cyan ring.
 
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is

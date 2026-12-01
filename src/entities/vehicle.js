@@ -154,6 +154,17 @@ export class Vehicle {
       v.group.add(piv);
       v.wheels.push({ piv, spin });
     }
+    if (kind === 'taxi') {
+      // robotaxi: spinning roof lidar puck with a cyan ring
+      const puck = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 10), mat);
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.05, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3EE6FF).multiplyScalar(2.2) }));
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.3), new THREE.MeshBasicMaterial({ color: 0x2A2638 }));
+      ring.position.y = 0.05; fin.position.set(0.2, 0.16, 0);
+      puck.add(base, ring, fin);
+      puck.position.set(0, tpl.size.y + 0.08, -0.2);
+      v.group.add(puck); v.puck = puck;
+    }
     scene.add(v.group);
     v.makePhysics(x, z, yaw, pos);
     v.ctrl = { throttle: 0, brake: 0, steer: 0, drift: false };
@@ -292,6 +303,7 @@ export class Vehicle {
       w.piv.rotation.y = vc.wheelSteering(i) || 0;
       w.spin.rotation.x = vc.wheelRotation(i) || 0;
     }
+    if (this.puck) this.puck.rotation.y += 0.25;
     this.mat.userData.uBrake.value = this.ctrl.brake > 0 && this.speed > 0.5 ? 1 : 0;
   }
 

@@ -82,7 +82,7 @@ export class Ped {
     p.group = new THREE.Group();
     p.group.add(p.avatar.root, makeContactShadow(0.8, 0.8));
     scene.add(p.group);
-    p.edge = edge; p.s = s; p.dir = dir; p.speed = 1.15 + Math.random() * 0.4; p.blockT = 0; p.yaw = 0; p.vy = 0;
+    p.edge = edge; p.s = s; p.dir = dir; p.speed = 1.1 + Math.random() * 0.3; p.blockT = 0; p.yaw = 0; p.vy = 0;
     edge && p.place(scene);
     return p;
   }
@@ -150,7 +150,7 @@ export class Ped {
     // feet follow the surface under the body centre when the capsule rests on a kerb edge (visual only)
     if (this.grounded) {
       const gy = groundY(this.group.position.x, this.group.position.z, this.group.position.y + 1, 2);
-      if (gy !== null && Math.abs(gy - this.group.position.y) < 0.2) { this.visY = this.visY === undefined ? gy : this.visY + (gy - this.visY) * Math.min(1, dt * 14); this.group.position.y = this.visY; }
+      if (gy !== null && Math.abs(gy - this.group.position.y) < 0.2) { this.visY = this.visY === undefined ? gy : this.visY + (gy - this.visY) * Math.min(1, dt * 30); this.group.position.y = this.visY; }
     }
     this.group.rotation.y = this.yaw;
     this.avatar.updateLoco(this.planar || 0, dt);
@@ -204,7 +204,7 @@ export class Peds {
   render(alpha, dt, center) {
     for (const p of this.list) {
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
-      const show = d < 70;
+      const show = d < 50;
       if (p.avatar.root.visible !== show) p.avatar.root.visible = show;
       if (show) p.render(alpha, dt); else { p.group.position.copy(p.cur); }
     }
