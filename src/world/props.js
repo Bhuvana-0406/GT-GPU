@@ -70,15 +70,7 @@ export async function buildProps(net, scene, avoid = []) {
         const x = p.x + rx * (e.half + 0.6), z = p.z + rz * (e.half + 0.6);
         if (okSpot(x, z, 0.3)) P.signal.push({ x, z, yaw: Math.atan2(rx, rz), s: 1 });
       }
-      // junction guard: a bollard line along the kerb for 12 m either side of each junction, so a car that runs
-      // wide glances back into the carriageway instead of out onto the open corner plaza
-      for (const [sa, sb] of []) { // junction bollard lines cut: they read as a fence and did not close the runoff
-        for (let sb2 = Math.max(0.5, sa); sb2 < Math.min(e.len - 0.5, sb); sb2 += 1.5) {
-          const q = net.sample(e, sb2, {});
-          const bx = q.x - q.dz * side * (e.half + 0.35), bz = q.z + q.dx * side * (e.half + 0.35);
-          if (net.rowClearance(bx, bz) > CURB + 0.1 && !net.insideBuilding(bx, bz, 0.2)) P.bollard.push({ x: bx, z: bz, yaw: 0, s: 1, guard: true });
-        }
-      }
+      // Junction runoff is closed by car-only CURB lips in streetmesh.js (bollard fences were cut: they read as a fence and left the apex open).
       let s = r0 + rnd() * 4;
       let k = 0;
       while (s < e.len - r1) {

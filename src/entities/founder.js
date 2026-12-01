@@ -32,7 +32,8 @@ export class Founder {
     f.yaw = yaw; f.vel = new THREE.Vector2(); f.vy = 0; f.speed = 0;
     f.prev = new THREE.Vector3(x, y, z); f.cur = new THREE.Vector3(x, y, z);
     f.walkMode = false; f.enabled = true; f.visible = true;
-    f.filter = groups(ALL, G.STATIC | G.BOUNDARY | G.CAR | G.PROP | G.PED); // the founder is blocked by people (peds ignore only each other)
+    // WALK = raised sidewalk tops; CURB lips are car-only and must not block on-foot crossing.
+    f.filter = groups(ALL, G.STATIC | G.WALK | G.BOUNDARY | G.CAR | G.PROP | G.PED);
     f.grounded = true;
     return f;
   }

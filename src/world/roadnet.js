@@ -4,8 +4,17 @@ import { hash01 } from '../utils/math.js';
 
 const DRIVABLE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
 export const LANE_W = 3.3;
+/** Visual kerb height above road (metres). */
 export const CURB = 0.15;
+/** Sidewalk ribbon width beyond the carriageway edge (metres). */
 export const WALK_W = 3.6;
+/**
+ * Hard kerb lip height for car-only colliders. Must sit above suspension travel
+ * (~0.25 m) so a raycast vehicle cannot mount the slab the way a 0.15 m face does.
+ */
+export const CURB_LIP = 0.55;
+/** Half-thickness of the car-only kerb lip, inset slightly into the carriageway. */
+export const CURB_LIP_HALF = 0.12;
 
 class Grid {
   constructor(cell) { this.cell = cell; this.map = new Map(); }

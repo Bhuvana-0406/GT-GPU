@@ -160,7 +160,8 @@ export class Ped {
 export class Peds {
   constructor(game, graph, count = 16) {
     this.g = game; this.graph = graph; this.count = count; this.list = [];
-    this.filter = groups(ALL, G.STATIC | G.BOUNDARY | G.CAR | G.PLAYER | G.PROP);
+    // WALK sidewalks support soles; CURB lips are car-only so peds can step kerb-to-road.
+    this.filter = groups(ALL, G.STATIC | G.WALK | G.BOUNDARY | G.CAR | G.PLAYER | G.PROP);
     this.timer = 0;
   }
   pickSpot(center, minD, maxD, avoidVisible, fwd) {

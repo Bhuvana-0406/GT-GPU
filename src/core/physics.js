@@ -1,7 +1,9 @@
 // Rapier world, fixed-step accumulator and query helpers.
 import RAPIER from '@dimforge/rapier3d-compat';
 
-export const G = { STATIC: 1, BOUNDARY: 2, CAR: 4, PED: 8, PLAYER: 16, PROP: 32 };
+// WALK = raised sidewalk tops (peds/player only). CURB = hard kerb lips (cars only).
+// Split so raycast wheels cannot treat a 0.15 m slab as climbable ground.
+export const G = { STATIC: 1, BOUNDARY: 2, CAR: 4, PED: 8, PLAYER: 16, PROP: 32, WALK: 64, CURB: 128 };
 export const groups = (member, filter) => ((member & 0xffff) << 16) | (filter & 0xffff);
 export const ALL = 0xffff;
 
@@ -20,18 +22,18 @@ export async function initPhysics() {
   return phys;
 }
 
-export function addTrimesh(positions, indices, group = G.STATIC, friction = 0.9) {
+export function addTrimesh(positions, indices, group = G.STATIC, friction = 0.9, filter = ALL) {
   const R = phys.R;
   const desc = R.ColliderDesc.trimesh(positions, indices)
     .setFriction(friction)
-    .setCollisionGroups(groups(group, ALL));
+    .setCollisionGroups(groups(group, filter));
   const c = phys.world.createCollider(desc);
   phys.staticHandles.add(c.handle);
   return c;
 }
 
-// Ray down onto static ground (terrain, roads, sidewalks). Returns y or null.
-const GROUND_FILTER = groups(ALL, G.STATIC);
+// Ray down onto terrain/roads (STATIC) and raised sidewalks (WALK). Returns y or null.
+const GROUND_FILTER = groups(ALL, G.STATIC | G.WALK);
 export function groundY(x, z, fromY = 400, maxToi = 800) {
   const r = phys.ray;
   r.origin.x = x; r.origin.y = fromY; r.origin.z = z;
