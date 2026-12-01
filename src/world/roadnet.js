@@ -114,10 +114,11 @@ export class RoadNet {
 
   // Lane lateral offset (to the right of travel direction) for lane k in direction dir (+1 from->to, -1 to->from)
   laneOffset(e, dir, k) {
-    if (e.oneway) return (k + 0.5 - e.lanes / 2) * Math.min(LANE_W, e.width / e.lanes) * dir;
+    if (e.oneway) { const lw = Math.min(LANE_W, e.width / e.lanes); const o = (k + 0.5 - e.lanes / 2) * lw; return Math.max(-(e.half - 1.7), Math.min(e.half - 1.7, o)) * dir; }
     const per = Math.max(1, Math.floor(e.lanes / 2));
     const lw = Math.min(3.0, e.half / per);
-    return (k + 0.5) * lw;
+    // keep the kerbside lane's car edge >= ~0.6 m off the kerb (a 2.1 m car in a 2.5 m lane left 0.2 m)
+    return Math.min((k + 0.5) * lw, Math.max(lw * 0.5, e.half - 1.7));
   }
   lanesFor(e, dir) { if (e.oneway) return dir > 0 ? e.lanes : 0; return Math.max(1, Math.floor(e.lanes / 2)); }
 

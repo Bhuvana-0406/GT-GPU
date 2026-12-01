@@ -277,17 +277,6 @@ export class Vehicle {
     let maxSteer = TUNE.maxSteer + (TUNE.maxSteerHighSpeed - TUNE.maxSteer) * clamp(as / 32, 0, 1);
     if (c.drift || this.slip > 0.2) maxSteer = Math.max(maxSteer, 0.42); // countersteer authority while sliding
     let target = c.steer * maxSteer;
-    // hands-off lane hold (player car only): with no steer input on a carriageway the front wheels self-centre a few
-    // degrees toward the street's direction when the car is within ~20 deg of it (like caster on a crowned road)
-    if (this.playerDriven && this.net && Math.abs(c.steer) < 0.05 && !c.drift && fwdSpeed > 4) {
-      const n = this.net.nearestEdge(this.curP.x, this.curP.z, 12);
-      if (n && Math.abs(n.lat) < n.e.half + 0.5) {
-        let d = Math.atan2(n.dx, n.dz) - this.heading();
-        while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-        if (Math.abs(d) > Math.PI / 2) d += d > 0 ? -Math.PI : Math.PI;
-        if (Math.abs(d) < 0.35) target = clamp(d * 0.9, -0.09, 0.09);
-      }
-    }
     // while sliding, the front wheels can't steer past the direction of travel by more than ~9 deg:
     // full-lock countersteer then holds the arc (front tyre near zero slip) instead of flicking into a spin
     // (only while the player is actively steering or holding the handbrake: hands-off means wheels straight)

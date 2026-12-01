@@ -224,6 +224,19 @@ Also this turn:
   the interior glow graded down from the ceiling.
 - Self-test PASS (walk 5 s + rest); 271 draws, 602 k triangles; `tools/check` OK.
 
+## This turn (critic round 8): the car hugging the kerb under throttle — root cause
+- Telemetry from key `2` with W only: heading constant (46.2°), steer 0, all four wheels in contact — the car was *not*
+  yawing. Its lateral offset was −3.75 m on a 10 m street: lane geometry put the kerbside lane centre at 3.75 m (4 lanes on
+  a two-way 10 m street → 2.5 m lanes), leaving a 2.1 m car 0.2 m off the kerb, so the slightest bend of the street polyline
+  put the right wheels over it. Lane centres (two-way and one-way) are now clamped so a car's edge keeps ≥ 0.6 m off the
+  kerb (`RoadNet.laneOffset`). Traffic uses the same lanes, so it stops kerb-hugging too.
+- Removed last turn's hands-off lane-hold assist (it treated a symptom). The slide-arc limiter fix (front wheels only follow
+  the slide while steering/handbraking) stays — that was the real cause of post-turn drift.
+- Harness, critic's input (`2`, `w:2500`): the SUV is in its lane mid-junction at 38 mph (k2a); after `s+d:700`, `w:6000` it
+  runs wide onto Folsom's broad paving but keeps rolling (55 mph), no freeze. A follow-on telemetry run shows the car can
+  still be spun by a collision on Folsom; the escape still depends on taking the corner cleanly.
+- Self-test PASS; `tools/check` OK.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
