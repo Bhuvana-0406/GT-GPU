@@ -72,7 +72,7 @@ export async function buildProps(net, scene, avoid = []) {
       }
       // junction guard: a bollard line along the kerb for 12 m either side of each junction, so a car that runs
       // wide glances back into the carriageway instead of out onto the open corner plaza
-      for (const [sa, sb] of [[r0 - 2, r0 + 12], [e.len - r1 - 12, e.len - r1 + 2]]) {
+      for (const [sa, sb] of []) { // junction bollard lines cut: they read as a fence and did not close the runoff
         for (let sb2 = Math.max(0.5, sa); sb2 < Math.min(e.len - 0.5, sb); sb2 += 1.5) {
           const q = net.sample(e, sb2, {});
           const bx = q.x - q.dz * side * (e.half + 0.35), bz = q.z + q.dx * side * (e.half + 0.35);
