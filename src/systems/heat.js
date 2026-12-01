@@ -185,7 +185,7 @@ export class Heat {
     const sharp = Math.abs(err) > 0.9 || c.cornerAhead;
     // responding to a report (no sight yet) is brisk but not flat-out; full pace only once they've seen you
     const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : seen ? 45 : 17;
-    // close in: match the target's pace, then box in and stop ~6 m short instead of shoving
+    // close in: match the target's pace, then box in and stop ~9 m short instead of shoving
     let tgtSpeed = sharp ? 8 : cruise;
     // braking envelope: never arrive faster than can stop ~9 m short (6 m/s^2), so cruisers box in instead of
     // ramming. The target's speed only helps when it moves AWAY from the cruiser: its velocity along the

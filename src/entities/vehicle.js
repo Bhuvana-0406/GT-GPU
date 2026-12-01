@@ -156,7 +156,6 @@ async function loadTemplate(kind) {
 let wheelFilter = null;
 // One InstancedMesh per car model draws every wheel of that model (4 per car) in a single call.
 const wheelPools = new Map();
-const _wm = new THREE.Matrix4();
 export function syncWheels(scene, vehicles) {
   for (const p of wheelPools.values()) p.n = 0;
   for (const v of vehicles) {
@@ -451,4 +450,4 @@ export class Vehicle {
     phys.world.removeRigidBody(this.body);
   }
 }
-const _q = new THREE.Quaternion(), _up = new THREE.Vector3(), _fw = new THREE.Vector3(), _rt = new THREE.Vector3(), _X = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _up = new THREE.Vector3(), _fw = new THREE.Vector3(), _rt = new THREE.Vector3();

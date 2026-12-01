@@ -1,5 +1,6 @@
 // Lane markings (clipped outside intersection radii), curbed sidewalks with colliders, zebra crossings.
-// Sidewalk tops are WALK (peds/player); hard CURB lips are car-only so raycast wheels cannot climb the slab.
+// Sidewalk tops are WALK (people stand on them, and car wheels once a car is on the pavement); invisible car-only
+// CURB lips in front of every sidewalk edge stop a car on the carriageway before its wheels can reach a slab.
 import * as THREE from 'three';
 import { groundY, addTrimesh, G, phys } from '../core/physics.js';
 import { toonMat } from '../core/toon.js';
@@ -48,8 +49,11 @@ class TiledStrip {
   meshes(mat) { return [...this.tiles.values()].filter((t) => t.vc).map((t) => { const m = new THREE.Mesh(t.geo(), mat); m.receiveShadow = true; return m; }); }
 }
 
-// Resample an edge between s0..s1 every `step` m, returning points with tangent and ground y.
-function resample(net, e, s0, s1, step, yfn) {
+// Ground height at (x, z) from the physics ground ray, or `fallback` where the ray misses.
+const groundAt = (x, z, fallback) => groundY(x, z, 200) ?? fallback;
+
+// Resample an edge between s0..s1 every `step` m, returning points with tangent, the street polyline's y and `s`.
+function resample(net, e, s0, s1, step) {
   const out = [];
   const n = Math.max(1, Math.ceil((s1 - s0) / step));
   for (let k = 0; k <= n; k++) {
@@ -66,7 +70,6 @@ export function buildStreets(net, scene) {
   const mk = new TiledStrip();
   const walk = new TiledStrip();
   const curbCol = new THREE.Color(PAL.curb), walkCol = new THREE.Color(PAL.sidewalk);
-  const gyCache = (x, z, fallback) => { const y = groundY(x, z, 200); return y === null ? fallback : y; };
   let walkCut = 0;
   const { corners, skipped: cornersSkipped } = cornerKerbs(net);
   const cornered = new Set(corners.flatMap((c) => c.keys));
@@ -75,7 +78,7 @@ export function buildStreets(net, scene) {
     const span = slabSpan(net, e);
     if (!span) continue;
     const pts = resample(net, e, span[0], span[1], 4);
-    const ys = pts.map((p) => gyCache(p.x, p.z, p.y));
+    const ys = pts.map((p) => groundAt(p.x, p.z, p.y));
     // centre line: double yellow for two-way, lane dashes otherwise
     const lines = [];
     if (!e.oneway) {
@@ -104,7 +107,6 @@ export function buildStreets(net, scene) {
     // sidewalks + curbs on both sides. A quad that would lie on another street's carriageway (merges, dual
     // carriageways, skewed crossings, short connectors) is not built: ~6 % of the slab used to sit on live lanes,
     // where cars either climbed it mid-road or (with WALK being foot-only) sank through it.
-    const onRoad = (a, b, c, d) => quadOnRoad(net, a, b, c, d);
     for (const side of [1, -1]) {
       const inner = e.half, outer = e.half + WALK_W;
       for (let k = 0; k < pts.length - 1; k++) {
@@ -113,7 +115,7 @@ export function buildStreets(net, scene) {
         const ya = ys[k], yb = ys[k + 1];
         const ai = [a.x + ra[0] * inner, ya + CURB, a.z + ra[1] * inner], bi = [b.x + rb[0] * inner, yb + CURB, b.z + rb[1] * inner];
         const ao = [a.x + ra[0] * outer, ya + CURB, a.z + ra[1] * outer], bo = [b.x + rb[0] * outer, yb + CURB, b.z + rb[1] * outer];
-        if (onRoad(ai, bi, bo, ao)) { walkCut++; continue; }
+        if (quadOnRoad(net, ai, bi, bo, ao)) { walkCut++; continue; }
         walk.quad(ai, bi, bo, ao, walkCol);
         // curb face (vertical), facing the road
         const aiL = [ai[0], ya - 0.1, ai[2]], biL = [bi[0], yb - 0.1, bi[2]];
@@ -122,8 +124,8 @@ export function buildStreets(net, scene) {
         // runs wide never beaches its chassis on a hidden ledge
         const ex = outer + 1.2;
         const ae = [a.x + ra[0] * ex, 0, a.z + ra[1] * ex], be = [b.x + rb[0] * ex, 0, b.z + rb[1] * ex];
-        ae[1] = gyCache(ae[0], ae[2], ya) + 0.01; be[1] = gyCache(be[0], be[2], yb) + 0.01;
-        if ((Math.abs(ae[1] - ao[1]) > 0.03 || Math.abs(be[1] - bo[1]) > 0.03) && !onRoad(ao, bo, be, ae)) walk.quad(ao, bo, be, ae, walkCol);
+        ae[1] = groundAt(ae[0], ae[2], ya) + 0.01; be[1] = groundAt(be[0], be[2], yb) + 0.01;
+        if ((Math.abs(ae[1] - ao[1]) > 0.03 || Math.abs(be[1] - bo[1]) > 0.03) && !quadOnRoad(net, ao, bo, be, ae)) walk.quad(ao, bo, be, ae, walkCol);
       }
       // the slab's two open ends ramp down to the ground (no step to beach on), unless a raised corner slab
       // continues the sidewalk round the junction there
@@ -133,8 +135,8 @@ export function buildStreets(net, scene) {
         const i0 = [a.x + ra[0] * inner, ya + CURB, a.z + ra[1] * inner], o0 = [a.x + ra[0] * outer, ya + CURB, a.z + ra[1] * outer];
         const tx = a.dx * sgn * 1.4, tz = a.dz * sgn * 1.4;
         const i1 = [i0[0] + tx, 0, i0[2] + tz], o1 = [o0[0] + tx, 0, o0[2] + tz];
-        i1[1] = gyCache(i1[0], i1[2], ya) + 0.01; o1[1] = gyCache(o1[0], o1[2], ya) + 0.01;
-        if (!onRoad(i0, o0, o1, i1)) walk.quad(i0, o0, o1, i1, walkCol);
+        i1[1] = groundAt(i1[0], i1[2], ya) + 0.01; o1[1] = groundAt(o1[0], o1[2], ya) + 0.01;
+        if (!quadOnRoad(net, i0, o0, o1, i1)) walk.quad(i0, o0, o1, i1, walkCol);
       }
     }
   }
@@ -142,7 +144,7 @@ export function buildStreets(net, scene) {
   // kerb face along the same curve as the car-only lip. The corner used to be flat paving at road level, so the
   // lip read as an invisible wall; now what stops a car is a kerb you can see.
   for (const c of corners) {
-    const at = (p, lift) => [p.x, gyCache(p.x, p.z, p.y) + lift, p.z];
+    const at = (p, lift) => [p.x, groundAt(p.x, p.z, p.y) + lift, p.z];
     for (let k = 0; k < c.kerb.length - 1; k++) {
       const ki = at(c.kerb[k], CURB), kj = at(c.kerb[k + 1], CURB), oi = at(c.outer[k], CURB), oj = at(c.outer[k + 1], CURB);
       walk.quad(ki, kj, oj, oi, walkCol);
@@ -151,8 +153,8 @@ export function buildStreets(net, scene) {
       if ((Math.abs(ri[1] - oi[1]) > 0.03 || Math.abs(rj[1] - oj[1]) > 0.03) && !quadOnRoad(net, oi, oj, rj, ri)) walk.quad(oi, oj, rj, ri, walkCol);
     }
   }
-  // Fix curb face orientation: they should face the road; Strip.quad with up=false keeps geometric winding,
-  // so render sidewalks double-sided for the vertical faces only (cheap: single material, DoubleSide).
+  // Kerb faces keep their geometric winding (Strip.quad with up=false), so they may face either way: the sidewalk
+  // material is double-sided rather than fixing each face (cheap: single material, DoubleSide).
   const mkMeshes = mk.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { key: 'marks' }));
   const walkTex = loadTex('polyhaven-textures/hexagonal_concrete_paving/hexagonal_concrete_paving_color_1k.jpg');
   const walkMat = toonMat({ vertexColors: true, side: THREE.DoubleSide }, {
@@ -167,7 +169,7 @@ export function buildStreets(net, scene) {
   });
   const walkMeshes = walk.meshes(walkMat);
   scene.add(...mkMeshes, ...walkMeshes);
-  // Sidewalk tops / ramps: WALK membership, never cars. Raycast wheels + chassis cannot treat the 0.15 m slab as ground.
+  // Sidewalk tops / ramps: WALK membership. The car chassis ignores them; car wheels stand on them (see CURB lips).
   for (const m of walkMeshes) {
     addTrimesh(
       new Float32Array(m.geometry.attributes.position.array),
@@ -198,7 +200,6 @@ function buildCurbLips(net, corners) {
   const lips = new TiledStrip();
   const col = new THREE.Color(PAL.curb);
   let edgeSegs = 0, edgeCut = 0, junctionSegs = 0;
-  const gy = (x, z, fb) => groundY(x, z, 200) ?? fb;
 
   // Vertical wall quad facing the carriageway: bottom slightly below ground, top at CURB_LIP.
   const wallQuad = (ax, az, ay, bx, bz, by) => {
@@ -221,7 +222,7 @@ function buildCurbLips(net, corners) {
         // where this kerb line runs into another street's carriageway (merges, dual carriageways, crossings at
         // unsignalled nodes) there is no kerb: a lip there would be an invisible wall across that street's lanes
         if (net.rowClearance(ax, az) < -0.5 || net.rowClearance(bx, bz) < -0.5) { edgeCut++; continue; }
-        wallQuad(ax, az, gy(ax, az, a.y), bx, bz, gy(bx, bz, b.y));
+        wallQuad(ax, az, groundAt(ax, az, a.y), bx, bz, groundAt(bx, bz, b.y));
         edgeSegs++;
       }
     }
@@ -232,7 +233,7 @@ function buildCurbLips(net, corners) {
   for (const c of corners) {
     let prev = null;
     for (const k of c.lip) {
-      const cur = { x: k.x, z: k.z, y: gy(k.x, k.z, k.y) };
+      const cur = { x: k.x, z: k.z, y: groundAt(k.x, k.z, k.y) };
       if (prev) { wallQuad(prev.x, prev.z, prev.y, cur.x, cur.z, cur.y); junctionSegs++; }
       prev = cur;
     }

@@ -38,5 +38,3 @@ export const TUNE = {
   carMass: 1250,
   pedRing: 90, trafficRing: 175,
 };
-
-export const SPAWN = { x: 8.0, z: -84.0, yaw: Math.PI * 0.25 + Math.PI };

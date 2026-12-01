@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { input } from '../core/input.js';
 import { rayToi, G, groundY } from '../core/physics.js';
-import { angDiff } from '../utils/math.js';
 
 const _v = new THREE.Vector3();
 
@@ -131,4 +130,3 @@ export class PlayerControl {
   get driving() { return !!this.car; }
 }
 
-export function angleTo(a, b) { return angDiff(a, b); }

@@ -17,7 +17,6 @@ srcFiles.push(path.join(ROOT, 'index.html'));
 const src = Object.fromEntries(srcFiles.map((f) => [f, fs.readFileSync(f, 'utf8')]));
 
 // 1. asset URLs: literal asset paths + id lists expanded through their URL templates
-const exts = /\.(glb|jpg|png|ogg|wav|mp3|ttf)$/;
 let nAssets = 0;
 for (const [f, s] of Object.entries(src)) {
   for (const m of s.matchAll(/['"`]((?:\/assets\/gt-gpu\/)?[\w\-./]+\.(?:glb|jpg|png|ogg|wav|mp3|ttf))['"`]/g)) {

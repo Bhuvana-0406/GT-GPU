@@ -2,7 +2,7 @@
 // cornice band and roof slab. One draw call per (tile, height band).
 import * as THREE from 'three';
 import { ShapeUtils } from 'three';
-import { PAL, VICTORIAN, DOWNTOWN, TOWER } from '../core/config.js';
+import { VICTORIAN, DOWNTOWN, TOWER } from '../core/config.js';
 import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
 import { hash01 } from '../utils/math.js';
