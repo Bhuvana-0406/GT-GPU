@@ -296,7 +296,8 @@ export class Vehicle {
       if (fwdSpeed > 1) brk = TUNE.brakeForce * c.brake;
       else eng = -TUNE.engineForce * 0.45 * c.brake * clamp(1 + fwdSpeed / 12, 0, 1);
     }
-    if (c.throttle === 0 && c.brake === 0) brk = Math.abs(fwdSpeed) < 2 ? 12 : 1.2; // hold on hills when idle
+    // off-throttle: engine braking + rolling resistance (~2-3 m/s^2) so a released car actually comes to rest; parked on hills
+    if (c.throttle === 0 && c.brake === 0) brk = Math.abs(fwdSpeed) < 2 ? 12 : (c.drift ? 0.8 : 18);
     for (let i = 0; i < 4; i++) vc.setWheelBrake(i, brk * (i < 2 ? 0.6 : 0.4));
     vc.setWheelEngineForce(2, eng / 2); vc.setWheelEngineForce(3, eng / 2);
     // handbrake drift: rear side friction to ~1/3, restore over ~0.3 s

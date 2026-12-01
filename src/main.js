@@ -53,7 +53,12 @@ const sYaw = Math.atan2(sEdge.dx, sEdge.dz);
 const spawn = { fx: Math.sin(sYaw), fz: Math.cos(sYaw), half: sEdge.e.half };
 spawn.rx = -spawn.fz; spawn.rz = spawn.fx;
 spawn.x = sEdge.qx + spawn.rx * (sEdge.e.half + 1.7); spawn.z = sEdge.qz + spawn.rz * (sEdge.e.half + 1.7);
-const props = await buildProps(net, scene, [{ x: spawn.x + spawn.fx * 10, z: spawn.z + spawn.fz * 10, r: 13 }]);
+// keep mission spots clear: the dock GPU (same placement rule as Missions.init) and Vance
+const along = (a, lat) => ({ x: spawn.x + spawn.fx * a + spawn.rx * lat, z: spawn.z + spawn.fz * a + spawn.rz * lat });
+const gpuSpot = along(26, -(spawn.half * 2 + 3.9)), vcSpot = along(15, 1.3);
+const props = await buildProps(net, scene, [{ x: spawn.x + spawn.fx * 10, z: spawn.z + spawn.fz * 10, r: 13 },
+  { ...gpuSpot, r: 5, all: true }, { ...vcSpot, r: 2.5, all: true },
+  { ...along(26, -(spawn.half + 0.8)), r: 4, all: true }]); // and the kerb you cross to reach the pallet
 const bounds = buildBounds(scene, city.bounds);
 buildLandmarks(scene);
 phys.world.step();

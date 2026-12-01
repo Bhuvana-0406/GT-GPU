@@ -117,6 +117,15 @@ export function buildStreets(net, scene) {
         ae[1] = gyCache(ae[0], ae[2], ya) + 0.01; be[1] = gyCache(be[0], be[2], yb) + 0.01;
         if (Math.abs(ae[1] - ao[1]) > 0.03 || Math.abs(be[1] - bo[1]) > 0.03) walk.quad(ao, bo, be, ae, walkCol);
       }
+      // the slab's two open ends (clipped at junction corners) ramp down to the ground too: no step to beach on
+      for (const [k, sgn] of [[0, -1], [pts.length - 1, 1]]) {
+        const a = pts[k], ra = [-a.dz * side, a.dx * side], ya = ys[k];
+        const i0 = [a.x + ra[0] * inner, ya + CURB, a.z + ra[1] * inner], o0 = [a.x + ra[0] * outer, ya + CURB, a.z + ra[1] * outer];
+        const tx = a.dx * sgn * 1.4, tz = a.dz * sgn * 1.4;
+        const i1 = [i0[0] + tx, 0, i0[2] + tz], o1 = [o0[0] + tx, 0, o0[2] + tz];
+        i1[1] = gyCache(i1[0], i1[2], ya) + 0.01; o1[1] = gyCache(o1[0], o1[2], ya) + 0.01;
+        walk.quad(i0, o0, o1, i1, walkCol);
+      }
     }
   }
   // Fix curb face orientation: they should face the road; Strip.quad with up=false keeps geometric winding,

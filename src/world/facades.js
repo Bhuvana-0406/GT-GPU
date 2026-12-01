@@ -28,7 +28,39 @@ function facadeMaterial(band) {
       vertBegin: 'vInfo = aInfo; vUvM = uv;',
       fragPars: `uniform sampler2D uFacade; uniform sampler2D uWinMask; uniform float uHueKeep; uniform float uStore;
         varying vec3 vInfo; varying vec2 vUvM;
-        float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`,
+        float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+        struct ShopF { float glass; float refl; float handle; float kick; float door; vec3 goods; float lamp; float open; };
+        // one shop = 3 bays (9.6 m); bay 0..2, the door bay is chosen per shop
+        ShopF shopfront(vec2 uv, float seed) {
+          ShopF f; f.glass = 0.0; f.refl = 0.0; f.handle = 0.0; f.kick = 0.0; f.door = 0.0; f.goods = vec3(0.0); f.lamp = 0.0; f.open = 0.0;
+          float shop = floor(uv.x / 9.6);
+          float hs = h21(vec2(shop, seed * 13.0));
+          float bayI = floor(uv.x / 3.2), bay = fract(uv.x / 3.2);
+          float doorBay = floor(hs * 3.0);
+          f.door = step(abs(mod(bayI, 3.0) - doorBay), 0.1);
+          float inBay = step(0.06, bay) * step(bay, 0.94);
+          float top = 3.2;
+          float bottom = mix(0.5, 0.03, f.door);
+          float doorW = step(0.25, bay) * step(bay, 0.75);
+          f.glass = inBay * step(bottom, uv.y) * step(uv.y, top) * (1.0 - step(2.55, uv.y) * step(uv.y, 2.63));
+          if (f.door > 0.5) { f.glass *= mix(1.0, doorW, step(uv.y, 2.5)); }
+          f.kick = inBay * step(uv.y, 0.5) * (1.0 - f.door);
+          f.handle = f.door * step(0.68, bay) * step(bay, 0.7) * step(0.9, uv.y) * step(uv.y, 1.5);
+          // sky reflection: a soft diagonal streak drifting across the glass
+          float d = fract((uv.x * 0.8 + uv.y * 0.9) / 6.0 + hs);
+          f.refl = smoothstep(0.0, 0.12, d) * (1.0 - smoothstep(0.12, 0.3, d)) * 0.9 + 0.12 * smoothstep(1.2, 3.2, uv.y);
+          // display goods behind the glass (not in the door): little coloured stacks on two shelves
+          float gx = floor(uv.x / 0.42), gy = floor((uv.y - 0.6) / 0.55);
+          float gh = h21(vec2(gx, gy + shop * 7.0 + seed));
+          float onShelf = step(0.6, uv.y) * step(uv.y, 1.75) * step(0.35, fract((uv.y - 0.6) / 0.55)) * step(fract(uv.x / 0.42), 0.8) * step(0.35, gh);
+          vec3 pal = gh < 0.5 ? mix(vec3(1.0, 0.45, 0.45), vec3(0.45, 0.75, 1.0), gh * 2.0) : mix(vec3(1.0, 0.85, 0.4), vec3(0.6, 1.0, 0.65), gh * 2.0 - 1.0);
+          f.goods = pal * onShelf * (1.0 - f.door) * f.glass;
+          // pendant lamps hanging inside near the top
+          f.lamp = f.glass * step(abs(fract(uv.x / 1.6) - 0.5), 0.07) * step(2.15, uv.y) * step(uv.y, 2.35);
+          // a coral OPEN sign in the door glass
+          f.open = f.door * step(0.3, bay) * step(bay, 0.7) * step(1.55, uv.y) * step(uv.y, 1.85) * step(0.3, hs);
+          return f;
+        }`,
       afterColor: `
         float kind = vInfo.x; float seed = vInfo.y;
         vec2 tuv = vUvM / 13.0;
@@ -48,27 +80,16 @@ function facadeMaterial(band) {
           glassDay = mix(glassDay, vec3(0.78, 0.66, 0.6), step(0.86, fract(h21(floor(vUvM * (6.0 / 13.0)) + seed) * 5.3)) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, glassDay, wm * upperW * 0.8 * (1.0 - uNight * 0.6));
         }
-        // storefront: glass bays with mullions + a trim band
+        // storefront: dark plate glass, a sky-reflection streak, a door per shop, kick plate and a fascia band
         if (store > 0.5) {
-          float bayI = floor(vUvM.x / 3.2);
-          float bay = fract(vUvM.x / 3.2);
-          float mull = step(0.07, bay) * step(bay, 0.93);
-          float isDoor = step(0.66, fract(bayI * 0.37 + seed * 3.1));
-          float top = isDoor > 0.5 ? 2.5 : 3.25;
-          float glassY = step(isDoor > 0.5 ? 0.02 : 0.55, vUvM.y) * step(vUvM.y, top);
-          float transom = step(2.55, vUvM.y) * step(vUvM.y, 2.65) * (1.0 - isDoor);
-          float g = mull * glassY * (1.0 - transom);
-          // warm interior read: shelves of goods + a soft reflection band
-          float shelf = step(0.82, fract(vUvM.y * 1.6)) * step(vUvM.y, 2.4) * (1.0 - isDoor);
-          vec3 interior = mix(vec3(0.17, 0.15, 0.25), vec3(0.36, 0.27, 0.30), smoothstep(0.4, 2.6, vUvM.y));
-          interior = mix(interior, vec3(0.55, 0.42, 0.30), shelf * 0.5);
-          float refl = smoothstep(0.0, 0.25, fract((vUvM.x + vUvM.y * 0.6) / 5.0)) * (1.0 - smoothstep(0.25, 0.4, fract((vUvM.x + vUvM.y * 0.6) / 5.0)));
-          vec3 glassCol = interior + refl * vec3(0.18, 0.2, 0.26);
-          vec3 frame = mix(diffuseColor.rgb * 0.55, vec3(0.16, 0.14, 0.2), 0.5);
-          // glass is dark and mostly unlit by the sun; its interior reads through the emissive term below
-          diffuseColor.rgb = mix(frame, glassCol * 0.22, g);
-          if (vUvM.y < 0.55 && isDoor < 0.5) diffuseColor.rgb = diffuseColor.rgb * 0.7;
-          if (vUvM.y > 3.4) diffuseColor.rgb = mix(diffuseColor.rgb / 0.55, vec3(0.93,0.9,0.84), 0.45);
+          ShopF sf = shopfront(vUvM, seed);
+          vec3 frame = mix(diffuseColor.rgb * 0.5, vec3(0.16, 0.14, 0.2), 0.55);
+          vec3 glass = mix(vec3(0.025, 0.028, 0.05), vec3(0.11, 0.13, 0.2), sf.refl);
+          vec3 c = mix(frame, glass, sf.glass);
+          c = mix(c, vec3(0.86, 0.8, 0.68), sf.handle);
+          c = mix(c, diffuseColor.rgb * 0.62, sf.kick);
+          if (vUvM.y > 3.4) c = mix(diffuseColor.rgb, vec3(0.93, 0.9, 0.84), 0.45);
+          diffuseColor.rgb = c;
         }`,
       emissive: `
         {
@@ -83,15 +104,17 @@ function facadeMaterial(band) {
           float bright = 0.55 + 0.45 * fract(r * 11.7);
           float upper = step(4.2 * uStore, vUvM.y);
           vec3 winE = tint * win * lit * bright * 0.95 * upper;
-          // storefront glow at night
-          float store = uStore * (1.0 - step(4.2, vUvM.y)) * step(0.5, vUvM.y) * step(vUvM.y, 3.3);
-          float bay = fract(vUvM.x / 3.2); store *= step(0.06, bay) * step(bay, 0.94);
-          vec3 storeE = mix(vec3(1.0, 0.8, 0.55), vec3(1.0, 0.6, 0.45), fract(seed * 9.1)) * store * 0.5;
-          totalEmissiveRadiance += (winE + storeE) * isWall * uNight;
-          // by day: a soft warm interior (shelves, lit counters) seen through the shop glass
-          float shelfD = step(0.8, fract(vUvM.y * 1.6)) * step(vUvM.y, 2.4);
-          vec3 dayIn = mix(vec3(0.12, 0.09, 0.12), vec3(0.34, 0.22, 0.14), shelfD) * (0.8 + 0.4 * fract(seed * 7.7 + floor(vUvM.x / 3.2) * 0.31));
-          totalEmissiveRadiance += dayIn * store * isWall * (1.0 - uNight);
+          // shopfronts: goods, pendant lamps and an OPEN sign glow through the dark glass; warm fill at night
+          float storeZone = uStore * isWall * (1.0 - step(4.2, vUvM.y));
+          if (storeZone > 0.5) {
+            ShopF sf = shopfront(vUvM, seed);
+            vec3 warm = mix(vec3(1.0, 0.78, 0.52), vec3(1.0, 0.62, 0.45), fract(seed * 9.1));
+            vec3 e = sf.goods * (0.22 + 0.6 * uNight) + warm * sf.lamp * (0.55 + 1.2 * uNight);
+            e += vec3(1.0, 0.36, 0.37) * sf.open * (0.6 + 1.6 * uNight);
+            e += warm * sf.glass * (1.0 - sf.door * 0.6) * uNight * (0.18 + 0.22 * smoothstep(0.5, 2.6, vUvM.y));
+            totalEmissiveRadiance += e;
+          }
+          totalEmissiveRadiance += winE * isWall * uNight;
         }`,
     },
   });

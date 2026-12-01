@@ -54,7 +54,8 @@ export async function buildProps(net, scene, avoid = []) {
   const P = {}; for (const k of Object.keys(MAX)) P[k] = [];
   const signs = [];
   const rnd = seeded(1234);
-  const okSpot = (x, z, clear = 0.45) => net.rowClearance(x, z) > CURB + clear && !net.insideBuilding(x, z, 0.4);
+  // `avoid` zones with `all` keep every prop clear of mission spots (the GPU pallet, the VC), the others only trees
+  const okSpot = (x, z, clear = 0.45) => net.rowClearance(x, z) > CURB + clear && !net.insideBuilding(x, z, 0.4) && !avoid.some((a) => a.all && Math.hypot(x - a.x, z - a.z) < a.r);
   const avoided = (x, z) => avoid.some((a) => Math.hypot(x - a.x, z - a.z) < a.r);
   const awningSeen = new Set();
   for (const e of net.edges) {

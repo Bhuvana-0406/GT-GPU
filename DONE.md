@@ -190,6 +190,23 @@ Also this turn:
 - **Storefronts read as glass, not panels:** shop glass is dark and nearly unlit by the sun, with a warm interior (shelves,
   counters) showing through as soft emission by day; tower ground floors now get glazed lobbies too, so side streets have bays.
 
+## This turn (critic round 6)
+- **Storefronts rebuilt (the poster's weak spot).** Cause: last turn's "interior" was a flat warm emission (~0.12 linear)
+  over the glass, which read as pale panels with cream stripes. Now one shared `shopfront()` function drives both the lit
+  colour and the glow: one shop = 3 bays with a door bay chosen per shop, near-black plate glass with a drifting diagonal sky
+  reflection, kick plates, a cream door handle, coloured goods stacked on two shelves behind the glass, warm pendant lamps,
+  and a coral OPEN sign in some doors. At night the goods, lamps and OPEN signs glow over a warm graded fill (no flat
+  rectangles). Applies to every band, so side streets and tower lobbies get it too.
+- **Coasting on ice.** Off-throttle the car now has engine braking/rolling resistance: 34 mph → 28 → 21 → 12 → 6 → 2 → 0
+  over ~6 s with no input (before: 30 → 21 mph after 9 s). Handbrake slides keep their low drag.
+- **Freeze on corner paving.** The raised sidewalk slab's two clipped ends at junction corners were open steps; they now ramp
+  down to the ground like the outer edges did last turn.
+- **Lamp post in front of the GPU.** Mission spots are now protected zones for *all* street furniture: the GPU pallet (5 m),
+  the kerb you cross to reach it (4 m) and Vance (2.5 m). Measured: no lamp/hydrant/meter/tree within 5 m of the pallet.
+- The story after the HQ delivery is already chained in free roam (anon → courier ram → Blaze → recruiter → Dr. Doom →
+  rack → IPO); keys 3/4 are shortcuts, not the only way in.
+- Self-test PASS; spawn view `screenPeds` 8, `screenMovingCars` 5 (incl. the cable car), 264 draws, 581 k triangles.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
