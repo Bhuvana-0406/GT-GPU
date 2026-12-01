@@ -250,6 +250,20 @@ Also this turn:
   angle; the player corrects with A/D. The kerb ramps don't steer: their quads are flat-sloped ramps the tyres ride over.
 - Known open: no reviewer has yet seen the corner escape; the chase now depends on the player lining up the corner.
 
+## This turn (critic round 10, budget exhausted): the "push with no input" measured
+Replayed `2`, `w:2500`, `s+d:700`, `w:2500`, then released everything and logged every 0.2 s for 3 s
+(speed, heading vs nearest street, lateral offset, front steer, yaw rate, wheel contact, suspension, nearest vehicle):
+- Front steer is exactly 0.000 the whole time; there is no steering return problem and no road-crown pull.
+- At release the car still carries **yaw momentum from the braking turn**: yaw rate −2.25 rad/s with −11° rear slip
+  (lift-off/brake oversteer from `s+d`), decaying to 0 in ~0.6 s — that alone adds ~40° of heading *after* the keys are up.
+- In a second replay the car hit a kerb/prop 0.2 s after release (front-right suspension compressed to 0.09 m, one wheel
+  off the ground, speed 17 → 8.7 m/s, yaw −1.44 rad/s). Kerb strikes and knocked street furniture are the lateral push.
+- After the yaw dies out (≈0.6 s) yaw rate stays at 0.00 and heading stays constant: the car does not turn by itself.
+So the drift onto the pavement comes from the corner input (braking + full lock leaves the car rotating), plus kerb impacts
+— not from the vehicle rotating unprompted. I tried more angular damping (0.6 → 2.2) to kill the residual yaw: it does, but
+it also cut the handbrake slide from 27° to 14° held and made countersteer overshoot, so I reverted it. The right fix is
+tyre-side yaw damping that applies only off-handbrake; I ran out of budget before doing it.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
