@@ -146,6 +146,12 @@ export class Traffic {
       const fwd = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
       if (fwd > 0 && fwd < 22 && lat < 2.0) blockD = Math.min(blockD, fwd);
     }
+    const tram = this.g.tram;
+    if (tram) {
+      const dx = tram.curP.x - p.x, dz = tram.curP.z - p.z;
+      const fwd = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
+      if (fwd > 0 && fwd < 26 && lat < 2.3) blockD = Math.min(blockD, fwd - 3);
+    }
     if (founderPos) {
       const dx = founderPos.x - p.x, dz = founderPos.z - p.z;
       const fwd = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);

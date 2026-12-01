@@ -30,6 +30,7 @@ import { buildBounds } from './world/bounds.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { installSelfTest } from './systems/selftest.js';
 import { wireFeedback } from './systems/feedback.js';
+import { buildCableCar } from './world/cablecar.js';
 
 const { renderer, camera, scene, composer } = createRenderer();
 initInput(renderer.domElement);
@@ -92,6 +93,7 @@ props.stream(founder.cur, true);
 game.traffic = new Traffic(game, 16);
 await game.traffic.fillHero(sEdge, spawn);
 await game.traffic.fill(founder.cur, 6);
+game.tram = buildCableCar(game, sEdge.e, sEdge.s, 45, 175);
 game.missions = new Missions(game, spawn);
 await game.missions.init();
 game.peds = new Peds(game, new FootGraph(pathsData, net), 22);
@@ -134,6 +136,7 @@ renderer.setAnimationLoop(() => {
     const ov = game.player.fixedUpdate(h);
     founder.fixedUpdate(h, rig.yaw, game.mode === 'talk' ? { x: 0, y: 0 } : ov);
     game.peds.fixedUpdate(h);
+    game.tram.update(h, game.vehicles);
     const fp = game.mode !== 'drive' ? founder.cur : null;
     for (const v of game.vehicles) {
       if (v.chase) game.heat.drive(v, h); else if (v.ai) game.traffic.drive(v, h, game.vehicles, fp);

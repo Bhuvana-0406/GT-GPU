@@ -19,7 +19,7 @@ const ROOF = new THREE.Color(0x5B5368);
 function facadeMaterial(band) {
   const map = loadTex('ambientcg-textures/' + band.tex);
   const em = loadTex('ambientcg-textures/' + band.em, { srgb: true });
-  const uniforms = { uFacade: { value: map }, uWinMask: { value: em }, uHueKeep: { value: band.hue }, uStore: { value: band.name === 'tower' ? 0 : 1 } };
+  const uniforms = { uFacade: { value: map }, uWinMask: { value: em }, uHueKeep: { value: band.hue }, uStore: { value: 1 } }; // every band gets a glazed ground floor (tower lobbies too)
   const mat = toonMat({ vertexColors: true }, {
     key: 'facade',
     hooks: {
@@ -65,7 +65,8 @@ function facadeMaterial(band) {
           float refl = smoothstep(0.0, 0.25, fract((vUvM.x + vUvM.y * 0.6) / 5.0)) * (1.0 - smoothstep(0.25, 0.4, fract((vUvM.x + vUvM.y * 0.6) / 5.0)));
           vec3 glassCol = interior + refl * vec3(0.18, 0.2, 0.26);
           vec3 frame = mix(diffuseColor.rgb * 0.55, vec3(0.16, 0.14, 0.2), 0.5);
-          diffuseColor.rgb = mix(frame, glassCol, g);
+          // glass is dark and mostly unlit by the sun; its interior reads through the emissive term below
+          diffuseColor.rgb = mix(frame, glassCol * 0.22, g);
           if (vUvM.y < 0.55 && isDoor < 0.5) diffuseColor.rgb = diffuseColor.rgb * 0.7;
           if (vUvM.y > 3.4) diffuseColor.rgb = mix(diffuseColor.rgb / 0.55, vec3(0.93,0.9,0.84), 0.45);
         }`,
@@ -87,6 +88,10 @@ function facadeMaterial(band) {
           float bay = fract(vUvM.x / 3.2); store *= step(0.06, bay) * step(bay, 0.94);
           vec3 storeE = mix(vec3(1.0, 0.8, 0.55), vec3(1.0, 0.6, 0.45), fract(seed * 9.1)) * store * 0.5;
           totalEmissiveRadiance += (winE + storeE) * isWall * uNight;
+          // by day: a soft warm interior (shelves, lit counters) seen through the shop glass
+          float shelfD = step(0.8, fract(vUvM.y * 1.6)) * step(vUvM.y, 2.4);
+          vec3 dayIn = mix(vec3(0.12, 0.09, 0.12), vec3(0.34, 0.22, 0.14), shelfD) * (0.8 + 0.4 * fract(seed * 7.7 + floor(vUvM.x / 3.2) * 0.31));
+          totalEmissiveRadiance += dayIn * store * isWall * (1.0 - uNight);
         }`,
     },
   });

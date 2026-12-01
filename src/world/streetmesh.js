@@ -110,6 +110,12 @@ export function buildStreets(net, scene) {
         // curb face (vertical), facing the road
         const aiL = [ai[0], ya - 0.1, ai[2]], biL = [bi[0], yb - 0.1, bi[2]];
         walk.quad(aiL, biL, bi, ai, curbCol, false);
+        // outer edge: blend the raised slab back down (or up) to the ground behind it with a short ramp, so a car that
+        // runs wide never beaches its chassis on a hidden ledge
+        const ex = outer + 1.2;
+        const ae = [a.x + ra[0] * ex, 0, a.z + ra[1] * ex], be = [b.x + rb[0] * ex, 0, b.z + rb[1] * ex];
+        ae[1] = gyCache(ae[0], ae[2], ya) + 0.01; be[1] = gyCache(be[0], be[2], yb) + 0.01;
+        if (Math.abs(ae[1] - ao[1]) > 0.03 || Math.abs(be[1] - bo[1]) > 0.03) walk.quad(ao, bo, be, ae, walkCol);
       }
     }
   }

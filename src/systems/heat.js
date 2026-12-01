@@ -24,7 +24,7 @@ export class Heat {
   constructor(game) {
     this.g = game; this.heat = 0; this.unseenT = 0; this.pursuers = []; this.drones = [];
     this.gauge = 0; this.spawnT = 0; this.drainMul = 1; this.anySeen = false; this.lastSeen = null;
-    this.state = 'CALM';
+    this.state = 'CALM'; this.alarmT = 0; this.contact = true; this.closeDispatch = 0;
   }
   get level() { return Math.ceil(this.heat - 0.001); }
   // the alarm gives responders ~8 s to arrive before unseen heat starts draining

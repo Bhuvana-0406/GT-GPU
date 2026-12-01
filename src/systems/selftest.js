@@ -158,6 +158,7 @@ export function installSelfTest(game) {
       for (const n of Object.values(game.missions.npcs)) if (n.group.visible && n.avatar.root.visible && onScreen(n.pos.x, n.pos.y + 1.2, n.pos.z)) peds++;
       // a moving car only counts if a player can make it out: within 100 m (not sub-pixel in the haze)
       for (const v of game.vehicles) if (Math.abs(v.speed) > 1 && onScreen(v.curP.x, v.curP.y + 0.9, v.curP.z, 100)) cars++;
+      if (game.tram && game.tram.speed > 1 && onScreen(game.tram.curP.x, game.tram.curP.y + 1.5, game.tram.curP.z, 100)) cars++;
       vals.screenPeds = peds; vals.screenMovingCars = cars;
     }
     // render budget snapshot

@@ -234,7 +234,7 @@ export class Vehicle {
     const hy = (y1 - y0) / 2, rr = 0.12;
     const mass = TUNE.carMass * (this.kind === 'van' ? 1.3 : 1);
     const cd = R.ColliderDesc.roundCuboid(hx - rr, hy - rr, hz - rr, rr).setTranslation(0, y0 + hy, 0)
-      .setFriction(0.35).setRestitution(0.1)
+      .setFriction(0.04).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.15) // bodywork glances off walls instead of sticking
       .setCollisionGroups(groups(G.CAR, ALL))
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS)
       .setMassProperties(mass, { x: 0, y: 0.42, z: 0.05 }, { x: mass * 1.1, y: mass * 1.6, z: mass * 0.55 }, { x: 0, y: 0, z: 0, w: 1 });

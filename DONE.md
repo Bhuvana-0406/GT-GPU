@@ -171,6 +171,25 @@ Also this turn:
   camera, spawning 85–110 m out. The self-test only counts a moving car within 100 m (anything farther was sub-pixel haze):
   spawn view `screenMovingCars` 2–4, `screenPeds` 8–15.
 
+## This turn (critic round 5): why the car froze after a kerb, plus the street's landmark
+- **Throttled but immobile on "open paving" — root cause found.** Probing contacts showed the front wheels hanging in the air
+  (suspension fully extended) while the chassis rested on the outer edge of the raised sidewalk slab: behind many sidewalks
+  the ground is up to 0.3 m lower than the slab, so a car that ran wide beached itself on a hidden ledge. Every sidewalk
+  segment's outer edge now ramps down (or up) to the ground behind it over 1.2 m; the same probe now shows all four wheels
+  in contact.
+- **Wall strikes stuck instead of glancing.** Car bodywork friction 0.35 (averaged with the walls' 0.9) → 0.04 with the
+  Min combine rule, restitution 0.15: a missed corner now scrapes along the building and keeps rolling. With the critic's
+  exact input (`2`, `w:2500`, `s+d:800`, `w:2000`, `w:2500`) the SUV now ends on Folsom's carriageway at 9 mph with 2 stars
+  (before: wedged against the corner building at 0 mph). It can still be blocked head-on by a traffic car; reversing frees it.
+- **No capture with a cruiser beside you after key 2**: key 2 sets heat directly, which left the alarm timer undefined, so
+  the capture-grace check never passed. Fixed (timers initialise at construction).
+- **Landmark + moving vehicle in the poster:** an International Orange cable car with cream trim, a bell and open running
+  boards runs in the oncoming lane of 2nd Street toward the hero camera at ~5.5 m/s (kinematic body; cars bump it; traffic
+  queues behind it; it loops out of sight behind the camera). At the hero moment it is ~40 m up the street, center frame.
+  The self-test counts it as a moving vehicle; spawn view `screenMovingCars` 3–4.
+- **Storefronts read as glass, not panels:** shop glass is dark and nearly unlit by the sun, with a warm interior (shelves,
+  counters) showing through as soft emission by day; tower ground floors now get glazed lobbies too, so side streets have bays.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
