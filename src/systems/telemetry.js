@@ -29,6 +29,19 @@ export class Telemetry {
     const g = this.g, heat = g.heat, car = g.player.car, tp = heat.targetPos();
     const row = {
       t: r2(this.t), heat: r2(heat.heat), state: heat.state, gauge: r2(heat.gauge),
+      // traffic cars making no progress for > 5 s / > 15 s (deadlock indicator), and the traffic count
+      stall5: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 5).length,
+      stall15: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 15).length,
+      traffic: g.vehicles.filter((v) => v.ai).length,
+      // why each car stalled > 15 s is waiting: what is ahead of it, and (for a car ahead) whether that one is
+      // itself stalled ('q' queue) or facing back at it ('m' mutual/head-on); 'n' nothing ahead (stuck on geometry)
+      why: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 15).map((v) => {
+        const a = v.ai, b = a.blocker;
+        if (a.blockBy === 'none') return 'n';
+        if (!b) return a.blockBy[0];
+        const facing = Math.cos(b.heading() - v.heading());
+        return facing < -0.3 ? 'm' : facing < 0.5 ? 'x' : (b.ai && (b.ai.stallT || 0) > 5) ? 'q' : 'c';
+      }).join(''),
       purs: heat.pursuers.map((v) => [Math.round(Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z)), v.seen ? 1 : 0, v.chase ? v.chase.state.slice(0, 3) : '-', r2(Math.abs(v.speed))]),
     };
     if (car) {

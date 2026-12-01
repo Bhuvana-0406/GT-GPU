@@ -7,6 +7,15 @@ import { angDiff, clamp } from '../utils/math.js';
 const PAINTS = [0xE84A5F, 0x5B8DEF, 0xF2C14E, 0x2EC4B6, 0xF7F3E8, 0x9B6BFF, 0x3A3A55, 0xFF8FA3, 0x7FD1AE];
 const KINDS = ['taxi', 'suv', 'van', 'taxi', 'suv', 'compact'];
 const _p = {};
+let nextPrio = 0; // per-car right-of-way rank for mutual blocks (lower goes first); fixed for the car's lifetime
+
+// Distance of `o` ahead of `v` if it sits in v's obstacle cone (22 m ahead, 2 m either side of its heading), else -1.
+function aheadIn(v, o) {
+  const h = v.heading(), fx = Math.sin(h), fz = Math.cos(h);
+  const dx = o.curP.x - v.curP.x, dz = o.curP.z - v.curP.z;
+  const fwd = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
+  return fwd > 0 && fwd < 22 && lat < 2.0 ? fwd : -1;
+}
 
 export class LaneAI {
   constructor(net, e, dir, lane, s) { this.net = net; this.e = e; this.dir = dir; this.lane = lane; this.s = s; this.cruise = 9 + Math.random() * 3; this.blockT = 0; }
@@ -66,6 +75,7 @@ export class Traffic {
     kind = kind || KINDS[Math.floor(Math.random() * KINDS.length)];
     const v = await Vehicle.create(this.g.scene, kind, pose.x, pose.z, Math.atan2(pose.fx, pose.fz), { paint: PAINTS[Math.floor(Math.random() * PAINTS.length)], role: 'traffic' });
     v.ai = new LaneAI(this.g.net, sp.e, sp.dir, sp.lane, sp.s);
+    v.prio = nextPrio++;
     this.g.vehicles.push(v);
     return v;
   }
@@ -140,22 +150,29 @@ export class Traffic {
     // obstacle check ahead
     const h = v.heading(), fx = Math.sin(h), fz = Math.cos(h);
     let blockD = 1e9;
+    ai.blocker = null; ai.blockBy = 'none';
     for (const o of vehicles) {
       if (o === v) continue;
-      const dx = o.curP.x - p.x, dz = o.curP.z - p.z;
-      const fwd = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
-      if (fwd > 0 && fwd < 22 && lat < 2.0) blockD = Math.min(blockD, fwd);
+      const fwd = aheadIn(v, o);
+      if (fwd < 0 || fwd >= blockD) continue;
+      // Right of way. Always yield to a car we follow (same direction). A crossing or oncoming car that ALSO has us
+      // in its cone is a mutual block: without a rule both wait forever and the queues behind them freeze (measured:
+      // 11-13 of ~21 traffic cars stalled > 15 s after 90 s, all rooted in crossing/head-on pairs at junctions), so
+      // only the lower-priority car of the pair yields. A crossing car that doesn't see us is passing; we yield.
+      const following = Math.cos(o.heading() - v.heading()) >= 0.5;
+      if (!following && aheadIn(o, v) >= 0 && (v.prio ?? 0) < (o.prio ?? 0)) continue;
+      blockD = fwd; ai.blocker = o; ai.blockBy = o.role;
     }
     const tram = this.g.tram;
     if (tram) {
       const dx = tram.curP.x - p.x, dz = tram.curP.z - p.z;
       const fwd = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
-      if (fwd > 0 && fwd < 26 && lat < 2.3) blockD = Math.min(blockD, fwd - 3);
+      if (fwd > 0 && fwd < 26 && lat < 2.3 && fwd - 3 < blockD) { blockD = fwd - 3; ai.blocker = null; ai.blockBy = 'tram'; }
     }
     if (founderPos) {
       const dx = founderPos.x - p.x, dz = founderPos.z - p.z;
       const fwd = dx * fx + dz * fz, lat = Math.abs(dx * -fz + dz * fx);
-      if (fwd > 0 && fwd < 14 && lat < 2.0) blockD = Math.min(blockD, fwd);
+      if (fwd > 0 && fwd < 14 && lat < 2.0 && fwd < blockD) { blockD = fwd; ai.blocker = null; ai.blockBy = 'founder'; }
     }
     const curve = Math.abs(err);
     let target = ai.cruise * (curve > 0.35 ? 0.55 : 1);
@@ -165,6 +182,8 @@ export class Traffic {
     v.ctrl.brake = dv < -1 ? clamp(-dv / 5, 0.2, 1) : 0;
     v.ctrl.drift = false;
     ai.blockT = speed < 0.3 && blockD > 22 ? ai.blockT + dt : 0;
+    // stall clock: time without progress for ANY reason (stuck leader, queued behind one, mutual block at a junction)
+    ai.stallT = Math.abs(speed) < 0.3 ? (ai.stallT || 0) + dt : 0;
   }
 
   // recycle far cars (out of view) to the ring around the player
@@ -177,7 +196,9 @@ export class Traffic {
     for (const v of traffic) {
       const d = Math.hypot(v.curP.x - center.x, v.curP.z - center.z);
       const flipped = new THREE.Vector3(0, 1, 0).applyQuaternion(v.curQ).y < 0.3;
-      if ((d > TUNE.trafficRing || (v.ai && v.ai.blockT > 8) || flipped) && !(g.isVisible && g.isVisible(v.curP.x, v.curP.z) && d < 150)) {
+      // recycle when far, stuck on geometry for 8 s, stalled for any reason for 20 s, or flipped — never in view
+      const stuck = v.ai && (v.ai.blockT > 8 || (v.ai.stallT || 0) > 20);
+      if ((d > TUNE.trafficRing || stuck || flipped) && !(g.isVisible && g.isVisible(v.curP.x, v.curP.z) && d < 150)) {
         v.dispose(g.scene);
         g.vehicles.splice(g.vehicles.indexOf(v), 1);
       }
