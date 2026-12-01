@@ -14,23 +14,31 @@ export const TOON = {
 };
 
 // Screen-door fade for narrow occluders between the camera and the player (trees, poles, cars): ~25% opacity look.
+// Whole-object occluder hide (L8). The decision is per object (or per instance), from its centre 1 m above its origin:
+// an occluder well inside the camera->player cylinder is fully hidden, one at the edge of it dithers out (ordered 4x4
+// Bayer) so it doesn't pop, and a fading object drops its backfaces. The old per-fragment 25 % screen door punched
+// holes in only the part of an object inside the cylinder, and through them showed its insides (backfaces of
+// double-sided props, car interiors): the x-ray look.
 export const OCCLUDER_FADE = {
-  vertPars: 'varying vec3 vOccW;',
-  vertWorld: `
+  vertPars: 'uniform vec3 uCamPos; uniform vec3 uFocus; varying float vOccFade;',
+  vertWorld: `{
     #ifdef USE_INSTANCING
-      vOccW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      vec3 oc = (modelMatrix * instanceMatrix * vec4(0.0, 1.0, 0.0, 1.0)).xyz;
     #else
-      vOccW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-    #endif`,
-  fragPars: 'uniform vec3 uCamPos; uniform vec3 uFocus; varying vec3 vOccW; float occFaded = 0.0;',
-  afterColor: `{
+      vec3 oc = (modelMatrix * vec4(0.0, 1.0, 0.0, 1.0)).xyz;
+    #endif
     vec3 cf = uFocus + vec3(0.0, 1.2, 0.0) - uCamPos; float L = length(cf); vec3 dir = cf / max(L, 1e-3);
-    vec3 rel = vOccW - uCamPos; float t = dot(rel, dir);
+    vec3 rel = oc - uCamPos; float t = dot(rel, dir);
     float perp = length(rel - dir * t);
-    if (t > 0.0 && t < L - 0.8 && perp < 2.2) {
-      vec2 q = floor(gl_FragCoord.xy);
-      float m = mod(q.x + q.y * 2.0, 4.0);
-      if (m > 0.5) discard;
+    // 1 = fully hidden: on the camera side of the player and within ~1.7 m of the sight line, dithering out by 2.6 m
+    vOccFade = (t > 0.0 && t < L - 0.8) ? 1.0 - smoothstep(1.7, 2.6, perp) : 0.0;
+  }`,
+  fragPars: `varying float vOccFade; float occFaded = 0.0;
+    float occBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+    float occBayer4(vec2 a) { return occBayer2(0.5 * a) * 0.25 + occBayer2(a); }`,
+  afterColor: `{
+    if (vOccFade > 0.001) {
+      if (!gl_FrontFacing || occBayer4(gl_FragCoord.xy) < vOccFade) discard;
       occFaded = 1.0;
     }
   }`,
