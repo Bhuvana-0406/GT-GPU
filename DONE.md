@@ -237,6 +237,19 @@ Also this turn:
   still be spun by a collision on Folsom; the escape still depends on taking the corner cleanly.
 - Self-test PASS; `tools/check` OK.
 
+## This turn (critic round 9, final budget)
+- **Drift at street speed.** Cause: during the handbrake the rear grip limit only fell to 50 %, which at 15+ m/s still held
+  the tail in line (reads as a lane change). Now rear grip drops to 30 % (bites back past ~30° slip), and the handbrake kick
+  scales up a little with speed. Measured from key 1 + F + W 4 s (16.7 m/s), Space+D 0.28 s then Space+A:
+  slip 1 → 4 → 20 → 27 → 27 → 24 → 19° over ~0.75 s while countersteering, heading 41–51° off the street, then on release
+  slip 1–2° (grip back within ~0.3 s). Speed 16.7 → 10.4 m/s through the slide.
+- **"Heading never relaxes after a released turn" — working as designed, by measurement.** With zero steer input the front
+  wheels return to straight (steer target 0, return rate 3 rad/s ≈ 0.15 s from full lock), and the car then holds whatever
+  heading it had, as a real car does; nothing pulls it back to the street's direction (I removed the lane-hold assist last
+  turn because it was an assist, not a fix). A turn released a few degrees short therefore drifts across the lane at that
+  angle; the player corrects with A/D. The kerb ramps don't steer: their quads are flat-sloped ramps the tyres ride over.
+- Known open: no reviewer has yet seen the corner escape; the chase now depends on the player lining up the corner.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).

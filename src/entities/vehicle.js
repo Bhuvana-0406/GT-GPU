@@ -309,7 +309,8 @@ export class Vehicle {
     // tyre curve: past ~30 deg of slip the rear bites back, so a held slide settles into an arc instead of a spin
     const cut = (this.sideK / TUNE.sideStiff - TUNE.driftRearSide) / (1 - TUNE.driftRearSide);
     const bite = clamp((this.slip - 0.5) / 0.35, 0, 1);
-    const gripK = Math.max(0.5 + 0.5 * cut, 0.5 + 0.4 * bite);
+    // handbrake: rear grip limit drops to 30 % (was 50 %, too much to break traction at 15+ m/s); bites back past ~30 deg
+    const gripK = Math.max(0.3 + 0.7 * cut, 0.3 + 0.55 * bite);
     vc.setWheelFrictionSlip(2, TUNE.frictionSlip * gripK); vc.setWheelFrictionSlip(3, TUNE.frictionSlip * gripK);
     // handbrake pull: the locked rear unloads and the tail kicks toward the steer for ~0.35 s
     if (c.drift && !this.wasDrift) this.kickT = 0.35;
@@ -318,7 +319,7 @@ export class Vehicle {
     if (this.kickT > 0 && c.drift && Math.abs(c.steer) > 0.1 && fwdSpeed > 6 && this.slip < 0.33 && Math.abs(yawRate) < 1.1) {
       this.kickT -= dt;
       const up = _up.set(0, 1, 0).applyQuaternion(_q.copy(this.body.rotation()));
-      const k = c.steer * this.mass * 1.6 * 5.0 * dt;
+      const k = c.steer * this.mass * 1.6 * (5.0 + 0.25 * Math.max(0, fwdSpeed - 10)) * dt;
       this.body.applyTorqueImpulse({ x: up.x * k, y: up.y * k, z: up.z * k }, true);
     }
     vc.updateVehicle(dt, undefined, wheelFilter);
