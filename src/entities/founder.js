@@ -21,7 +21,7 @@ export class Founder {
     scene.add(f.group);
     const R = phys.R;
     f.body = phys.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y + HALF + RADIUS + OFFSET + 0.05, z));
-    f.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PLAYER, ALL & ~G.PED)), f.body);
+    f.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PLAYER, ALL)), f.body);
     f.kcc = phys.world.createCharacterController(OFFSET);
     f.kcc.enableSnapToGround(0.45);
     f.kcc.enableAutostep(0.4, 0.2, true);
@@ -32,7 +32,7 @@ export class Founder {
     f.yaw = yaw; f.vel = new THREE.Vector2(); f.vy = 0; f.speed = 0;
     f.prev = new THREE.Vector3(x, y, z); f.cur = new THREE.Vector3(x, y, z);
     f.walkMode = false; f.enabled = true; f.visible = true;
-    f.filter = groups(ALL, G.STATIC | G.BOUNDARY | G.CAR | G.PROP);
+    f.filter = groups(ALL, G.STATIC | G.BOUNDARY | G.CAR | G.PROP | G.PED); // the founder is blocked by people (peds ignore only each other)
     f.grounded = true;
     return f;
   }
