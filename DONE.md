@@ -264,6 +264,15 @@ So the drift onto the pavement comes from the corner input (braking + full lock 
 it also cut the handbrake slide from 27° to 14° held and made countersteer overshoot, so I reverted it. The right fix is
 tyre-side yaw damping that applies only off-handbrake; I ran out of budget before doing it.
 
+## This turn (critic round 11, last budget): tyre yaw damping landed
+- Off the handbrake (and with ≥3 wheels down), the body's yaw rate is damped toward what the steering geometry asks for
+  (`v·tan(steer)/wheelbase`), modelling grippy tyres resisting extra rotation. Same replay as last turn
+  (`2`, `w:2500`, `s+d:700`, `w:2500`, release): yaw rate at release **−0.01 rad/s (was −2.25)**, heading constant,
+  speed 17.3 → 14.9 m/s over 1.2 s with all wheels down — no leftover rotation carrying the car into the kerb.
+- Handbrake slides are untouched: key 1 + F + W 4 s, Space+D then Space+A → slip 4 → 20 → 27 → 26 → 23 → 16°, grip back on release.
+- Still open: the corner itself (s+d at ~37 mph) exits wide (6–12 m off the street centre), so whether the chase breaks
+  sight still depends on how the corner is taken. Not re-verified end to end.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).

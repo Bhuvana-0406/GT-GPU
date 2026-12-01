@@ -322,6 +322,17 @@ export class Vehicle {
       const k = c.steer * this.mass * 1.6 * (5.0 + 0.25 * Math.max(0, fwdSpeed - 10)) * dt;
       this.body.applyTorqueImpulse({ x: up.x * k, y: up.y * k, z: up.z * k }, true);
     }
+    // tyre yaw damping (off the handbrake only): grippy tyres resist rotating faster than the steering geometry asks
+    // for (yaw = v * tan(steer) / wheelbase), so a braking turn stops rotating when the keys come up instead of
+    // carrying ~40 deg of leftover yaw into the kerb. Handbrake slides are untouched.
+    if (!c.drift && this.sideK > TUNE.sideStiff * 0.95 && this.wheelsInContact() >= 3) {
+      const wb = Math.abs(this.tpl.frontZ - this.tpl.rearZ) || 2.6;
+      const want = (fwdSpeed * Math.tan(this.steer)) / wb;
+      const yr = this.body.angvel().y;
+      const excess = yr - want;
+      const k = -excess * this.mass * 1.6 * 6.0 * dt;
+      this.body.applyTorqueImpulse({ x: 0, y: k, z: 0 }, true);
+    }
     vc.updateVehicle(dt, undefined, wheelFilter);
     // anti-roll / anti-pitch torque + aero drag
     const b = this.body, rot = b.rotation(), av = b.angvel(), lv = b.linvel();
