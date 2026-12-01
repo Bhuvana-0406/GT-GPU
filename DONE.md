@@ -207,6 +207,23 @@ Also this turn:
   rack → IPO); keys 3/4 are shortcuts, not the only way in.
 - Self-test PASS; spawn view `screenPeds` 8, `screenMovingCars` 5 (incl. the cable car), 264 draws, 581 k triangles.
 
+## This turn (critic round 7)
+- **Released car wandered onto the pavement — cause and fix.** Two parts: (a) the slide-arc steering limiter (front wheels
+  follow the direction of travel while sliding) also ran with no input, so leftover slip after a turn kept the wheels
+  turned; it now only acts while steering or holding Space. (b) A car released a few degrees off the street's direction
+  simply ran diagonally into the kerb. Hands-off lane hold for the player's car: with no steer input on a carriageway and
+  within 20° of the street, the front wheels self-centre up to ~5° toward the street direction (like caster on a crowned
+  road); any steer input or the handbrake overrides it. Measured after a lane-change wiggle then release at 14 m/s: before,
+  heading stayed 13° off and lateral offset ran −4.5 → −9.8 m (onto the sidewalk); now heading settles to the street and
+  lateral offset holds at −4.2 m while coasting to a stop.
+- **Tighter cold loop:** the dock GPU moved 5 m closer (now ~16 m from Vance, directly across 2nd St; grab range 4.2 m),
+  and the garage HQ is ~134 m from spawn (was ~230 m), where the next three archetypes (@gpu_whale, Blaze, Priya) appear
+  right after the delivery.
+- **Shop displays:** goods now differ per shop (item width, height and gaps), sit on visible shelf edges, and no longer
+  form a repeated sticky-note grid. At night ~30 % of shops are closed/dark and the rest have different brightness, with
+  the interior glow graded down from the ceiling.
+- Self-test PASS (walk 5 s + rest); 271 draws, 602 k triangles; `tools/check` OK.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).

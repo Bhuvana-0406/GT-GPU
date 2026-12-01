@@ -50,11 +50,15 @@ function facadeMaterial(band) {
           float d = fract((uv.x * 0.8 + uv.y * 0.9) / 6.0 + hs);
           f.refl = smoothstep(0.0, 0.12, d) * (1.0 - smoothstep(0.12, 0.3, d)) * 0.9 + 0.12 * smoothstep(1.2, 3.2, uv.y);
           // display goods behind the glass (not in the door): little coloured stacks on two shelves
-          float gx = floor(uv.x / 0.42), gy = floor((uv.y - 0.6) / 0.55);
+          // each shop stocks differently: item width, height and gaps vary by shop and by item
+          float gw = 0.22 + 0.4 * fract(hs * 5.7);
+          float gx = floor(uv.x / gw), gy = floor((uv.y - 0.6) / 0.55);
           float gh = h21(vec2(gx, gy + shop * 7.0 + seed));
-          float onShelf = step(0.6, uv.y) * step(uv.y, 1.75) * step(0.35, fract((uv.y - 0.6) / 0.55)) * step(fract(uv.x / 0.42), 0.8) * step(0.35, gh);
+          float itemH = 0.25 + 0.6 * fract(gh * 3.1);
+          float shelfEdge = step(0.6, uv.y) * step(uv.y, 1.75) * step(fract((uv.y - 0.6) / 0.55), 0.06);
+          float onShelf = step(0.6, uv.y) * step(uv.y, 1.75) * step(1.0 - itemH, 1.0 - fract((uv.y - 0.6) / 0.55)) * step(0.08, fract((uv.y - 0.6) / 0.55)) * step(fract(uv.x / gw), 0.55 + 0.35 * gh) * step(0.3, gh);
           vec3 pal = gh < 0.5 ? mix(vec3(1.0, 0.45, 0.45), vec3(0.45, 0.75, 1.0), gh * 2.0) : mix(vec3(1.0, 0.85, 0.4), vec3(0.6, 1.0, 0.65), gh * 2.0 - 1.0);
-          f.goods = pal * onShelf * (1.0 - f.door) * f.glass;
+          f.goods = (pal * onShelf + vec3(0.5, 0.42, 0.34) * shelfEdge) * (1.0 - f.door) * f.glass;
           // pendant lamps hanging inside near the top
           f.lamp = f.glass * step(abs(fract(uv.x / 1.6) - 0.5), 0.07) * step(2.15, uv.y) * step(uv.y, 2.35);
           // a coral OPEN sign in the door glass
@@ -111,7 +115,11 @@ function facadeMaterial(band) {
             vec3 warm = mix(vec3(1.0, 0.78, 0.52), vec3(1.0, 0.62, 0.45), fract(seed * 9.1));
             vec3 e = sf.goods * (0.22 + 0.6 * uNight) + warm * sf.lamp * (0.55 + 1.2 * uNight);
             e += vec3(1.0, 0.36, 0.37) * sf.open * (0.6 + 1.6 * uNight);
-            e += warm * sf.glass * (1.0 - sf.door * 0.6) * uNight * (0.18 + 0.22 * smoothstep(0.5, 2.6, vUvM.y));
+            // per-shop night fill: some closed (dark), others dim to bright, graded down from the ceiling — never one flat sheet
+            float hsN = h21(vec2(floor(vUvM.x / 9.6), seed * 13.0 + 5.0));
+            float open = step(0.3, hsN) * (0.35 + 0.65 * fract(hsN * 7.3));
+            e *= mix(0.35, 1.0, step(0.3, hsN));
+            e += warm * sf.glass * (1.0 - sf.door * 0.6) * uNight * open * (0.04 + 0.16 * smoothstep(1.0, 3.0, vUvM.y));
             totalEmissiveRadiance += e;
           }
           totalEmissiveRadiance += winE * isWall * uNight;

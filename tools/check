@@ -88,7 +88,7 @@ for (let i = 0; i < e.polyline.length - 1 && !P; i++) {
 }
 const fx = P.dx, fz = P.dz, rx = -fz, rz = fx;
 const sx = P.x + rx * (half + 1.7), sz = P.z + rz * (half + 1.7);
-const place = { spawn: [sx, sz], vc: [sx + fx * 15 + rx * 1.3, sz + fz * 15 + rz * 1.3], gpu: [sx + fx * 26 - rx * (half * 2 + 3.9), sz + fz * 26 - rz * (half * 2 + 3.9)] };
+const place = { spawn: [sx, sz], vc: [sx + fx * 15 + rx * 1.3, sz + fz * 15 + rz * 1.3], gpu: [sx + fx * 21 - rx * (half * 2 + 3.9), sz + fz * 21 - rz * (half * 2 + 3.9)] };
 for (const [k, [x, z]] of Object.entries(place)) {
   const c = rowClear(x, z);
   if (c < 0.15 + 0.3) fail(`${k} inside Right-of-Way keep-out (clearance ${c.toFixed(2)} m)`);

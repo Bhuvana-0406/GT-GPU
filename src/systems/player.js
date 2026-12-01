@@ -80,6 +80,7 @@ export class PlayerControl {
     const g = this.g;
     if (car.role === 'traffic') car.role = 'player';
     car.ai = null;
+    car.net = g.net; car.playerDriven = true;
     this.car = car;
     car.mat.userData.uFadeOff.value = 1;
     g.founder.setEnabled(false);
@@ -102,7 +103,7 @@ export class PlayerControl {
       car.ctrl.throttle = 0; car.ctrl.brake = 0; car.ctrl.steer = 0; car.ctrl.drift = false;
       g.founder.setEnabled(true);
       g.founder.teleport(p.x, gy, p.z, car.heading());
-      car.mat.userData.uFadeOff.value = 0;
+      car.mat.userData.uFadeOff.value = 0; car.playerDriven = false;
       this.car = null;
       g.mode = 'foot';
       g.events.emit('exitCar', car);

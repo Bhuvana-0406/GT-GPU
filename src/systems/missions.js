@@ -34,7 +34,7 @@ export class Missions {
     const s = this.spawn, g = this.g;
     const vcP = this.along(15, 1.3);
     this.npcs.vc = await NPC.create(g.scene, CAST.vc, vcP.x, vcP.z, Math.atan2(-s.fx, -s.fz) + 0.6);
-    const gp = this.along(26, -(s.half * 2 + 3.9));
+    const gp = this.along(21, -(s.half * 2 + 3.9));
     this.dockGPU = await Loot.create(g.scene, gp.x, gp.z);
     this.loot.push(this.dockGPU);
     // HQ garage: down the spawn street, then a few blocks (≈260 m)
@@ -52,7 +52,7 @@ export class Missions {
     const net = this.g.net;
     // a kerbside spot ~250 m from spawn along the street network
     const s = this.spawn;
-    const want = { x: s.x - s.fx * 230, z: s.z - s.fz * 230 };
+    const want = { x: s.x - s.fx * 120, z: s.z - s.fz * 120 };
     const n = net.nearestEdge(want.x, want.z, 120) || net.nearestEdge(s.x, s.z, 50);
     const p = net.sample(n.e, n.e.len / 2, {});
     const off = n.e.half + 2.2;
@@ -198,7 +198,7 @@ export class Missions {
     }
     if ((st === 'grabGPU' || st === 'grabCrate' || st === 'rack') && !g.player.car) {
       const L = st === 'grabGPU' ? this.dockGPU : st === 'grabCrate' ? this.crate : this.rackLoot;
-      if (L && !L.taken && near(L.pos, 3.2)) {
+      if (L && !L.taken && near(L.pos, 4.2)) {
         g.hud.prompt('<b>E</b> Grab the GPU');
         if (input.hit('KeyE')) {
           L.take(); this.gpus++;
