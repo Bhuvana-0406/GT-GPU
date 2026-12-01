@@ -188,7 +188,11 @@ export async function buildProps(net, scene, avoid = []) {
   const atlas = makeSignAtlas();
   const signMat = toonMat({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffffff, side: THREE.DoubleSide }, {
     key: 'signs',
-    hooks: { emissive: 'totalEmissiveRadiance *= (0.1 + uNight * 0.95);' },
+    // Night glow, scaled down by how white the texel is (its lowest channel): a white sign background used to emit
+    // ~1.05, over the bloom threshold (1.0), and blew out to a white rectangle that swallowed the lettering (L9).
+    // White now emits ~0.5; saturated letters keep most of their glow and still bloom like neon.
+    hooks: { emissive: `{ float w = min(min(totalEmissiveRadiance.r, totalEmissiveRadiance.g), totalEmissiveRadiance.b);
+      totalEmissiveRadiance *= (0.1 + uNight * 0.95) * (1.0 - 0.5 * clamp(w, 0.0, 1.0)); }` },
   });
   const signMesh = new THREE.Mesh(new THREE.BufferGeometry(), signMat);
   signMesh.frustumCulled = false;
