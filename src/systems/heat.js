@@ -183,10 +183,16 @@ export class Heat {
     // responding to a report (no sight yet) is brisk but not flat-out; full pace only once they've seen you
     const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : seen ? 45 : 17;
     // close in: match the target's pace, then box in and stop ~6 m short instead of shoving
-    const ts = this.targetSpeed();
     let tgtSpeed = sharp ? 8 : cruise;
-    // braking envelope: never arrive faster than can stop ~9 m short (6 m/s^2), so cruisers box in instead of ramming
-    if (d < 50) tgtSpeed = Math.min(tgtSpeed, ts + Math.sqrt(2 * 6 * Math.max(0, d - 9)));
+    // braking envelope: never arrive faster than can stop ~9 m short (6 m/s^2), so cruisers box in instead of
+    // ramming. The target's speed only helps when it moves AWAY from the cruiser: its velocity along the
+    // cruiser->target line is negative for a player driving head-on at an oncoming cruiser, which then stops short
+    // as a roadblock instead of driving into the getaway lane at the player's own speed.
+    if (d < 50) {
+      const tv = this.targetVel();
+      const away = ((t.x - p.x) * tv.x + (t.z - p.z) * tv.z) / (d || 1);
+      tgtSpeed = Math.min(tgtSpeed, Math.max(0, away + Math.sqrt(2 * 6 * Math.max(0, d - 9))));
+    }
     if (d < 8.5) tgtSpeed = 0; // box in, never shove
     const sp = v.speed;
     v.ctrl.throttle = sp < tgtSpeed - 0.5 ? 1 : 0;
