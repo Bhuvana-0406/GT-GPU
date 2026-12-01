@@ -59,7 +59,12 @@ export class Telemetry {
         susp: [0, 1, 2, 3].map((i) => r2(car.vc.wheelSuspensionLength(i) ?? -1)),
       };
     } else {
-      row.walk = { x: r2(g.founder.cur.x), z: r2(g.founder.cur.z), spd: r2(g.founder.speed) };
+      const f = g.founder;
+      // want: input speed; slide: angle (rad) between input direction and actual motion; hit: groups touched
+      // nearest pedestrian, centre to centre (capsule radii 0.3 + 0.2: under 0.5 m means the capsules interpenetrate)
+      let ped = 1e9;
+      for (const p of g.peds.list) if (p.group.visible) ped = Math.min(ped, Math.hypot(p.cur.x - f.cur.x, p.cur.z - f.cur.z));
+      row.walk = { x: r2(f.cur.x), z: r2(f.cur.z), spd: r2(f.speed), want: r2(f.wantSpd || 0), slide: r2(f.slideAng || 0), hit: f.hitGroups || 0, ped: r2(ped) };
     }
     this.rows.push(row);
   }

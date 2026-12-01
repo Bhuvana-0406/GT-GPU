@@ -75,6 +75,36 @@ export class Founder {
     this.kcc.computeColliderMovement(this.collider, desired, undefined, this.filter);
     const m = this.kcc.computedMovement();
     this.grounded = this.kcc.computedGrounded();
+    // Contacts. The character controller alone slides along anything it touches at the projected speed, so bumping a
+    // person or a car read as ice-skating past them (measured: 2.47 of 3.6 m/s gliding along a car's side). People
+    // get shoved out of the way and slow the founder to a stumble; a car stops the glide. Walls/props keep the slide.
+    // hitGroups (collision-group member bits touched this step) is also read by telemetry.
+    this.hitGroups = 0;
+    let bumpPed = false, bumpCar = false;
+    for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
+      const c = this.kcc.computedCollision(i);
+      if (!c || !c.collider) continue;
+      const member = c.collider.collisionGroups() >>> 16;
+      this.hitGroups |= member;
+      if (member & G.PED) {
+        const ped = phys.owner.get(c.collider.handle);
+        if (ped && !bumpPed) {
+          const t = c.collider.translation(), dx = t.x - this.cur.x, dz = t.z - this.cur.z, l = Math.hypot(dx, dz) || 1;
+          const k = Math.min(2.2, 0.6 * Math.hypot(this.vel.x, this.vel.y));
+          ped.shove((dx / l) * k, (dz / l) * k);
+        }
+        bumpPed = true;
+      }
+      if (member & G.CAR) bumpCar = true;
+    }
+    // per contact step; with the 0.15 s acceleration these settle at ~0.6 m/s along a car (a shuffle along the
+    // panel, not pinned) and ~0.35 m/s into a person (stumble while they are shoved clear)
+    if (bumpCar) this.vel.multiplyScalar(0.6);
+    else if (bumpPed) this.vel.multiplyScalar(0.45);
+    this.wantSpd = Math.hypot(this.vel.x, this.vel.y);
+    // angle between where the player is pushing and where the capsule actually went (slide), in radians
+    const ml = Math.hypot(m.x, m.z);
+    this.slideAng = ml > 1e-4 && this.wantSpd > 0.1 ? Math.acos(Math.max(-1, Math.min(1, (m.x * this.vel.x + m.z * this.vel.y) / (ml * this.wantSpd)))) : 0;
     const t = this.body.translation();
     this.prev.copy(this.cur);
     const nt = { x: t.x + m.x, y: t.y + m.y, z: t.z + m.z };

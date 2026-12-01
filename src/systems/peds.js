@@ -9,7 +9,9 @@ import { angDiff } from '../utils/math.js';
 
 export const PED_TYPES = ['female-adult-01', 'male-adult-02', 'business-female-02', 'male-adult-10', 'female-party-01'];
 const IDLES = { f: 'f-idle-neutral-02', m: 'm-idle-neutral-02' };
-const RADIUS = 0.2, HALF = 0.7, OFF = 0.02;
+// Capsule 1.8 m tall. Radius 0.3 matches the avatars' shoulders (it was 0.2: people visibly walked through each
+// other and the founder while their capsules never touched).
+const RADIUS = 0.3, HALF = 0.6, OFF = 0.02;
 
 export class FootGraph {
   constructor(paths, net) {
@@ -93,6 +95,7 @@ export class Ped {
     if (!this.body) {
       this.body = phys.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(pt.x, gy + HALF + RADIUS + OFF + 0.03, pt.z));
       this.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PED, ALL & ~G.PED)), this.body);
+      phys.owner.set(this.collider.handle, this);
       this.kcc = phys.world.createCharacterController(OFF);
       this.kcc.enableSnapToGround(0.4);
       this.kcc.enableAutostep(0.35, 0.2, false);
@@ -103,15 +106,29 @@ export class Ped {
     this.cur = new THREE.Vector3(pt.x, gy, pt.z); this.prev = this.cur.clone();
     this.vy = 0; this.blockT = 0;
   }
+  // A bump from the founder: a push (m/s) that moves this person away and decays over ~0.4 s.
+  shove(x, z) {
+    this.push = this.push || { x: 0, z: 0 };
+    this.push.x += x; this.push.z += z;
+  }
+
   fixedUpdate(dt, graph, filter) {
     const e = this.edge;
+    // current shove displacement this step, then decay it
+    let px = 0, pz = 0;
+    if (this.push) {
+      px = this.push.x * dt; pz = this.push.z * dt;
+      const k = Math.exp(-dt / 0.15);
+      this.push.x *= k; this.push.z *= k;
+      if (Math.hypot(this.push.x, this.push.z) < 0.05) this.push = null;
+    }
     if (this.loiter) {
       const t = this.body.translation();
       this.vy = this.grounded ? -1 : this.vy - 9.81 * dt;
-      this.kcc.computeColliderMovement(this.collider, { x: 0, y: this.vy * dt, z: 0 }, undefined, filter);
+      this.kcc.computeColliderMovement(this.collider, { x: px, y: this.vy * dt, z: pz }, undefined, filter);
       const m = this.kcc.computedMovement(); this.grounded = this.kcc.computedGrounded();
-      this.body.setNextKinematicTranslation({ x: t.x, y: t.y + m.y, z: t.z });
-      this.prev.copy(this.cur); this.cur.set(t.x, t.y + m.y - HALF - RADIUS - OFF, t.z); this.planar = 0;
+      this.body.setNextKinematicTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
+      this.prev.copy(this.cur); this.cur.set(t.x + m.x, t.y + m.y - HALF - RADIUS - OFF, t.z + m.z); this.planar = 0;
       return;
     }
     const target = graph.sample(e, this.s + this.dir * 1.2, _t);
@@ -120,7 +137,7 @@ export class Ped {
     const want = Math.atan2(dx, dz);
     this.yaw += Math.max(-6 * dt, Math.min(6 * dt, angDiff(this.yaw, want)));
     const sp = this.speed;
-    const mx = Math.sin(this.yaw) * sp * dt, mz = Math.cos(this.yaw) * sp * dt;
+    const mx = Math.sin(this.yaw) * sp * dt + px, mz = Math.cos(this.yaw) * sp * dt + pz;
     this.vy = this.grounded ? -1 : this.vy - 9.81 * dt;
     this.kcc.computeColliderMovement(this.collider, { x: mx, y: this.vy * dt, z: mz }, undefined, filter);
     const m = this.kcc.computedMovement();

@@ -15,6 +15,8 @@ export const phys = {
   // already on the pavement (knocked there in a crash) drives back off it. Lip colliders carry the contact-filter
   // hook; vehicles put their body handle in curbIgnore while their centre is beyond the kerb line.
   curbHandles: new Set(), curbIgnore: new Set(), hooks: null,
+  // collider handle -> the game object that owns it (pedestrians), so a contact can be turned into a shove
+  owner: new Map(),
 };
 
 export async function initPhysics() {
