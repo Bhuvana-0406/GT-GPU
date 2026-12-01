@@ -1,0 +1,4 @@
+node_modules/
+dist/
+tools/shots/
+public/assets/gt-gpu/
