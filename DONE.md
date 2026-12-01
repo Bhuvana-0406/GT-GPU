@@ -20,8 +20,11 @@ foggy at night. You are a founder in a lime shirt with an idea and no compute.
 
 `?test=1` only: `0` self-test · `1` parked car on the long 2nd Street straight (founder beside it) ·
 `2` medium-heat **wheeled** chase in the car ~50 m before the wide 2nd/Folsom 90° intersection, two security cruisers behind ·
-`3` Tier 3 courier takedown (in the car near HQ, courier van spawned) · `4` Tier 3 demo-day run (next to Blaze at HQ).
-Setup keys only place position/state; they never touch tuning, assists or pursuer pace.
+`3` Tier 3 courier takedown (in the car near HQ, courier van spawned) · `4` Tier 3 demo-day run (next to Blaze at HQ) ·
+`9` telemetry: press to start recording a row every 0.2 s (speed, steer, yaw rate, heading vs street, offset past the
+carriageway edge, per-wheel contact/suspension, kerb state, heat/gauge, each cruiser's distance/sight/state); press again to
+flush all rows as one `TELEMETRY [...]` console.error line (the screenshot harness keeps only the first 10 console lines).
+Setup keys only place position/state; they never touch tuning, assists or pursuer pace. Key 9 only logs.
 
 ## Cold-start route (no `--test`, all within ~200 m of spawn)
 1. Spawn on the 2nd Street sidewalk (Natoma→Minna block) looking up toward downtown. Objective top-left: **Talk to the VC**.
@@ -281,12 +284,61 @@ tyre-side yaw damping that applies only off-handbrake; I ran out of budget befor
 - Working: cold talk → grab (GPU ACQUIRED, heat), cold car entry, wheeled pursuit, capture/BUSTED with fine and recovery,
   coasting, kerb ramps, tyre yaw damping, handbrake slide telemetry 20–27°.
 
-## Last change: junction bollard lines
-Bollards (instanced, car-only colliders, frictionless) line the kerb for 12 m either side of each junction. On the key-2
-corner input the car no longer stops on the plaza — it was still rolling at 57 mph along the paving in the harness — but
-the corner apex itself has no bollards, so the car still exits through the open corner. Escape still unverified.
+## Polish pass (P0): cars stay on the carriageway; the chase can be escaped
+**Tooling first.** `tools/screenshot` was hardwired to the archived run folder (`~/san-silicon-runs/v27-auto-100/workspace`),
+so every capture, self-test and build it ran tested *that* copy of the game, not this one. It now resolves its own folder.
+All measurements below are from this repo's build.
+
+**Root cause (geometry).** Raycast wheels treated the 0.15 m sidewalk trimesh as ground (suspension travel 0.25 m), so an
+angled kerb strike drove the car up onto the slab, and junction corners were flat open paving.
+
+**What changed (each a commit, each measured with key-9 telemetry):**
+1. Collision groups `WALK` (sidewalk tops) and `CURB` (invisible 0.55 m car-only kerb lips along every sidewalk edge, 4 cm
+   inside the kerb). The car chassis ignores `WALK`; the lip stops a car on the carriageway before any wheel reaches a slab.
+2. Geometry that sat on live lanes, found by the self-test and offline sweeps, is no longer built: the first-draft junction
+   arcs (drawn from street *centrelines* at node radius: a wall across half of every lane at every junction; self-test
+   `tyre_gap` failed 2/5), edge lips inside other streets (4.6 % of lip points), and sidewalk slab over other streets'
+   lanes (5.9 % of slab samples, tested over each quad's whole area, not just its corners).
+3. **Raised, kerbed corners** (`src/world/corners.js`, pure geometry): each sidewalk end joins the neighbouring street's
+   round the apex on curves through the kerb-line intersections; the corner slab gets a visible kerb face, and the lip
+   follows the same curve, so a car is only ever stopped by a kerb it can see. 890 corners kerbed, 370 skipped (their
+   slab would sit on a lane; they keep open paving, never an invisible wall).
+4. **One-way kerbs.** Wheels stand on `WALK`. A Rapier contact-filter hook makes lips ignore a car whose centre is past the
+   kerb line (it drives back off the pavement) until the whole car is back on the road. A slow deliberate push (throttle,
+   < 1.5 m/s, nose off-road for 0.5 s) bumps the car up the kerb. Glancing hits at speed are still deflected.
+5. **Pursuers obey the carriageway too.** Close-range direct aim at the player now requires the straight line to stay on
+   road; round a corner they follow the route and brake for it (before: they cut across the corner plaza, gaining 9 m).
+6. **Oncoming cruisers stop short as a roadblock** (braking envelope uses the player's velocity *away* from the cruiser;
+   before, a head-on cruiser was allowed the player's speed and rammed the getaway car at 11 m/s).
+7. **Low-heat cruisers slower than the player** (DONE's stated design; it wasn't true): engine power 0.62 + 0.075·heat
+   (heat 2: 0.77, was 0.91), top speed 42·(0.72 + 0.06·heat).
+
+**Measured.**
+| check | result |
+|---|---|
+| key 2 + `w:2500 s+d:700 w:6000`: car centre vs edge line | never past it except +0.8 m mid-junction; 2 lip strikes on Folsom deflect it parallel at 16–22 m/s |
+| same, cruiser gap after the corner | 21 → 60–68 m by t 8.6 s (was 19 → 42 m, always in sight) |
+| key 2 escape (sight lost → heat 0, no bust) | 2 of 3 runs: `LOST YOU · CHECKING LAST SEEN` at t≈9–11 s, `HEAT LOST` at t≈15–18 s; 1 run caught after a kerb strike + the input coasting to a stop |
+| cold route, keyboard only (Vance → GPU → car → escape) | one full escape inside 30 s of game time: Minna turn breaks sight instantly, heat 2 → 0 in 5.4 s, gauge 0 throughout; other blind-input runs both escape and get busted (see below) |
+| slow kerb push (Minna wedge input, 2 runs) | climbs, crosses the pavement, drives back down; the run that was busted there (gauge 0.85) climbs out and escapes |
+| glancing kerb hit, 6 m/s at 34° | deflected back parallel |
+| capture while stopped in sight | GETTING CAUGHT gauge fills (shot) |
+| self-test | clean in 14 of the last 15 runs; one `ped_sole` 0.051 m (location now logged) |
+| `tools/check` | OK; now also fails if any kerbed corner or sidewalk quad sits on a carriageway — 678 ms (was ~40) |
+| load cost | `buildStreets` 789 ms once at load |
+| frame rate | 59.9 fps median in every chase run |
+
+**Honest limits of the verification.** The harness only plays open-loop keystrokes. A fixed W-only script cannot steer
+through 2nd Street's jog at Mission or a narrow street at ~22 m/s; every bust in the blind-input runs followed such a
+crash or wedge, which a player steering by eye avoids. The cold route was not replayed by a human.
+
+**Still open (next):**
+- A human plain-keyboard pass of the cold escape (Definition of Done 1), ideally a few tries, judged by eye.
+- Cruisers can still hold sight at 80–85 m on a long straight after a kerb strike costs the player speed.
+- Junction aprons now raised and kerbed, but still bare paving: dress them (P1).
+- P1 look items, P2 density re-measure, P3 audio; playtest glossary S1–S3, S5, L1–L9 untouched this pass.
 
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
-- Cable cars not built.
+- Cable car shuttle is wired (`src/world/cablecar.js`); older notes saying it was not built are stale.
