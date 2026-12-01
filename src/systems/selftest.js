@@ -81,7 +81,7 @@ export function installSelfTest(game) {
       nv++;
     }
     vals.tyreGap = +tyre.toFixed(3); vals.floorGap = +floor.toFixed(3); vals.vehiclesMeasured = nv;
-    if (tyre > 0.03) fail('tyre_gap', `${tyre.toFixed(3)} m`, '<= 0.03 m');
+    if (tyre > 0.03) fail('tyre_gap', `${tyre.toFixed(3)} m (${vals.tyreWorst})`, '<= 0.03 m');
     if (floor > 0.05) fail('body_floor', `${floor.toFixed(3)} m`, '<= 0.05 m');
     // founder (at rest or current) + pedestrians
     const f = game.founder;
@@ -96,10 +96,11 @@ export function installSelfTest(game) {
       if (!p.group.visible || !p.avatar.root.visible || !p.grounded) continue;
       const gy = groundY(p.cur.x, p.cur.z, p.cur.y + 2, 4); if (gy === null) continue;
       const e = p.avatar.soleWorldY() - gy;
-      if (Math.abs(e) > Math.abs(pedWorst)) pedWorst = e; np++;
+      if (Math.abs(e) > Math.abs(pedWorst)) { pedWorst = e; vals.pedSoleAt = `${p.cur.x.toFixed(1)},${p.cur.z.toFixed(1)}${p.loiter ? ' loiter' : ''}`; }
+      np++;
     }
     vals.pedSoleWorst = +pedWorst.toFixed(3); vals.pedsMeasured = np;
-    if (Math.abs(pedWorst) > 0.03) fail('ped_sole', `${pedWorst.toFixed(3)} m`, '±0.03 m');
+    if (Math.abs(pedWorst) > 0.03) fail('ped_sole', `${pedWorst.toFixed(3)} m (at ${vals.pedSoleAt})`, '±0.03 m');
     if (mon.walkSole.length) {
       const w = mon.walkSole.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
       vals.founderWalkSole = +w.toFixed(3);

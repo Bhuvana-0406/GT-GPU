@@ -1,0 +1,50 @@
+// Test-only telemetry (?test=1). Key 9 starts recording a row every 0.2 s; pressing 9 again flushes every row as
+// ONE `TELEMETRY [...]` console.error line (the screenshot harness keeps only the first 10 console lines).
+// Rows: heading vs street bearing, offset outside the carriageway edge, per-wheel contact/suspension, velocity and
+// pursuit state. Logging only — it never touches tuning, assists or game state.
+import { angDiff } from '../utils/math.js';
+
+const r2 = (v) => Math.round(v * 100) / 100;
+
+export class Telemetry {
+  constructor(game) {
+    this.g = game; this.on = false; this.t = 0; this.acc = 0; this.rows = [];
+  }
+
+  toggle() {
+    if (this.on) {
+      console.error('TELEMETRY ' + JSON.stringify(this.rows));
+      this.rows = [];
+    }
+    this.on = !this.on; this.t = 0; this.acc = 0;
+  }
+
+  update(dt) {
+    if (!this.on) return;
+    this.acc += dt;
+    if (this.acc < 0.2) return;
+    this.acc = 0;
+    this.t += 0.2;
+    const g = this.g, heat = g.heat, car = g.player.car, tp = heat.targetPos();
+    const row = {
+      t: r2(this.t), heat: r2(heat.heat), state: heat.state, gauge: r2(heat.gauge),
+      purs: heat.pursuers.map((v) => [Math.round(Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z)), v.seen ? 1 : 0, v.chase ? v.chase.state.slice(0, 3) : '-', r2(Math.abs(v.speed))]),
+    };
+    if (car) {
+      const p = car.curP, n = g.net.nearestEdge(p.x, p.z, 40), lv = car.body.linvel();
+      row.car = {
+        x: r2(p.x), z: r2(p.z), spd: r2(Math.hypot(lv.x, lv.z)), steer: r2(car.steer), yawRate: r2(car.body.angvel().y),
+        street: n ? (n.e.name || '?') : null,
+        // heading vs the street's bearing, folded to [-90°, 90°] so either travel direction reads as aligned
+        dH: n ? r2(((angDiff(car.heading(), Math.atan2(n.dx, n.dz)) + Math.PI * 1.5) % Math.PI) - Math.PI / 2) : null,
+        // > 0: the car centre is outside the carriageway edge line (on the pavement or a plaza)
+        off: n ? r2(Math.abs(n.lat) - n.e.half) : null,
+        w: [0, 1, 2, 3].map((i) => (car.vc.wheelIsInContact(i) ? 1 : 0)).join(''),
+        susp: [0, 1, 2, 3].map((i) => r2(car.vc.wheelSuspensionLength(i) ?? -1)),
+      };
+    } else {
+      row.walk = { x: r2(g.founder.cur.x), z: r2(g.founder.cur.z), spd: r2(g.founder.speed) };
+    }
+    this.rows.push(row);
+  }
+}

@@ -74,5 +74,6 @@ export function setupTestKeys(game) {
       log('4 demo day');
     }
     if (code === 'Digit0' && game.selftest) game.selftest();
+    if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
   });
 }

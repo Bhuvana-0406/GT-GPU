@@ -29,6 +29,7 @@ import { FX, lampHalos } from './systems/fx.js';
 import { buildBounds } from './world/bounds.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { installSelfTest } from './systems/selftest.js';
+import { Telemetry } from './systems/telemetry.js';
 import { wireFeedback } from './systems/feedback.js';
 import { buildCableCar } from './world/cablecar.js';
 
@@ -116,6 +117,7 @@ await game.peds.fill(founder.cur, { x: spawn.fx, z: spawn.fz });
 wireFeedback(game);
 if (TEST_MODE) setupTestKeys(game);
 installSelfTest(game);
+if (TEST_MODE) game.telemetry = new Telemetry(game);
 
 input.onKey((code) => {
   game.audio.unlock();
@@ -162,6 +164,7 @@ renderer.setAnimationLoop(() => {
   if (bounds.check(focus, dt) && (car ? Math.abs(car.speed) > 1 : founder.speed > 0.5)) game.hud.barrierFlash();
   game.missions.update(dt);
   game.heat.update(gdt);
+  game.telemetry?.update(dt);
   const talkNpc = game.missions.dialog ? game.missions.dialog.npc.pos : null;
   rig.exclude = car ? car.collider : null;
   rig.update(dt, focus, { mode: game.mode, heading: car ? car.heading() : 0, speed: car ? Math.abs(car.speed) : 0, other: talkNpc });
