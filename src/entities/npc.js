@@ -24,8 +24,8 @@ function labelSprite(text, color = '#3EE6FF') {
   g.fillStyle = color; g.fillRect((512 - w) / 2, 14, 5, 64);
   g.fillStyle = '#FFF4E0'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 47);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true }));
-  s.scale.set(1.9, 0.36, 1);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true, sizeAttenuation: false }));
+  s.scale.set(0.2, 0.0375, 1);
   return s;
 }
 

@@ -98,7 +98,23 @@ the alarm gives responders 8 s before unseen heat drains.
 
 Robotaxis: traffic taxis carry a spinning lidar puck with a cyan ring.
 
+## This turn (playtest fixes)
+- **Car veered into the kerb after entering**: the founder's character controller pushed the dynamic car while walking to
+  the door (impulses to dynamic bodies), yawing it ~17°. Disabled; heading after entry 44.9° → 44.9° (was 27.9°).
+  Idle cars now hold on hills (parking brake below 2 m/s with no input) — the chase test car no longer rolls back.
+- **Drift was a stop**: removed the rear handbrake drag; Space cuts rear side stiffness to 1/3 and rear grip limit to 0.42,
+  plus a 0.35 s handbrake yaw kick toward the steer. Measured at 12.5 m/s: slip 21–28° held with countersteer, grip back
+  within ~0.3 s of release (before: slip 3–6°, speed 14 → 4 m/s).
+- **Pursuers shoved the stopped player car**: cruisers now match pace and box in, stopping ~6–8 m short; capture gauge
+  fills there (before: player car pushed 0 → 7 m/s by cruisers 4 m behind). Camera spring arm now also collides with cars
+  (excluding your own). Light bars dimmed so bloom no longer whites them out.
+- **Camera flipped overhead against storefronts**: arm pivot is pushed out of nearby walls, and a blocked arm swings
+  sideways (±0.3/0.6 rad) before at most +0.4 rad pitch — no more top-down shots.
+- Mission prompts (Talk/Grab) take priority over “F Get in”; capture gauge only shows with a visible fill; NPC name tags are
+  fixed screen size; night rim light halved so the founder no longer reads day-lit; headlight beams at night;
+  traffic ring 220 → 175 m so far cars recycle into the street ahead; 22 pedestrians.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
-- No headlight beam geometry yet (head/tail lamps bloom). Cable cars not built.
+- Cable cars not built.

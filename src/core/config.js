@@ -36,7 +36,7 @@ export const TUNE = {
   suspStiffness: 30, suspCompression: 2.6, suspRelax: 3.2, suspRest: 0.32, suspTravel: 0.25,
   frictionSlip: 2.2, sideStiff: 1.0, driftRearSide: 0.33, gripRestore: 0.3,
   carMass: 1250,
-  pedRing: 90, trafficRing: 220,
+  pedRing: 90, trafficRing: 175,
 };
 
 export const SPAWN = { x: 8.0, z: -84.0, yaw: Math.PI * 0.25 + Math.PI };

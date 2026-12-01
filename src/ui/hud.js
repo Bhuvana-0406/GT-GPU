@@ -44,7 +44,7 @@ export class HUD {
     this.el.dlg.style.opacity = 1;
   }
   gauge(v) {
-    const on = v > 0.001;
+    const on = v > 0.04;
     this.el.gauge.style.opacity = on ? 1 : 0; this.el.gaugeLbl.style.opacity = on ? 1 : 0;
     this.el.gaugeBar.style.width = (v * 100).toFixed(1) + '%';
   }

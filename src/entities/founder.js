@@ -27,7 +27,7 @@ export class Founder {
     f.kcc.enableAutostep(0.4, 0.2, true);
     f.kcc.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
     f.kcc.setMinSlopeSlideAngle((60 * Math.PI) / 180);
-    f.kcc.setApplyImpulsesToDynamicBodies(true);
+    f.kcc.setApplyImpulsesToDynamicBodies(false);
     f.kcc.setCharacterMass(70);
     f.yaw = yaw; f.vel = new THREE.Vector2(); f.vy = 0; f.speed = 0;
     f.prev = new THREE.Vector3(x, y, z); f.cur = new THREE.Vector3(x, y, z);

@@ -56,8 +56,9 @@ export function wireFeedback(game) {
     frame(dt) {
       const car = game.player.car, f = game.founder;
       // prompts
-      if (!car && game.mode === 'foot' && !game.player.entering) {
-        const c = game.player.nearestCar(3.5);
+      // mission prompts (talk/grab) set this frame win over the get-in prompt
+      if (!car && game.mode === 'foot' && !game.player.entering && hud.promptT < 0.149) {
+        const c = game.player.nearestCar(3.0);
         if (c) hud.prompt('<b>F</b> Get in');
       }
       if (car && game.player.stuckT > 1.2) hud.prompt('<b>R</b> Back onto the road');

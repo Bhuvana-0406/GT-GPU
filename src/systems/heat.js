@@ -134,10 +134,14 @@ export class Heat {
     v.ctrl.steer = clamp(err * 2.2, -1, 1);
     const sharp = Math.abs(err) > 0.9;
     const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : 45;
-    const tgtSpeed = sharp ? 8 : (d < 12 && seen ? Math.max(4, this.targetSpeed() + 2) : cruise);
+    // close in: match the target's pace, then box in and stop ~6 m short instead of shoving
+    const ts = this.targetSpeed();
+    let tgtSpeed = sharp ? 8 : cruise;
+    if (seen && d < 30) tgtSpeed = Math.min(tgtSpeed, ts + Math.max(0, d - 7) * 0.8);
+    if (d < 8.5) tgtSpeed = 0; // box in, never shove
     const sp = v.speed;
-    v.ctrl.throttle = sp < tgtSpeed ? 1 : 0;
-    v.ctrl.brake = sp > tgtSpeed + 3 ? 0.7 : 0;
+    v.ctrl.throttle = sp < tgtSpeed - 0.5 ? 1 : 0;
+    v.ctrl.brake = sp > tgtSpeed + 1.5 ? (d < 10 ? 1 : 0.7) : 0;
     v.ctrl.drift = sharp && sp > 14;
     // stuck -> reverse briefly
     if (Math.abs(sp) < 0.8 && v.ctrl.throttle) c.stuckT += dt; else c.stuckT = Math.max(0, c.stuckT - dt);
@@ -157,7 +161,7 @@ export class Heat {
       else if (v.chase.state === 'SEARCH') { v.chase.searchT += dt; if (v.chase.searchT > 2.5 && Math.random() < dt) { const a = Math.random() * 6.28; v.chase.last = { x: v.chase.last.x + Math.cos(a) * 60, z: v.chase.last.z + Math.sin(a) * 60 }; v.chase.routeT = 0; v.chase.state = 'LAST_KNOWN_POSITION'; } }
       if (this.heat <= 0) v.chase.state = 'COOLDOWN';
       // light bar strobe
-      if (v.bar) { const on = Math.sin(performance.now() * 0.018) > 0; v.bar.userData.mA.color.setScalar(0).add(new THREE.Color(0x3EE6FF).multiplyScalar(on ? 4 : 0.4)); v.bar.userData.mB.color.setScalar(0).add(new THREE.Color(0x9B6BFF).multiplyScalar(on ? 0.4 : 4)); }
+      if (v.bar) { const on = Math.sin(performance.now() * 0.018) > 0; v.bar.userData.mA.color.setScalar(0).add(new THREE.Color(0x3EE6FF).multiplyScalar(on ? 1.7 : 0.3)); v.bar.userData.mB.color.setScalar(0).add(new THREE.Color(0x9B6BFF).multiplyScalar(on ? 0.3 : 1.7)); }
     }
     for (const dr of this.drones) {
       dr.phase += dt;
@@ -191,7 +195,7 @@ export class Heat {
     }
     // capture gauge: close range and near-zero speed
     let close = false;
-    if (this.heat > 0) for (const v of this.pursuers) if (Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z) < (g.player.car ? 7.5 : 11) && v.chase.state !== 'COOLDOWN') close = true;
+    if (this.heat > 0) for (const v of this.pursuers) if (Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z) < (g.player.car ? 8.5 : 11) && v.chase.state !== 'COOLDOWN') close = true;
     if (close && this.targetSpeed() < 1.6) this.gauge = Math.min(1, this.gauge + dt / 2);
     else this.gauge = Math.max(0, this.gauge - dt * 0.8);
     if (this.gauge >= 1) { this.gauge = 0; g.events.emit('captured'); this.heat = 0; for (const v of this.pursuers) v.chase.state = 'COOLDOWN'; }

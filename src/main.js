@@ -93,7 +93,7 @@ await game.traffic.fillHero(sEdge, spawn);
 await game.traffic.fill(founder.cur, 6);
 game.missions = new Missions(game, spawn);
 await game.missions.init();
-game.peds = new Peds(game, new FootGraph(pathsData, net), 18);
+game.peds = new Peds(game, new FootGraph(pathsData, net), 22);
 await game.peds.fill(founder.cur, { x: spawn.fx, z: spawn.fz });
 wireFeedback(game);
 if (TEST_MODE) setupTestKeys(game);
@@ -144,6 +144,7 @@ renderer.setAnimationLoop(() => {
   game.missions.update(dt);
   game.heat.update(gdt);
   const talkNpc = game.missions.dialog ? game.missions.dialog.npc.pos : null;
+  rig.exclude = car ? car.collider : null;
   rig.update(dt, focus, { mode: game.mode, heading: car ? car.heading() : 0, speed: car ? Math.abs(car.speed) : 0, other: talkNpc });
   camera.updateMatrixWorld();
   projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

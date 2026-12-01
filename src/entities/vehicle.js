@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { loadGLTF } from '../core/assets.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toonify, OCCLUDER_FADE } from '../core/toon.js';
+import { toonify, OCCLUDER_FADE, TOON } from '../core/toon.js';
 import { phys, G, groups, ALL, groundY } from '../core/physics.js';
 import { TUNE } from '../core/config.js';
 import { makeContactShadow } from './shadowblob.js';
@@ -18,6 +18,29 @@ export const CAR_MODELS = {
 
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
 const templates = new Map();
+
+// Night headlight beams: two soft additive cones, one draw call per car, hidden by day.
+let beamGeo = null, beamMat = null;
+function beam() {
+  if (!beamGeo) {
+    const parts = [];
+    for (const x of [-0.6, 0.6]) {
+      const g = new THREE.ConeGeometry(2.4, 14, 16, 1, true);
+      g.translate(0, -7, 0); g.rotateX(-Math.PI / 2); g.translate(x, 0, 0);
+      parts.push(g);
+    }
+    beamGeo = mergeGeometries(parts, false);
+    beamMat = new THREE.ShaderMaterial({
+      uniforms: { uNight: TOON.uNight },
+      vertexShader: 'varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ vZ = position.z; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = normalize(-mv.xyz); vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform float uNight; varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ float a = (1.0 - smoothstep(0.0, 14.0, vZ)) * pow(abs(dot(vN, vV)), 1.5) * 0.16 * uNight; gl_FragColor = vec4(vec3(1.0, 0.9, 0.7) * a, a); }',
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+  }
+  const m = new THREE.Mesh(beamGeo, beamMat);
+  m.frustumCulled = false;
+  return m;
+}
 
 // One toon program for every car: aKind 0 trim (vertex colour), 1 paint, 2 glass, 3 headlight, 4 taillight.
 function carMaterial(paint) {
@@ -165,6 +188,7 @@ export class Vehicle {
       puck.position.set(0, tpl.size.y + 0.08, -0.2);
       v.group.add(puck); v.puck = puck;
     }
+    v.beam = beam(); v.beam.position.set(0, 0.7, tpl.size.z * 0.5); v.beam.visible = false; v.group.add(v.beam);
     scene.add(v.group);
     v.makePhysics(x, z, yaw, pos);
     v.ctrl = { throttle: 0, brake: 0, steer: 0, drift: false };
@@ -241,13 +265,25 @@ export class Vehicle {
       if (fwdSpeed > 1) brk = TUNE.brakeForce * c.brake;
       else eng = -TUNE.engineForce * 0.45 * c.brake * clamp(1 + fwdSpeed / 12, 0, 1);
     }
-    if (c.throttle === 0 && c.brake === 0) brk = 1.2;
-    for (let i = 0; i < 4; i++) vc.setWheelBrake(i, (c.drift && i >= 2 ? TUNE.brakeForce * 0.08 : 0) + brk * (i < 2 ? 0.6 : 0.4));
+    if (c.throttle === 0 && c.brake === 0) brk = Math.abs(fwdSpeed) < 2 ? 12 : 1.2; // hold on hills when idle
+    for (let i = 0; i < 4; i++) vc.setWheelBrake(i, brk * (i < 2 ? 0.6 : 0.4));
     vc.setWheelEngineForce(2, eng / 2); vc.setWheelEngineForce(3, eng / 2);
     // handbrake drift: rear side friction to ~1/3, restore over ~0.3 s
     const wantK = c.drift ? TUNE.sideStiff * TUNE.driftRearSide : TUNE.sideStiff;
     if (c.drift) this.sideK = wantK; else this.sideK = Math.min(wantK, this.sideK + (TUNE.sideStiff * (1 - TUNE.driftRearSide) * dt) / TUNE.gripRestore);
     vc.setWheelSideFrictionStiffness(2, this.sideK); vc.setWheelSideFrictionStiffness(3, this.sideK);
+    // rear grip limit follows the same 1/3 cut so the tail actually steps out
+    const gripK = 0.42 + 0.58 * ((this.sideK / TUNE.sideStiff - TUNE.driftRearSide) / (1 - TUNE.driftRearSide));
+    vc.setWheelFrictionSlip(2, TUNE.frictionSlip * gripK); vc.setWheelFrictionSlip(3, TUNE.frictionSlip * gripK);
+    // handbrake pull: the locked rear unloads and the tail kicks toward the steer for ~0.35 s
+    if (c.drift && !this.wasDrift) this.kickT = 0.35;
+    this.wasDrift = c.drift;
+    if (this.kickT > 0 && c.drift && Math.abs(c.steer) > 0.1 && fwdSpeed > 6) {
+      this.kickT -= dt;
+      const up = _up.set(0, 1, 0).applyQuaternion(_q.copy(this.body.rotation()));
+      const k = c.steer * this.mass * 1.6 * 5.5 * Math.min(1, fwdSpeed / 18) * dt;
+      this.body.applyTorqueImpulse({ x: up.x * k, y: up.y * k, z: up.z * k }, true);
+    }
     vc.updateVehicle(dt, undefined, wheelFilter);
     // anti-roll / anti-pitch torque + aero drag
     const b = this.body, rot = b.rotation(), av = b.angvel(), lv = b.linvel();
@@ -304,6 +340,7 @@ export class Vehicle {
       w.spin.rotation.x = vc.wheelRotation(i) || 0;
     }
     if (this.puck) this.puck.rotation.y += 0.25;
+    this.beam.visible = night > 0.15;
     this.mat.userData.uBrake.value = this.ctrl.brake > 0 && this.speed > 0.5 ? 1 : 0;
   }
 

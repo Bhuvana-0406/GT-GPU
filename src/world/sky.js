@@ -82,7 +82,7 @@ export function createSky(scene) {
     u.uMid.value.copy(L(c(PAL.skyRose), c(0x2B2850)));
     u.uLow.value.copy(L(c(PAL.skyPeach), c(0x4A4466)));
     u.uHaze.value.copy(L(c(0xE2C4C4), c(0x4A4466)));
-    TOON.uToonRim.value = n * 0.9;
+    TOON.uToonRim.value = n * 0.45;
     TOON.uToonRimCol.value.copy(L(c(0xFFD0A0), c(0x9FB4FF)));
   }
   apply(0);

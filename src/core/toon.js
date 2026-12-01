@@ -89,7 +89,7 @@ void RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometr
     if (opts.rim) {
       tail += `
   { float rim = 1.0 - saturate(dot(normalize(normal), normalize(vViewPosition)));
-    outgoingLight += uToonRimCol * uToonRim * smoothstep(0.55, 0.75, rim) * diffuseColor.rgb * 2.0; }`;
+    outgoingLight += uToonRimCol * uToonRim * smoothstep(0.68, 0.86, rim) * diffuseColor.rgb * 1.6; }`;
     }
     fs = fs.replace('#include <opaque_fragment>', tail + '\n#include <opaque_fragment>');
     if (h.tail) fs = fs.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + h.tail);
