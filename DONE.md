@@ -332,11 +332,30 @@ angled kerb strike drove the car up onto the slab, and junction corners were fla
 through 2nd Street's jog at Mission or a narrow street at ~22 m/s; every bust in the blind-input runs followed such a
 crash or wedge, which a player steering by eye avoids. The cold route was not replayed by a human.
 
+## Polish pass 2: playtest glossary (S2, S5, S3, L8, L9, L5, L6)
+Each item measured before and after (key-9 telemetry rows now also log traffic stalls with a reason code, people mid
+hit-reaction, and founder contact: wanted vs actual speed, slide angle, groups touched, nearest pedestrian).
+| item | cause found | fix | before → after |
+|---|---|---|---|
+| S5 traffic deadlock | no right of way: crossing/head-on pairs at junctions each saw the other ahead and waited forever, queues froze behind; the stuck timer never ticked for them | follow → yield; mutual crossing/head-on block → only the lower-priority car yields; recycle cars stalled > 20 s when out of view | stalled > 15 s after 90 s idle: 11–13 of ~21 → 0–2, 0 at end |
+| S2 contact slide | controller slid along anything at the projected speed; pedestrian capsules 0.2 m against ~0.25 m shoulders | ped radius 0.3; bumped people get shoved and the founder stumbles; a car contact kills the glide | along a car 2.47 → 0.65 m/s; people no longer pass through each other |
+| S3 ped hit reaction | a kinematic capsule is infinite mass: cars stopped dead on people | capsules not solid to cars; `Peds.hitCheck` launches (arc, backflip, bounce, lie, get up), nudges, or makes people dive clear | key 5: dives at 7.6–13 m/s, launches at 4–6.6 m/s, car keeps rolling (6.63 → 6.4 m/s) |
+| L8 occluder x-ray | per-fragment screen door showed insides through the holes | whole-object hide decided per object/instance, Bayer dither at the edge, backfaces dropped | stippled trash can by the camera → hidden whole (cars same path, not staged) |
+| L9 night bloom | white sign backgrounds emitted ~1.05, over the bloom threshold | sign emission scaled by texel whiteness | blown-out white rectangle → legible sign; rhythmic halo flicker not reproduced |
+| L5 buildings in the road | alleys with no width data defaulted to 8 m | `RoadNet.fitToBuildings` narrows streets between their buildings | wall on a carriageway 3,119 → 551 m; buildings in a road 132 → 19 |
+| L6 collider gaps | only 5 prop kinds had colliders | every knockable prop solid to people (bounding-box colliders) | same walk: straight through the trash can → deflected around it |
+
+Test key 5 (setup only): in the parked car on the long 2nd St straight, three people standing in its lane ahead.
+Self-test clean after every slice. A key-2 run after S5 crashed into traffic on Folsom and did not escape: with the
+gridlock gone, the getaway street has more live traffic (variance noted, not chased).
+
 **Still open (next):**
 - A human plain-keyboard pass of the cold escape (Definition of Done 1), ideally a few tries, judged by eye.
+- L5: the 3.6 m sidewalk band still runs under ~1,000 buildings' walls (storefront bases); 19 buildings still stand in
+  a road (some span it). L9: rhythmic halo flicker unverified. L8: a car as occluder not staged.
+- S1 nav-graph compliance; L1 wheels, L2 variety/recycle, L3/L4 car bake and paint, L7 palms: untouched.
 - Cruisers can still hold sight at 80–85 m on a long straight after a kerb strike costs the player speed.
-- Junction aprons now raised and kerbed, but still bare paving: dress them (P1).
-- P1 look items, P2 density re-measure, P3 audio; playtest glossary S1–S3, S5, L1–L9 untouched this pass.
+- Junction aprons raised and kerbed but bare (P1); 370 corners skipped (open paving); P1 look, P2 re-measure, P3 audio.
 
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
