@@ -72,7 +72,14 @@ export async function buildCity(scene) {
   const roads = meshes.roads;
   roads.material = toonMat({ color: PAL.asphalt, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, {
     key: 'roads',
-    hooks: lumDetailHook('polyhaven-textures/asphalt_02/asphalt_02_color_1k.jpg', 3.0, 0.15, 0.5),
+    hooks: Object.assign(lumDetailHook('polyhaven-textures/asphalt_02/asphalt_02_color_1k.jpg', 3.0, 0.15, 0.5), {
+      // night: faked damp sheen — grazing-angle warm streaks, no mirror reflections
+      beforeOutput: `{
+        float fres = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 4.0);
+        float streak = 0.55 + 0.45 * sin(vWPos.x * 0.21 + vWPos.z * 0.17) * sin(vWPos.z * 0.05 - vWPos.x * 0.03);
+        outgoingLight += vec3(1.0, 0.62, 0.28) * fres * streak * uNight * 0.35;
+      }`,
+    }),
   });
   roads.receiveShadow = true;
 

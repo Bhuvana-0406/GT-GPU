@@ -150,7 +150,7 @@ export async function buildProps(net, scene, avoid = []) {
   const atlas = makeSignAtlas();
   const signMat = toonMat({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffffff, side: THREE.DoubleSide }, {
     key: 'signs',
-    hooks: { emissive: 'totalEmissiveRadiance *= (0.12 + uNight * 2.2);' },
+    hooks: { emissive: 'totalEmissiveRadiance *= (0.1 + uNight * 0.95);' },
   });
   const signMesh = new THREE.Mesh(new THREE.BufferGeometry(), signMat);
   signMesh.frustumCulled = false;

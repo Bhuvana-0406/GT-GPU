@@ -26,7 +26,7 @@ export const TOWER = [PAL.glass, 0x8DA3B8, 0x748BA2, 0x9AAFC2];
 
 export const TUNE = {
   physicsDt: 1 / 60,
-  walkSpeed: 1.6, runSpeed: 3.6, sprintSpeed: 5.6,
+  walkSpeed: 1.4, runSpeed: 3.6, sprintSpeed: 7.0,
   accelTime: 0.15, stopTime: 0.1, turnRate: (630 * Math.PI) / 180,
   mouseSens: 0.0025,
   camDist: 4.4, camHeight: 2.05, camMinDist: 2.0, camProbe: 0.3,

@@ -304,6 +304,18 @@ export class Vehicle {
     return gy === null ? null : p.y - gy;
   }
 
+  // body ground line vs the plane through the four tyre contact points (the road under the car)
+  floorGapContact() {
+    let sum = 0, n = 0;
+    for (let i = 0; i < 4; i++) {
+      if (!this.vc.wheelIsInContact(i)) return null;
+      const cp = this.vc.wheelContactPoint(i);
+      const local = new THREE.Vector3(cp.x, cp.y, cp.z).sub(this.curP).applyQuaternion(this.curQ.clone().invert());
+      sum += local.y; n++;
+    }
+    return n ? -(sum / n) : null;
+  }
+
   floorGap() {
     const p = this.curP;
     const gy = groundY(p.x, p.z, p.y + 1.5, 4);

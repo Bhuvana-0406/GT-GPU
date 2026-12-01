@@ -64,7 +64,7 @@ function facadeMaterial(band) {
           // storefront glow at night
           float store = uStore * (1.0 - step(4.2, vUvM.y)) * step(0.5, vUvM.y) * step(vUvM.y, 3.3);
           float bay = fract(vUvM.x / 3.2); store *= step(0.06, bay) * step(bay, 0.94);
-          vec3 storeE = mix(vec3(1.0, 0.8, 0.55), vec3(1.0, 0.6, 0.45), fract(seed * 9.1)) * store * 0.9;
+          vec3 storeE = mix(vec3(1.0, 0.8, 0.55), vec3(1.0, 0.6, 0.45), fract(seed * 9.1)) * store * 0.5;
           totalEmissiveRadiance += (winE + storeE) * isWall * uNight;
         }`,
     },

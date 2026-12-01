@@ -9,7 +9,7 @@ import { angDiff } from '../utils/math.js';
 
 export const PED_TYPES = ['female-adult-01', 'male-adult-02', 'business-female-02', 'male-adult-10', 'female-party-01'];
 const IDLES = { f: 'f-idle-neutral-02', m: 'm-idle-neutral-02' };
-const RADIUS = 0.28, HALF = 0.62, OFF = 0.02;
+const RADIUS = 0.2, HALF = 0.7, OFF = 0.02;
 
 export class FootGraph {
   constructor(paths, net) {
@@ -147,6 +147,11 @@ export class Ped {
   }
   render(alpha, dt) {
     this.group.position.lerpVectors(this.prev, this.cur, alpha);
+    // feet follow the surface under the body centre when the capsule rests on a kerb edge (visual only)
+    if (this.grounded) {
+      const gy = groundY(this.group.position.x, this.group.position.z, this.group.position.y + 1, 2);
+      if (gy !== null && Math.abs(gy - this.group.position.y) < 0.2) { this.visY = this.visY === undefined ? gy : this.visY + (gy - this.visY) * Math.min(1, dt * 14); this.group.position.y = this.visY; }
+    }
     this.group.rotation.y = this.yaw;
     this.avatar.updateLoco(this.planar || 0, dt);
   }

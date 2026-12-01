@@ -71,6 +71,7 @@ export class PlayerControl {
       }
     }
     if (input.hit('KeyR') && this.car) this.resetCar();
+    if (input.hit('KeyZ') || input.hit('CapsLock')) g.founder.walkMode = !g.founder.walkMode;
     if (input.hit('KeyC') && this.car) g.rig.driveCam = (g.rig.driveCam + 1) % 2;
   }
 

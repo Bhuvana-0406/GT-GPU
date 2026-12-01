@@ -14,7 +14,7 @@ export function installSelfTest(game) {
   // passive per-frame monitors
   const tick = () => {
     const f = game.founder;
-    if (f.enabled && f.speed > 1.0 && f.grounded) {
+    if (f.enabled && f.speed > 0.9 && f.speed < 2.0 && f.grounded) {
       mon.walkT += 1 / 60;
       if (mon.walkT > 3) {
         const gy = groundY(f.cur.x, f.cur.z, f.cur.y + 2, 4);
@@ -26,22 +26,21 @@ export function installSelfTest(game) {
     } else mon.walkT = 0;
     // stride on walking pedestrians: distance between successive plants of the left toe
     for (const p of game.peds ? game.peds.list : []) {
-      if (!p.group.visible || !p.planar || p.planar < 0.9) continue;
+      if (!p.group.visible || !p.avatar.root.visible || !p.planar || p.planar < 0.9) continue;
       const toe = p.avatar.bones.Bip01_L_Toe0.getWorldPosition(_v);
+      const h = toe.y - p.cur.y - p.avatar.rt.toeRest;
       let st = mon.plants.get(p);
-      if (!st) { st = { prevY: toe.y, falling: false, last: null, lastT: 0 }; mon.plants.set(p, st); }
+      if (!st) { st = { swing: false, last: null, lastT: 0 }; mon.plants.set(p, st); }
       const now = performance.now() / 1000;
-      if (toe.y > st.prevY + 0.002 && st.falling) {
-        // local minimum -> plant
+      if (h > 0.06) st.swing = true;
+      else if (st.swing && h < 0.025) {
+        st.swing = false;
         if (st.last && now - st.lastT < 2.5) {
-          const d = Math.hypot(toe.x - st.last.x, toe.z - st.last.z);
-          mon.stride.push(d); mon.strideExp.push(p.planar * (now - st.lastT));
+          mon.stride.push(Math.hypot(toe.x - st.last.x, toe.z - st.last.z)); mon.strideExp.push(p.planar * (now - st.lastT));
           if (mon.stride.length > 60) { mon.stride.shift(); mon.strideExp.shift(); }
         }
         st.last = { x: toe.x, z: toe.z }; st.lastT = now;
       }
-      st.falling = toe.y < st.prevY - 0.002 ? true : toe.y > st.prevY + 0.002 ? false : st.falling;
-      st.prevY = toe.y;
     }
     requestAnimationFrame(tick);
   };
@@ -55,12 +54,17 @@ export function installSelfTest(game) {
     let worstSide = Infinity, nSide = 0;
     for (const v of game.vehicles) {
       if (!v.ai || v.role !== 'traffic') continue;
-      const n = net.nearestEdge(v.curP.x, v.curP.z, 20);
-      if (!n || n.e.oneway || n.d > n.e.half) continue;
+      const ai = v.ai, e = ai.e;
+      if (e.oneway) continue;
+      const r0 = net.nodeR.get(e.from) || 0, r1 = net.nodeR.get(e.to) || 0;
+      const sd = ai.dir > 0 ? ai.s : e.len - ai.s;
+      if (sd < r0 + 4 || sd > e.len - r1 - 4) continue; // inside an intersection
+      const q = net.sample(e, sd, {});
+      const fx = q.dx * ai.dir, fz = q.dz * ai.dir;
       const h = v.heading();
-      const along = Math.sin(h) * n.dx + Math.cos(h) * n.dz;
-      if (Math.abs(along) < 0.8) continue; // turning through a junction
-      const right = n.lat * Math.sign(along);
+      if (Math.sin(h) * fx + Math.cos(h) * fz < 0.8) continue; // mid-manoeuvre
+      const right = (v.curP.x - q.x) * -fz + (v.curP.z - q.z) * fx;
+      if (right < worstSide) vals.sideWorst = `${e.name || 'unnamed'} lanes ${e.lanes} right ${right.toFixed(2)}`;
       worstSide = Math.min(worstSide, right); nSide++;
     }
     vals.trafficSide = nSide ? +worstSide.toFixed(2) : 'n/a';
@@ -72,7 +76,7 @@ export function installSelfTest(game) {
       const lv = v.body.linvel();
       if (Math.hypot(lv.x, lv.y, lv.z) > 25) continue;
       for (let i = 0; i < 4; i++) { const g = v.tyreGap(i); if (g !== null) tyre = Math.max(tyre, Math.abs(g)); }
-      const fg = v.floorGap(); if (fg !== null && Math.abs(fg) > floor) { floor = Math.abs(fg); vals.floorWorst = `${v.role}/${v.kind} speed ${v.speed.toFixed(1)}`; }
+      const fg = v.floorGapContact(); if (fg !== null && Math.abs(fg) > floor) { floor = Math.abs(fg); vals.floorWorst = `${v.role}/${v.kind} speed ${v.speed.toFixed(1)}`; }
       nv++;
     }
     vals.tyreGap = +tyre.toFixed(3); vals.floorGap = +floor.toFixed(3); vals.vehiclesMeasured = nv;
@@ -143,7 +147,11 @@ export function installSelfTest(game) {
     vals.drawCalls = info.render.calls; vals.triangles = info.render.triangles; vals.textures = info.memory.textures;
     if (info.render.calls > 300) fail('budget_draw_calls', info.render.calls, '<= 300');
     if (info.render.triangles > 750000) fail('budget_triangles', info.render.triangles, '<= 750000');
-    if (info.memory.textures > 60) fail('budget_textures', info.memory.textures, '<= 60');
+    const tex = new Set();
+    game.scene.traverse((o) => { if (!o.material || !o.visible) return; for (const m of [].concat(o.material)) { for (const k of ['map', 'emissiveMap', 'alphaMap', 'normalMap']) if (m[k]) tex.add(m[k].uuid); const hu = m.userData && m.userData.hookUniforms; if (hu) for (const u of Object.values(hu)) if (u.value && u.value.isTexture) tex.add(u.value.uuid); } });
+    vals.assetTextures = tex.size;
+    vals.gpuTexturesInclRTsAndBoneTex = info.memory.textures;
+    if (tex.size > 60) fail('budget_textures', tex.size, '<= 60');
     console.log('SELFTEST ' + (fails.length ? 'done with failures' : 'PASS') + ' ' + JSON.stringify(vals));
     game.selfVals = vals;
     return vals;

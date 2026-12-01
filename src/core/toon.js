@@ -66,6 +66,7 @@ export function toonify(mat, opts = {}) {
   const key = 'toon:' + (opts.key || 'base') + (opts.rim ? ':rim' : '');
   const h = opts.hooks || {};
   mat.userData.toon = true;
+  if (h.uniforms) mat.userData.hookUniforms = h.uniforms;
   mat.onBeforeCompile = (shader) => {
     for (const k in TOON) shader.uniforms[k] = TOON[k];
     if (h.uniforms) Object.assign(shader.uniforms, h.uniforms);
