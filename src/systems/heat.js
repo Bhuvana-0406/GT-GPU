@@ -90,9 +90,12 @@ export class Heat {
     // responders are dispatched to the last reported sighting, not the player's live position
     const t = this.lastReport || this.targetPos();
     v.chase = { state: 'INTERCEPT', route: null, routeT: 0, idx: 0, stuckT: 0, searchT: 0, last: { x: t.x, z: t.z } };
-    // straight-line pace rises with heat: slower than the player's car at low/medium heat, level by heat 4
-    v.topSpeed = 42 * (0.8 + 0.05 * this.heat);
-    v.power = 0.82 + this.heat * 0.045;
+    // pace rises with heat: clearly slower than the player's car at low heat (a clean corner then opens a gap on the
+    // next straight), parity only by heat 4-5. Engine power is what matters in city blocks: nobody reaches top speed.
+    // Was 0.91x power at heat 2 (0.82 + 0.045 * heat): measured, a cruiser starting 10 m behind could never be
+    // outdriven — a 9 % power gap opens ~3 m over a 5 s straight.
+    v.topSpeed = 42 * (0.72 + 0.06 * this.heat); // heat 2: 35 m/s, heat 4: 40, heat 5: 43
+    v.power = 0.62 + this.heat * 0.075; // heat 2: 0.77, heat 4: 0.92, heat 5: 1.0
     if (!this.g.vehicles.includes(v)) this.g.vehicles.push(v);
     this.pursuers.push(v);
     this.g.events.emit('pursuerSpawn', v);
