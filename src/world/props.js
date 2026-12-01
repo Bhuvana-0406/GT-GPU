@@ -12,7 +12,7 @@ import { SIGN_NAMES, makeSignAtlas } from './signs.js';
 
 const RADIUS = 190;
 const KIND_R = { tree: 0.68, palm: 0.68, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
-const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 90, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 140, palm: 14 };
+const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 90, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 140, palm: 14, bollard: 900 };
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
 async function treeGeometry(url, leaf, trunk, height) {
@@ -69,6 +69,15 @@ export async function buildProps(net, scene, avoid = []) {
         const rx = -p.dz * side, rz = p.dx * side;
         const x = p.x + rx * (e.half + 0.6), z = p.z + rz * (e.half + 0.6);
         if (okSpot(x, z, 0.3)) P.signal.push({ x, z, yaw: Math.atan2(rx, rz), s: 1 });
+      }
+      // junction guard: a bollard line along the kerb for 12 m either side of each junction, so a car that runs
+      // wide glances back into the carriageway instead of out onto the open corner plaza
+      for (const [sa, sb] of [[r0 - 2, r0 + 12], [e.len - r1 - 12, e.len - r1 + 2]]) {
+        for (let sb2 = Math.max(0.5, sa); sb2 < Math.min(e.len - 0.5, sb); sb2 += 1.5) {
+          const q = net.sample(e, sb2, {});
+          const bx = q.x - q.dz * side * (e.half + 0.35), bz = q.z + q.dx * side * (e.half + 0.35);
+          if (net.rowClearance(bx, bz) > CURB + 0.1 && !net.insideBuilding(bx, bz, 0.2)) P.bollard.push({ x: bx, z: bz, yaw: 0, s: 1, guard: true });
+        }
       }
       let s = r0 + rnd() * 4;
       let k = 0;
@@ -151,6 +160,11 @@ export async function buildProps(net, scene, avoid = []) {
           .setCollisionGroups(groups(G.PROP, ALL & ~G.CAR)));
       }
     }
+  }
+  for (const it of P.bollard) {
+    it.y = it.y ?? (groundY(it.x, it.z, 200) ?? 0);
+    phys.world.createCollider(phys.R.ColliderDesc.cuboid(0.13, 0.6, 0.13).setTranslation(it.x, it.y + 0.55, it.z)
+      .setFriction(0.0).setCollisionGroups(groups(G.PROP, G.CAR)));
   }
   const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8 };
   function knockCheck(vehicles, onKnock) {

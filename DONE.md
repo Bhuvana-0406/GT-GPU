@@ -281,6 +281,11 @@ tyre-side yaw damping that applies only off-handbrake; I ran out of budget befor
 - Working: cold talk → grab (GPU ACQUIRED, heat), cold car entry, wheeled pursuit, capture/BUSTED with fine and recovery,
   coasting, kerb ramps, tyre yaw damping, handbrake slide telemetry 20–27°.
 
+## Last change: junction bollard lines
+Bollards (instanced, car-only colliders, frictionless) line the kerb for 12 m either side of each junction. On the key-2
+corner input the car no longer stops on the plaza — it was still rolling at 57 mph along the paving in the harness — but
+the corner apex itself has no bollards, so the car still exits through the open corner. Escape still unverified.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).

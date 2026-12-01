@@ -95,6 +95,7 @@ export function buildKit() {
     part(new THREE.IcosahedronGeometry(0.85, 0), 0x6E8F5E, -0.5, 3.9, -0.35, 0.2, 1.1, 0, 0.7),
     part(cyl(0.5, 0.5, 0.12, 8), 0x5B4E44, 0, 0.06, 0),
   ]);
+  K.bollard = merge([part(cyl(0.11, 0.13, 0.95, 8), 0x3C3A4E, 0, 0.47, 0), part(cyl(0.12, 0.12, 0.1, 8), 0xF2C14E, 0, 0.82, 0)]);
   K.cone = merge([part(new THREE.ConeGeometry(0.17, 0.6, 8), 0xF27A3A, 0, 0.32, 0), part(box(0.36, 0.04, 0.36), 0xF27A3A, 0, 0.02, 0)]);
   // awning: sloped striped canopy (stripes baked as alternating colours), front valance flaps in the wind
   {
