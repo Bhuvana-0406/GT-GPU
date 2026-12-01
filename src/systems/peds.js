@@ -83,12 +83,11 @@ export class Ped {
     p.group.add(p.avatar.root, makeContactShadow(0.8, 0.8));
     scene.add(p.group);
     p.edge = edge; p.s = s; p.dir = dir; p.speed = 1.1 + Math.random() * 0.3; p.blockT = 0; p.yaw = 0; p.vy = 0;
-    edge && p.place(scene);
+    edge && p.place();
     return p;
   }
-  place() {
-    const g = this.graph;
-    const pt = FootGraph.prototype.sample.call(null, this.edge, this.s, _t);
+  place(at) {
+    const pt = at || FootGraph.prototype.sample.call(null, this.edge, this.s, _t);
     const gy = groundY(pt.x, pt.z, 300) ?? 5;
     const R = phys.R;
     if (!this.body) {
@@ -198,6 +197,21 @@ export class Peds {
         if (!p.loiter) { const a = this.graph.sample(sp.e, sp.s, {}), b = this.graph.sample(sp.e, sp.s + dir, {}); p.yaw = Math.atan2(b.x - a.x, b.z - a.z); }
         this.list.push(p); if (window.__pedlog) console.log('ped', i, (performance.now() | 0));
       } catch (err) { console.warn('ped load', err); }
+    }
+  }
+  // People hanging out in front of the spawn-street storefronts (pairs chatting, someone on the phone):
+  // they stay put, so the poster frame has life before the player moves.
+  async addLoiterers(spots) {
+    const types = ['male-adult-02', 'female-adult-01', 'business-female-02', 'male-adult-10', 'female-party-01', 'male-adult-02'];
+    const idles = ['m-cell-phone-talk-01', 'f-gestic-talk-neutral-01', 'f-idle-neutral-02', 'm-gestic-listen-neutral-01', 'f-gestic-talk-relaxed-01', 'm-idle-neutral-02'];
+    for (let i = 0; i < spots.length; i++) {
+      const sp = spots[i];
+      try {
+        const p = await Ped.create(this.g.scene, types[i % types.length], null, 0, 1);
+        await p.avatar.setIdle(idles[i % idles.length]);
+        p.edge = this.graph.sidewalks[0]; p.loiter = true; p.place({ x: sp.x, z: sp.z }); p.yaw = sp.yaw;
+        this.list.push(p);
+      } catch (e) { console.warn('loiterer', e); }
     }
   }
   fixedUpdate(dt) { for (const p of this.list) if (p.group.visible) p.fixedUpdate(dt, this.graph, this.filter); }

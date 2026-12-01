@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toonify, OCCLUDER_FADE, TOON } from '../core/toon.js';
 import { phys, G, groups, ALL, groundY } from '../core/physics.js';
 import { TUNE } from '../core/config.js';
-import { makeContactShadow } from './shadowblob.js';
+import { makeContactShadow, releaseContactShadow } from './shadowblob.js';
 import { clamp, floatGeometry } from '../utils/math.js';
 
 export const CAR_MODELS = {
@@ -154,6 +154,28 @@ async function loadTemplate(kind) {
 }
 
 let wheelFilter = null;
+// One InstancedMesh per car model draws every wheel of that model (4 per car) in a single call.
+const wheelPools = new Map();
+const _wm = new THREE.Matrix4();
+export function syncWheels(scene, vehicles) {
+  for (const p of wheelPools.values()) p.n = 0;
+  for (const v of vehicles) {
+    let p = wheelPools.get(v.kind);
+    if (!p) {
+      const im = new THREE.InstancedMesh(v.tpl.wheelGeo, carMaterial(0x2A2638), 160);
+      im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
+      scene.add(im);
+      p = { im, n: 0 }; wheelPools.set(v.kind, p);
+    }
+    if (!v.group.visible) continue;
+    for (const w of v.wheels) {
+      if (p.n >= 160) break;
+      w.mark.updateWorldMatrix(true, false);
+      p.im.setMatrixAt(p.n++, w.mark.matrixWorld);
+    }
+  }
+  for (const p of wheelPools.values()) { p.im.count = p.n; p.im.instanceMatrix.needsUpdate = true; }
+}
 export class Vehicle {
   static async create(scene, kind, x, z, yaw, { paint = 0xE84A5F, role = 'traffic' } = {}) {
     const tpl = await loadTemplate(kind);
@@ -165,17 +187,19 @@ export class Vehicle {
     const body = new THREE.Mesh(tpl.bodyGeo, mat);
     body.castShadow = true; body.receiveShadow = true;
     v.group.add(body);
-    v.group.add(makeContactShadow(tpl.size.x * 1.25, tpl.size.z * 1.12));
+    v.blob = makeContactShadow(tpl.size.x * 1.25, tpl.size.z * 1.12);
+    v.group.add(v.blob);
     v.wheels = [];
     const pos = [[tpl.halfTrack, tpl.frontZ], [-tpl.halfTrack, tpl.frontZ], [tpl.halfTrack, tpl.rearZ], [-tpl.halfTrack, tpl.rearZ]];
     for (let i = 0; i < 4; i++) {
       const piv = new THREE.Group();
-      const w = new THREE.Mesh(tpl.wheelGeo, mat);
+      const w = new THREE.Object3D(); // drawn by the per-model instanced wheel pool
       if (pos[i][0] < 0) w.scale.x = -1;
+      v.wheels.push({ piv: null, spin: null, mark: w });
       const spin = new THREE.Group(); spin.add(w);
       piv.add(spin);
       v.group.add(piv);
-      v.wheels.push({ piv, spin });
+      Object.assign(v.wheels[v.wheels.length - 1], { piv, spin });
     }
     if (kind === 'taxi') {
       // robotaxi: spinning roof lidar puck with a cyan ring
@@ -250,8 +274,15 @@ export class Vehicle {
     const fwdSpeed = vc.currentVehicleSpeed();
     this.speed = fwdSpeed;
     const as = Math.abs(fwdSpeed);
-    const maxSteer = TUNE.maxSteer + (TUNE.maxSteerHighSpeed - TUNE.maxSteer) * clamp(as / 32, 0, 1);
-    const target = c.steer * maxSteer;
+    let maxSteer = TUNE.maxSteer + (TUNE.maxSteerHighSpeed - TUNE.maxSteer) * clamp(as / 32, 0, 1);
+    if (c.drift || this.slip > 0.2) maxSteer = Math.max(maxSteer, 0.42); // countersteer authority while sliding
+    let target = c.steer * maxSteer;
+    // while sliding, the front wheels can't steer past the direction of travel by more than ~9 deg:
+    // full-lock countersteer then holds the arc (front tyre near zero slip) instead of flicking into a spin
+    if (Math.abs(this.slipSigned || 0) > 0.1 && Math.abs(fwdSpeed) > 5) {
+      const beta = this.slipSigned;
+      target = clamp(target, beta - 0.16, beta + 0.16);
+    }
     const rate = (c.drift ? 4.5 : 3.0) * dt;
     this.steer += clamp(target - this.steer, -rate, rate);
     vc.setWheelSteering(0, this.steer); vc.setWheelSteering(1, this.steer);
@@ -273,15 +304,19 @@ export class Vehicle {
     if (c.drift) this.sideK = wantK; else this.sideK = Math.min(wantK, this.sideK + (TUNE.sideStiff * (1 - TUNE.driftRearSide) * dt) / TUNE.gripRestore);
     vc.setWheelSideFrictionStiffness(2, this.sideK); vc.setWheelSideFrictionStiffness(3, this.sideK);
     // rear grip limit follows the same 1/3 cut so the tail actually steps out
-    const gripK = 0.42 + 0.58 * ((this.sideK / TUNE.sideStiff - TUNE.driftRearSide) / (1 - TUNE.driftRearSide));
+    // tyre curve: past ~30 deg of slip the rear bites back, so a held slide settles into an arc instead of a spin
+    const cut = (this.sideK / TUNE.sideStiff - TUNE.driftRearSide) / (1 - TUNE.driftRearSide);
+    const bite = clamp((this.slip - 0.5) / 0.35, 0, 1);
+    const gripK = Math.max(0.5 + 0.5 * cut, 0.5 + 0.4 * bite);
     vc.setWheelFrictionSlip(2, TUNE.frictionSlip * gripK); vc.setWheelFrictionSlip(3, TUNE.frictionSlip * gripK);
     // handbrake pull: the locked rear unloads and the tail kicks toward the steer for ~0.35 s
     if (c.drift && !this.wasDrift) this.kickT = 0.35;
     this.wasDrift = c.drift;
-    if (this.kickT > 0 && c.drift && Math.abs(c.steer) > 0.1 && fwdSpeed > 6) {
+    const yawRate = this.body.angvel().y;
+    if (this.kickT > 0 && c.drift && Math.abs(c.steer) > 0.1 && fwdSpeed > 6 && this.slip < 0.33 && Math.abs(yawRate) < 1.1) {
       this.kickT -= dt;
       const up = _up.set(0, 1, 0).applyQuaternion(_q.copy(this.body.rotation()));
-      const k = c.steer * this.mass * 1.6 * 5.5 * Math.min(1, fwdSpeed / 18) * dt;
+      const k = c.steer * this.mass * 1.6 * 5.0 * dt;
       this.body.applyTorqueImpulse({ x: up.x * k, y: up.y * k, z: up.z * k }, true);
     }
     vc.updateVehicle(dt, undefined, wheelFilter);
@@ -309,6 +344,7 @@ export class Vehicle {
     // slip angle for drift feedback
     const lat = lv.x * rt.x + lv.z * rt.z, lon = lv.x * fw.x + lv.z * fw.z;
     this.slip = Math.abs(lon) > 2 ? Math.atan2(Math.abs(lat), Math.abs(lon)) : 0;
+    this.slipSigned = Math.abs(lon) > 2 ? Math.atan2(lat, Math.abs(lon)) : 0;
     this.lat = lat; this.lon = lon;
   }
 
@@ -373,6 +409,7 @@ export class Vehicle {
 
   dispose(scene) {
     scene.remove(this.group);
+    releaseContactShadow(this.blob);
     phys.world.removeVehicleController(this.vc);
     phys.world.removeRigidBody(this.body);
   }

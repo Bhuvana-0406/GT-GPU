@@ -40,7 +40,8 @@ export class PlayerControl {
       const door = this.doorPoint(en.car, 1, _v);
       const f = g.founder.cur;
       const dx = door.x - f.x, dz = door.z - f.z, d = Math.hypot(dx, dz);
-      if (d < 0.45 || en.t > 1.0) { this.enterCar(en.car); this.entering = null; return null; }
+      if (d < 0.6 || en.t > 0.85) { this.enterCar(en.car); this.entering = null; return null; }
+      g.founder.yaw = Math.atan2(dx, dz); // face the door straight away: a direct walk, not a curve
       // walk toward the door in camera space
       const yaw = g.rig.yaw;
       const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
@@ -67,7 +68,7 @@ export class PlayerControl {
       if (this.car) this.exitCar();
       else if (!this.entering && g.mode === 'foot') {
         const c = this.nearestCar();
-        if (c) { this.entering = { car: c, t: 0 }; g.events.emit('enterStart', c); }
+        if (c) { this.entering = { car: c, t: 0 }; c.mat.userData.uFadeOff.value = 1; g.events.emit('enterStart', c); }
       }
     }
     if (input.hit('KeyR') && this.car) this.resetCar();

@@ -43,3 +43,5 @@ canvas { display: block; }
 #speedo small { font-size: 18px; margin-left: 4px; }
 #radio { position: absolute; right: 26px; bottom: 72px; font-size: 16px; opacity: 0; transition: opacity .4s; text-shadow: 0 2px 0 #2A2638; }
 #flash { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(255,90,95,0) 55%, rgba(255,90,95,.45)); opacity: 0; transition: opacity .3s; }
+
+#stats .pstate { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 18px; letter-spacing: 2px; min-height: 20px; }

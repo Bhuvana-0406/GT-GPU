@@ -35,6 +35,17 @@ class Strip {
   }
 }
 
+// Strips bucketed into 250 m tiles so each tile's mesh frustum-culls on its own.
+class TiledStrip {
+  constructor() { this.tiles = new Map(); }
+  quad(a, ...rest) {
+    const k = Math.floor(a[0] / 250) + ':' + Math.floor(a[2] / 250);
+    let t = this.tiles.get(k); if (!t) { t = new Strip(); this.tiles.set(k, t); }
+    t.quad(a, ...rest);
+  }
+  meshes(mat) { return [...this.tiles.values()].filter((t) => t.vc).map((t) => { const m = new THREE.Mesh(t.geo(), mat); m.receiveShadow = true; return m; }); }
+}
+
 // Resample an edge between s0..s1 every `step` m, returning points with tangent and ground y.
 function resample(net, e, s0, s1, step, yfn) {
   const out = [];
@@ -50,8 +61,8 @@ function resample(net, e, s0, s1, step, yfn) {
 
 export function buildStreets(net, scene) {
   const white = new THREE.Color(PAL.lane), yellow = new THREE.Color(PAL.laneYellow);
-  const mk = new Strip();
-  const walk = new Strip();
+  const mk = new TiledStrip();
+  const walk = new TiledStrip();
   const curbCol = new THREE.Color(PAL.curb), walkCol = new THREE.Color(PAL.sidewalk);
   const gyCache = (x, z, fallback) => { const y = groundY(x, z, 200); return y === null ? fallback : y; };
 
@@ -99,16 +110,12 @@ export function buildStreets(net, scene) {
         // curb face (vertical), facing the road
         const aiL = [ai[0], ya - 0.1, ai[2]], biL = [bi[0], yb - 0.1, bi[2]];
         walk.quad(aiL, biL, bi, ai, curbCol, false);
-        // outer drop face (mostly hidden in buildings or flush with terrain)
-        const aoL = [ao[0], ya - 0.4, ao[2]], boL = [bo[0], yb - 0.4, bo[2]];
-        walk.quad(ao, bo, boL, aoL, curbCol, false);
       }
     }
   }
   // Fix curb face orientation: they should face the road; Strip.quad with up=false keeps geometric winding,
   // so render sidewalks double-sided for the vertical faces only (cheap: single material, DoubleSide).
-  const mkMesh = new THREE.Mesh(mk.geo(), toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { key: 'marks' }));
-  mkMesh.receiveShadow = true;
+  const mkMeshes = mk.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { key: 'marks' }));
   const walkTex = loadTex('polyhaven-textures/hexagonal_concrete_paving/hexagonal_concrete_paving_color_1k.jpg');
   const walkMat = toonMat({ vertexColors: true, side: THREE.DoubleSide }, {
     key: 'walk',
@@ -120,18 +127,16 @@ export function buildStreets(net, scene) {
         diffuseColor.rgb *= clamp(mix(1.0, l / 0.62, 0.55), 0.7, 1.2); }`,
     },
   });
-  const walkGeo = walk.geo();
-  const walkMesh = new THREE.Mesh(walkGeo, walkMat);
-  walkMesh.receiveShadow = true;
-  scene.add(mkMesh, walkMesh);
+  const walkMeshes = walk.meshes(walkMat);
+  scene.add(...mkMeshes, ...walkMeshes);
   // colliders for curbs and sidewalks
-  addTrimesh(new Float32Array(walkGeo.attributes.position.array), new Uint32Array(walkGeo.index.array), G.STATIC, 0.9);
-  return { markings: mkMesh, sidewalks: walkMesh };
+  for (const m of walkMeshes) addTrimesh(new Float32Array(m.geometry.attributes.position.array), new Uint32Array(m.geometry.index.array), G.STATIC, 0.9);
+  return { markings: mkMeshes, sidewalks: walkMeshes };
 }
 
 // Zebra crossings from paths.json footway=crossing edges.
 export function buildCrossings(paths, net, scene) {
-  const s = new Strip();
+  const s = new TiledStrip();
   const col = new THREE.Color(PAL.lane);
   let count = 0;
   for (const e of paths.edges) {
@@ -151,8 +156,7 @@ export function buildCrossings(paths, net, scene) {
       count++;
     }
   }
-  const m = new THREE.Mesh(s.geo(), toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { key: 'marks' }));
-  m.receiveShadow = true;
-  scene.add(m);
-  return { mesh: m, count };
+  const ms = s.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { key: 'marks' }));
+  if (ms.length) scene.add(...ms);
+  return { meshes: ms, count };
 }

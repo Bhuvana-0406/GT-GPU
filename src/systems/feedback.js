@@ -71,6 +71,18 @@ export function wireFeedback(game) {
       hud.objective(M.stageName(), M.objText, M.objSub);
       hud.stats(M.cash, M.gpus, game.heat.heat, game.heat.anySeen);
       hud.gauge(game.heat.gauge);
+      {
+        const H = game.heat, states = H.pursuers.map((v) => v.chase.state);
+        let t = '', c = '#FFF4E0';
+        if (H.heat > 0) {
+          if (H.anySeen) { t = 'SPOTTED'; c = '#FF5A5F'; }
+          else if (states.includes('LAST_KNOWN_POSITION')) { t = 'LOST YOU · CHECKING LAST SEEN'; c = '#F2C14E'; }
+          else if (states.includes('SEARCH')) { t = 'SEARCHING THE AREA'; c = '#F2C14E'; }
+          else t = 'RESPONDING';
+          if (!H.anySeen && H.unseenT > 2) { t += ' · HEAT DRAINING'; c = H.anySeen ? c : '#3EE6FF'; }
+        }
+        hud.pursuit(t, c);
+      }
       hud.update(dt);
       // off-screen objective arrow
       const t = M.target;

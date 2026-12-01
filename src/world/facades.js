@@ -38,6 +38,16 @@ function facadeMaterial(band) {
         float isWall = 1.0 - step(0.5, kind);
         float store = isWall * uStore * (1.0 - step(4.2, vUvM.y));
         diffuseColor.rgb *= mix(vec3(1.0), clamp(detail, 0.62, 1.2), isWall * (1.0 - store) * 0.5);
+        // crisp window panes by day: the night emission map doubles as the window mask; panes take a
+        // violet-blue glass tone with a sky reflection that brightens toward each pane's top, frames stay role colour
+        {
+          float wm = smoothstep(0.06, 0.22, dot(texture2D(uWinMask, tuv).rgb, vec3(0.333)));
+          float upperW = isWall * (1.0 - store) * step(4.2 * uStore, vUvM.y);
+          vec2 cellUv = fract(vUvM * (6.0 / 13.0));
+          vec3 glassDay = mix(vec3(0.20, 0.22, 0.34), vec3(0.52, 0.58, 0.74), smoothstep(0.25, 0.9, cellUv.y) * 0.7);
+          glassDay = mix(glassDay, vec3(0.78, 0.66, 0.6), step(0.86, fract(h21(floor(vUvM * (6.0 / 13.0)) + seed) * 5.3)) * 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, glassDay, wm * upperW * 0.8 * (1.0 - uNight * 0.6));
+        }
         // storefront: glass bays with mullions + a trim band
         if (store > 0.5) {
           float bayI = floor(vUvM.x / 3.2);

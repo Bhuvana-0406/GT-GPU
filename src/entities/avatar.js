@@ -133,6 +133,7 @@ export class Avatar {
     const clip = await loadMotion(motionName);
     if (!clip) return;
     const act = this.mixer.clipAction(clip);
+    if (this.idle && this.idle !== act) this.idle.stop();
     act.play(); act.setEffectiveWeight(1);
     act.time = Math.random() * clip.duration;
     this.idle = act;

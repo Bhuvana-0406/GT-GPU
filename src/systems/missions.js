@@ -182,7 +182,7 @@ export class Missions {
       return;
     }
     const near = (p, r) => p && Math.hypot(p.x - here.x, p.z - here.z) < r;
-    const talkable = (npc) => !g.player.car && near(npc.pos, 3.2);
+    const talkable = (npc) => !g.player.car && near(npc.pos, 4.6);
     const st = this.step;
     if (st === 'talkVC' && talkable(this.npcs.vc)) {
       g.hud.prompt('<b>E</b> Talk to Vance');
@@ -194,7 +194,7 @@ export class Missions {
     }
     if ((st === 'grabGPU' || st === 'grabCrate' || st === 'rack') && !g.player.car) {
       const L = st === 'grabGPU' ? this.dockGPU : st === 'grabCrate' ? this.crate : this.rackLoot;
-      if (L && !L.taken && near(L.pos, 2.6)) {
+      if (L && !L.taken && near(L.pos, 3.2)) {
         g.hud.prompt('<b>E</b> Grab the GPU');
         if (input.hit('KeyE')) {
           L.take(); this.gpus++;

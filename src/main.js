@@ -15,7 +15,8 @@ import { loadJSON } from './core/assets.js';
 import { Events } from './utils/events.js';
 import { PlayerControl } from './systems/player.js';
 import { Traffic } from './systems/traffic.js';
-import { Vehicle, SUN_VIEW } from './entities/vehicle.js';
+import { Vehicle, SUN_VIEW, syncWheels } from './entities/vehicle.js';
+import { syncContactShadows } from './entities/shadowblob.js';
 import { setupTestKeys } from './systems/testkeys.js';
 import { buildProps } from './world/props.js';
 import { FootGraph, Peds } from './systems/peds.js';
@@ -95,6 +96,16 @@ game.missions = new Missions(game, spawn);
 await game.missions.init();
 game.peds = new Peds(game, new FootGraph(pathsData, net), 22);
 await game.peds.fill(founder.cur, { x: spawn.fx, z: spawn.fz });
+{ // storefront groups on both sidewalks ahead of spawn (pairs face each other)
+  const at = (a, lat) => ({ x: spawn.x + spawn.fx * a + spawn.rx * lat, z: spawn.z + spawn.fz * a + spawn.rz * lat });
+  const far = -(spawn.half * 2 + 3.6), spots = [];
+  for (const [a, lat, face] of [[21, 1.4, 1], [22.2, 1.0, -1], [33, 1.3, 0], [12, far, 1], [13.1, far - 0.4, -1], [27, far, 0]]) {
+    const p = at(a, lat);
+    const yaw = face === 0 ? Math.atan2(-spawn.rx * Math.sign(lat), -spawn.rz * Math.sign(lat)) : Math.atan2(spawn.fx * face, spawn.fz * face);
+    spots.push({ ...p, yaw });
+  }
+  await game.peds.addLoiterers(spots);
+}
 wireFeedback(game);
 if (TEST_MODE) setupTestKeys(game);
 installSelfTest(game);
@@ -158,6 +169,8 @@ renderer.setAnimationLoop(() => {
   sunV.copy(sky.sunDir).transformDirection(camera.matrixWorldInverse);
   SUN_VIEW.value.copy(sunV);
   game.feedback.frame(dt);
+  syncWheels(scene, game.vehicles);
+  syncContactShadows(scene, focus);
   renderer.info.reset();
   composer.render();
   input.endFrame();

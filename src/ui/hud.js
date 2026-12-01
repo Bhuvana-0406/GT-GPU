@@ -8,7 +8,7 @@ export class HUD {
   constructor() {
     this.root = $(`<div id="hud">
       <div id="obj"><div class="stage"></div><div class="text"></div><div class="sub"></div></div>
-      <div id="stats"><div class="cash num">$0</div><div class="gpus num"></div><div class="heat"></div></div>
+      <div id="stats"><div class="cash num">$0</div><div class="gpus num"></div><div class="heat"></div><div class="pstate"></div></div>
       <div id="mini"><canvas width="344" height="344"></canvas></div>
       <div id="prompt"></div><div id="toast"></div>
       <div id="dlg"><div class="who"></div><div class="line"></div><div class="opts"></div></div>
@@ -18,7 +18,7 @@ export class HUD {
     </div>`);
     document.body.appendChild(this.root);
     const q = (s) => this.root.querySelector(s);
-    this.el = { stage: q('#obj .stage'), text: q('#obj .text'), sub: q('#obj .sub'), cash: q('#stats .cash'), gpus: q('#stats .gpus'), heat: q('#stats .heat'),
+    this.el = { stage: q('#obj .stage'), text: q('#obj .text'), sub: q('#obj .sub'), cash: q('#stats .cash'), gpus: q('#stats .gpus'), heat: q('#stats .heat'), pstate: q('#stats .pstate'),
       prompt: q('#prompt'), toast: q('#toast'), dlg: q('#dlg'), who: q('#dlg .who'), line: q('#dlg .line'), opts: q('#dlg .opts'),
       gauge: q('#gauge'), gaugeBar: q('#gauge div'), gaugeLbl: q('#gaugeLbl'), speedo: q('#speedo'), radio: q('#radio'), flash: q('#flash'), title: q('#title'), mini: q('#mini canvas') };
     this.mctx = this.el.mini.getContext('2d');
@@ -36,6 +36,7 @@ export class HUD {
     this.set('heat', this.el.heat, s, 'innerHTML');
     this.el.heat.classList.toggle('flash', !!flashing && h > 0);
   }
+  pursuit(text, color) { this.set('ps', this.el.pstate, text); if (this.cache.psc !== color) { this.cache.psc = color; this.el.pstate.style.color = color; } }
   prompt(html, t = 0.15) { this.set('pr', this.el.prompt, html, 'innerHTML'); this.promptT = t; }
   toast(big, small = '', t = 2.6) { this.set('to', this.el.toast, `${big}${small ? `<span class="small">${small}</span>` : ''}`, 'innerHTML'); this.toastT = t; }
   dialogue(who, line, opts = '') {
