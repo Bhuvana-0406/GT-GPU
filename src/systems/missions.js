@@ -115,10 +115,14 @@ export class Missions {
     const g = this.g, net = g.net;
     const t = g.player.car ? g.player.car.curP : g.founder.cur;
     for (let k = 0; k < 40; k++) {
-      const sp = net.randomLaneSpot(); if (!sp) continue;
+      const a = Math.random() * Math.PI * 2, r = 60 + Math.random() * 50;
+      const n = net.nearestEdge(t.x + Math.cos(a) * r, t.z + Math.sin(a) * r, 30);
+      if (!n || n.e.len < 25) continue;
+      const dir = n.e.oneway ? 1 : (Math.random() < 0.5 ? 1 : -1);
+      const sp = { e: n.e, dir, s: dir > 0 ? n.s : n.e.len - n.s };
       const p = net.lanePose(sp.e, sp.dir, 0, sp.s, {});
       const d = Math.hypot(p.x - t.x, p.z - t.z);
-      if (d < 90 || d > 200) continue;
+      if (d < 50 || d > 120) continue;
       const v = await Vehicle.create(g.scene, 'van', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0xF7F3E8, role: 'courier' });
       v.ai = new LaneAI(net, sp.e, sp.dir, 0, sp.s); v.ai.cruise = 13;
       const mk = makeMarker(0x3EE6FF); mk.position.y = v.tpl.size.y + 0.6; v.group.add(mk); v.marker = mk;
