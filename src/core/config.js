@@ -32,9 +32,9 @@ export const TUNE = {
   camDist: 4.4, camHeight: 2.05, camMinDist: 2.0, camProbe: 0.3,
   walkClipSpeed: 1.4, runClipSpeed: 3.8,
   // vehicle
-  engineForce: 8600, brakeForce: 140, maxSteer: 0.55, maxSteerHighSpeed: 0.16,
+  engineForce: 8600, brakeForce: 140, maxSteer: 0.55, maxSteerHighSpeed: 0.22,
   suspStiffness: 30, suspCompression: 2.6, suspRelax: 3.2, suspRest: 0.32, suspTravel: 0.25,
-  frictionSlip: 1.35, sideStiff: 1.0, driftRearSide: 0.33, gripRestore: 0.3,
+  frictionSlip: 2.0, sideStiff: 1.0, driftRearSide: 0.33, gripRestore: 0.3,
   carMass: 1250,
   pedRing: 90, trafficRing: 175,
 };

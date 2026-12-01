@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildKit, WIND_VERT } from './kit.js';
 import { toonMat } from '../core/toon.js';
-import { groundY, addTrimesh, G } from '../core/physics.js';
+import { groundY, addTrimesh, G, phys, groups, ALL } from '../core/physics.js';
 import { loadGLTF } from '../core/assets.js';
 import { CURB, WALK_W } from './roadnet.js';
 import { hash01, seeded, floatGeometry } from '../utils/math.js';
@@ -133,17 +133,52 @@ export async function buildProps(net, scene, avoid = []) {
     scene.add(im);
     meshes[k] = { im, list };
   }
-  // colliders for solid props (lamps, hydrants, trees, shelters, signals) everywhere
+  // Street furniture blocks people but not cars: a car that clips a lamp, hydrant or meter knocks it over
+  // (sparks + clang + a speed toll) instead of stopping dead on an invisible post.
+  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart'];
+  const knockGrid = new Map();
+  const cellKey = (x, z) => Math.floor(x / 20) + ':' + Math.floor(z / 20);
   {
-    const R = 0.2;
-    const pos = [], idx = [];
-    const addBox = (x, y, z, hx, hy, hz) => {
-      const b = pos.length / 3;
-      for (const [dx, dy, dz] of [[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1], [-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]]) pos.push(x + dx * hx, y + dy * hy, z + dz * hz);
-      idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b + 4, b + 6, b + 5, b + 4, b + 7, b + 6, b, b + 4, b + 5, b, b + 5, b + 1, b + 1, b + 5, b + 6, b + 1, b + 6, b + 2, b + 2, b + 6, b + 7, b + 2, b + 7, b + 3, b + 3, b + 7, b + 4, b + 3, b + 4, b);
-    };
-    for (const k of ['lamp', 'hydrant', 'tree', 'palm', 'signal']) for (const it of (P[k] || [])) addBox(it.x, it.y - 0.5, it.z, R, 3, R);
-    if (pos.length) addTrimesh(new Float32Array(pos), new Uint32Array(idx), G.PROP, 0.5);
+    const R2 = phys.R;
+    for (const k of KNOCK) for (const it of (P[k] || [])) {
+      it.kind = k;
+      const key = cellKey(it.x, it.z);
+      if (!knockGrid.has(key)) knockGrid.set(key, []);
+      knockGrid.get(key).push(it);
+      if (['lamp', 'hydrant', 'tree', 'palm', 'signal'].includes(k)) {
+        it.collider = phys.world.createCollider(R2.ColliderDesc.cuboid(0.2, 1.6, 0.2).setTranslation(it.x, it.y + 1.1, it.z)
+          .setCollisionGroups(groups(G.PROP, ALL & ~G.CAR)));
+      }
+    }
+  }
+  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8 };
+  function knockCheck(vehicles, onKnock) {
+    for (const v of vehicles) {
+      const sp = Math.abs(v.speed);
+      if (sp < 2.5) continue;
+      const p = v.curP, h = v.heading(), fx = Math.sin(h), fz = Math.cos(h);
+      const hl = v.tpl.size.z / 2 + 0.2, hw = v.tpl.size.x / 2 + 0.1;
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        const list = knockGrid.get((Math.floor(p.x / 20) + dx) + ':' + (Math.floor(p.z / 20) + dz));
+        if (!list) continue;
+        for (const it of list) {
+          if (it.knocked) continue;
+          const rx = it.x - p.x, rz = it.z - p.z;
+          const lon = rx * fx + rz * fz, lat = rx * -fz + rz * fx, r = KR[it.kind] || 0.3;
+          if (Math.abs(lon) < hl + r && Math.abs(lat) < hw + r && Math.abs(it.y - p.y) < 2) {
+            it.knocked = true;
+            if (it.collider) { phys.world.removeCollider(it.collider, false); it.collider = null; }
+            // topple away from the car, in its direction of travel
+            const lv = v.body.linvel(), l = Math.hypot(lv.x, lv.z) || 1;
+            const axis = new THREE.Vector3(lv.z / l, 0, -lv.x / l);
+            it.tilt = new THREE.Quaternion().setFromAxisAngle(axis, 1.45);
+            it.x += (lv.x / l) * 0.8; it.z += (lv.z / l) * 0.8;
+            onKnock && onKnock(v, it, sp);
+            lastC = null; // restream with the toppled pose
+          }
+        }
+      }
+    }
   }
 
   // signs: one merged mesh per stream (needs per-sign UVs into the atlas)
@@ -170,6 +205,7 @@ export async function buildProps(net, scene, avoid = []) {
       for (const it of items) {
         if (n >= im.instanceMatrix.count) break;
         _q.setFromAxisAngle(UP, it.yaw);
+        if (it.tilt) _q.premultiply(it.tilt);
         if (k === 'awning') _s.set(it.s, 1, 1); else _s.setScalar(it.s * (k === 'palm' ? 0.6 : 1));
         _p.set(it.x, it.y, it.z);
         _m.compose(_p, _q, _s);
@@ -221,5 +257,5 @@ export async function buildProps(net, scene, avoid = []) {
     signMesh.geometry = g;
     visible.counts.signs = near.length;
   }
-  return { stream, meshes, P, signs, visible, lampList: P.lamp };
+  return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck };
 }

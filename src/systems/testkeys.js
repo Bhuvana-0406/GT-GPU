@@ -32,16 +32,23 @@ export function setupTestKeys(game) {
       log('1 parked car on long straight');
     }
     if (code === 'Digit2') {
-      // medium-heat wheeled chase: in the car on 2nd St, ~50 m before the wide Folsom intersection (90 deg)
+      // medium-heat wheeled chase already under way: in the car at ~9 m/s on 2nd St, ~50 m before the wide
+      // 2nd/Folsom 90-degree intersection, two cruisers following 30 m and 45 m behind at the same pace
       const inter = { x: 197.96, z: 103.34 };
-      const p = lanePoseToward(162, 68, inter.x, inter.z, 0, true);
-      putInCar(game.parkedCar, p.x, p.z, Math.atan2(p.fx, p.fz));
-      game.rig.yaw = Math.atan2(p.fx, p.fz);
+      const p0 = lanePoseToward(162, 68, inter.x, inter.z, 0, true);
+      // start ~45 m from the junction centre (~38 m before its kerb line)
+      const p = lanePoseToward(166, 72, inter.x, inter.z, 0, false); // kerbside lane: room for the right turn
+      const yaw = Math.atan2(p.fx, p.fz);
+      putInCar(game.parkedCar, p.x, p.z, yaw);
+      const roll = (v, sp) => v.body.setLinvel({ x: p.fx * sp, y: 0, z: p.fz * sp }, true); // initial state only
+      roll(game.parkedCar, 9);
+      game.rig.yaw = yaw;
       game.heat.heat = 2.5; game.heat.unseenT = 0;
-      for (const back of [38, 55]) {
+      for (const back of [30, 45]) {
         const q = { x: p.x - p.fx * back, z: p.z - p.fz * back };
-        const v = await Vehicle.create(game.scene, 'suv', q.x, q.z, Math.atan2(p.fx, p.fz), { paint: 0x2E2A44, role: 'pursuer' });
+        const v = await Vehicle.create(game.scene, 'suv', q.x, q.z, yaw, { paint: 0x2E2A44, role: 'pursuer' });
         game.heat.adopt(v);
+        roll(v, 9);
       }
       log('2 medium-heat chase 50 m before Folsom St');
     }

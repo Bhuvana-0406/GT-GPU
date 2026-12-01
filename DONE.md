@@ -123,6 +123,29 @@ Robotaxis: traffic taxis carry a spinning lidar puck with a cyan ring.
 - Note for burst captures: each capture stalls the page, and physics advances at most 0.05 s per rendered frame (brief's clamp),
   so game time runs slower than the burst's wall-clock stamps.
 
+## This turn (critic round 3): the chase escape, root cause
+Telemetry of the critic's exact input (`2`, `w:3000`, `w+d:900`, `w:5000`) showed three separate causes:
+1. **Physics of the corner, not a bug**: the car reaches the 2nd/Folsom junction at 17–18 m/s (≈40 mph). With ~1.5–2 g of
+   tyre grip the tightest radius at that speed is ~16–20 m, so 0.9 s of steer turns 60–65°, never 90°; holding W then carries
+   the car across the far kerb. Braking for the corner works: `s+d` for 0.7 s lines the car up on Folsom.
+2. **Escape could not happen even after a good corner**: cruisers saw 115–150 m down any straight, and reinforcements were
+   dispatched to the player's *live* position, so a fresh cruiser always arrived in sight. Now: sight range 85 m (outrunning
+   them also breaks contact), reinforcements go to the **last reported sighting**, cruisers brake for corners they see coming
+   on their route (where getaways gain ground), and they follow a braking envelope (stop ~9 m short) instead of ramming you to
+   a standstill. Capture radius in a car 8.5 → 10.5 m so a box-in (they stop at ~9 m) can actually bust you.
+3. **Dead stops on posts**: invisible prop colliders stopped cars dead. Street furniture now blocks people but not cars; a car
+   knocks lamps, hydrants, meters, trees, news boxes over (sparks, clang, camera bump, 4–20 % speed toll). Tyre grip
+   1.35 → 2.0, top-speed steering 0.16 → 0.22 rad.
+
+Verified with the real harness (keyboard, not scripts):
+`tools/screenshot --test --hold 2:100 --hold w:2500 --hold s+d:700 --hold w:6000 --shot esc_a` → on Folsom at 33 mph,
+HUD **LOST YOU · CHECKING LAST SEEN**, heat 2.5 → 2 stars draining. Telemetry run of the same input continued:
+cruisers LAST_KNOWN_POSITION at 96–124 m, heat 2.5 → 2.2 → 1.5 → 0.9 while unseen; stopping and waiting lets a SEARCHing
+cruiser find you again (heat stayed 0.8 there). Key `2` now starts the chase already rolling at 9 m/s, ~45 m from the junction
+centre in the kerbside lane, cruisers 30/45 m behind at the same pace.
+
+Self-test: PASS; spawn view `screenPeds` 12, `screenMovingCars` 4, 286 draw calls, 630 k triangles.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).

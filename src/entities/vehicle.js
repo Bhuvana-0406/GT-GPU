@@ -258,7 +258,7 @@ export class Vehicle {
       vc.setWheelSideFrictionStiffness(i, TUNE.sideStiff);
     }
     this.vc = vc;
-    if (!wheelFilter) wheelFilter = groups(ALL, G.STATIC | G.CAR | G.PROP);
+    if (!wheelFilter) wheelFilter = groups(ALL, G.STATIC | G.CAR);
   }
 
   snapshot() {

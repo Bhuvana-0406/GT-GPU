@@ -24,9 +24,22 @@ export function wireFeedback(game) {
   events.on('captured', () => { game.hitstop = 0.18; audio.play('err', 0.8); game.rig.shake(0.3, 0.3); M.onCaptured(); });
   events.on('ipo', () => { for (let i = 0; i < 4; i++) setTimeout(() => fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 2, game.founder.cur.z)), i * 250); });
 
+  // knocking street furniture over: clang + sparks + a speed toll proportional to the prop's heft
+  const HEFT = { lamp: 0.16, signal: 0.16, tree: 0.18, palm: 0.18, hydrant: 0.2, cart: 0.12, bench: 0.08 };
+  const onKnock = (v, it, sp) => {
+    const toll = HEFT[it.kind] ?? 0.04;
+    const lv = v.body.linvel();
+    v.body.applyImpulse({ x: -lv.x * v.mass * toll, y: 0, z: -lv.z * v.mass * toll }, true);
+    if (v === game.player.car) {
+      audio.play(toll > 0.1 ? 'metal' : 'crash', Math.min(1, 0.35 + sp * 0.03));
+      game.rig.shake(Math.min(0.25, 0.05 + toll), 0.25);
+    }
+    fx.sparks(new THREE.Vector3(it.x, it.y + 0.6, it.z), toll > 0.1 ? 22 : 10);
+  };
   game.feedback = {
     // fixed step: crash detection + collisions
     step() {
+      game.props.knockCheck(game.vehicles, onKnock);
       const map = byCollider();
       phys.events.drainCollisionEvents((h1, h2, started) => {
         if (!started) return;

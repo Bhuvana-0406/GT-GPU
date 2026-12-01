@@ -43,7 +43,7 @@ export class Heat {
 
   hasLOS(from, to, exclude) {
     const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, d = Math.hypot(dx, dy, dz);
-    if (d > 150) return false;
+    if (d > 85) return false; // cruiser sight range: outrunning them past ~85 m also breaks contact
     const toi = rayToi(from.x, from.y + 1.3, from.z, dx / d, dy / d, dz / d, d - 2, G.STATIC, exclude);
     return toi < 0;
   }
@@ -52,7 +52,11 @@ export class Heat {
     const g = this.g, net = g.net, t = this.targetPos();
     for (let k = 0; k < 40; k++) {
       // sample the ring around the target and snap to the nearest street
-      const a = Math.random() * Math.PI * 2, r = 70 + Math.random() * 60;
+      // responders come from behind the player's direction of travel (no head-on spawns in the getaway lane)
+      const tv = this.targetVel(), tl = Math.hypot(tv.x, tv.z);
+      let a = Math.random() * Math.PI * 2;
+      if (tl > 3) a = Math.atan2(-tv.z, -tv.x) + (Math.random() - 0.5) * 2.2;
+      const r = 70 + Math.random() * 60;
       const n = net.nearestEdge(t.x + Math.cos(a) * r, t.z + Math.sin(a) * r, 30);
       if (!n || n.e.len < 15) continue;
       const dirToT = (t.x - n.qx) * n.dx + (t.z - n.qz) * n.dz >= 0 ? 1 : -1;
@@ -73,7 +77,8 @@ export class Heat {
   adopt(v) {
     const bar = lightBar(); bar.position.set(0, v.tpl.size.y + 0.05, -0.1); v.group.add(bar); v.bar = bar;
     v.role = 'pursuer'; v.ai = null;
-    const t = this.targetPos();
+    // responders are dispatched to the last reported sighting, not the player's live position
+    const t = this.lastReport || this.targetPos();
     v.chase = { state: 'INTERCEPT', route: null, routeT: 0, idx: 0, stuckT: 0, searchT: 0, last: { x: t.x, z: t.z } };
     v.topSpeed = 40 + this.heat * 3;
     v.power = 1.0 + this.heat * 0.07;
@@ -125,6 +130,14 @@ export class Heat {
     if (!aim && c.route && c.route.length) {
       while (c.idx < c.route.length - 1 && Math.hypot(c.route[c.idx].x - p.x, c.route[c.idx].z - p.z) < 9) c.idx++;
       aim = c.route[Math.min(c.idx, c.route.length - 1)];
+      // look ahead along the route: a sharp turn coming up means braking for the corner (where getaways gain distance)
+      c.cornerAhead = false;
+      const i0 = Math.min(c.idx, c.route.length - 1), i1 = Math.min(i0 + 1, c.route.length - 1);
+      if (i1 > i0) {
+        const ax = c.route[i0].x - p.x, az = c.route[i0].z - p.z, bx = c.route[i1].x - c.route[i0].x, bz = c.route[i1].z - c.route[i0].z;
+        const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1;
+        if (la < 28 && (ax * bx + az * bz) / (la * lb) < 0.5) c.cornerAhead = true;
+      }
     }
     if (!aim) aim = t;
     const want = Math.atan2(aim.x - p.x, aim.z - p.z);
@@ -132,16 +145,17 @@ export class Heat {
     const reversing = c.reverseT > 0;
     if (reversing) { c.reverseT -= dt; v.ctrl.steer = -clamp(err * 2, -1, 1); v.ctrl.throttle = 0; v.ctrl.brake = 1; return; }
     v.ctrl.steer = clamp(err * 2.2, -1, 1);
-    const sharp = Math.abs(err) > 0.9;
+    const sharp = Math.abs(err) > 0.9 || c.cornerAhead;
     const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : 45;
     // close in: match the target's pace, then box in and stop ~6 m short instead of shoving
     const ts = this.targetSpeed();
     let tgtSpeed = sharp ? 8 : cruise;
-    if (seen && d < 30) tgtSpeed = Math.min(tgtSpeed, ts + Math.max(0, d - 7) * 0.8);
+    // braking envelope: never arrive faster than can stop ~9 m short (6 m/s^2), so cruisers box in instead of ramming
+    if (d < 50) tgtSpeed = Math.min(tgtSpeed, ts + Math.sqrt(2 * 6 * Math.max(0, d - 9)));
     if (d < 8.5) tgtSpeed = 0; // box in, never shove
     const sp = v.speed;
     v.ctrl.throttle = sp < tgtSpeed - 0.5 ? 1 : 0;
-    v.ctrl.brake = sp > tgtSpeed + 1.5 ? (d < 10 ? 1 : 0.7) : 0;
+    v.ctrl.brake = sp > tgtSpeed + 1.0 ? 1 : 0;
     v.ctrl.drift = sharp && sp > 14;
     // stuck -> reverse briefly
     if (Math.abs(sp) < 0.8 && v.ctrl.throttle) c.stuckT += dt; else c.stuckT = Math.max(0, c.stuckT - dt);
@@ -172,10 +186,12 @@ export class Heat {
       dr.led.visible = Math.sin(dr.phase * 9) > 0;
       if (this.heat >= 3 && this.hasLOS({ x: dr.grp.position.x, y: dr.grp.position.y - 1.3, z: dr.grp.position.z }, tp)) this.anySeen = true;
     }
+    if (this.anySeen || !this.lastReport) this.lastReport = { x: tp.x, z: tp.z };
+    if (this.heat <= 0) this.lastReport = null;
     this.state = this.heat <= 0 ? 'CALM' : this.anySeen ? 'INTERCEPT' : 'EVADING';
     if (this.heat > 0) {
       if (this.anySeen) this.unseenT = 0; else this.unseenT += dt;
-      if (this.unseenT > 2.0) this.heat = Math.max(0, this.heat - dt * 0.32 * this.drainMul);
+      if (this.unseenT > 1.2) this.heat = Math.max(0, this.heat - dt * 0.42 * this.drainMul);
       if (this.heat <= 0) { this.heat = 0; g.events.emit('heatLost'); }
     }
     // wanted pursuer count
@@ -195,7 +211,7 @@ export class Heat {
     }
     // capture gauge: close range and near-zero speed
     let close = false;
-    if (this.heat > 0) for (const v of this.pursuers) if (Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z) < (g.player.car ? 8.5 : 11) && v.chase.state !== 'COOLDOWN') close = true;
+    if (this.heat > 0) for (const v of this.pursuers) if (Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z) < (g.player.car ? 10.5 : 11) && v.chase.state !== 'COOLDOWN') close = true;
     if (close && this.targetSpeed() < 1.6) this.gauge = Math.min(1, this.gauge + dt / 2);
     else this.gauge = Math.max(0, this.gauge - dt * 0.8);
     if (this.gauge >= 1) { this.gauge = 0; g.events.emit('captured'); this.heat = 0; for (const v of this.pursuers) v.chase.state = 'COOLDOWN'; }
