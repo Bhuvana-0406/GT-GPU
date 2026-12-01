@@ -181,6 +181,6 @@ export class Avatar {
   soleWorldY() {
     const l = this.bones.Bip01_L_Toe0.getWorldPosition(new THREE.Vector3()).y;
     const r = this.bones.Bip01_R_Toe0.getWorldPosition(new THREE.Vector3()).y;
-    return Math.min(l, r);
+    return Math.min(l, r) - this.rt.toeRest;
   }
 }

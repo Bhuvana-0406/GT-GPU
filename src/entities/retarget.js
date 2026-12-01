@@ -87,6 +87,8 @@ export async function retargetFor(avatarRoot, names = ['Walk_Loop', 'Jog_Fwd_Loo
   // Head rest height (bind pose) for the rig self-test.
   const rootInv = new THREE.Matrix4().copy(avatarRoot.matrixWorld).invert();
   const headRest = wpos(tb.Bip01_Head, new THREE.Vector3()).applyMatrix4(rootInv).y;
+  const toeRest = Math.min(wpos(tb.Bip01_L_Toe0, new THREE.Vector3()).applyMatrix4(rootInv).y, wpos(tb.Bip01_R_Toe0, new THREE.Vector3()).applyMatrix4(rootInv).y);
+  let meshMin = Infinity; avatarRoot.traverse((o) => { if (o.isSkinnedMesh) { o.geometry.computeBoundingBox(); meshMin = Math.min(meshMin, o.geometry.boundingBox.min.y); } });
   const tgtHip = wpos(tb.Bip01_Pelvis, new THREE.Vector3());
   const tgtFoot = wpos(tb.Bip01_L_Foot, new THREE.Vector3());
   const ratio = (tgtHip.y - tgtFoot.y) / Math.max(0.1, srcHipT.y - srcFootT.y);
@@ -111,7 +113,7 @@ export async function retargetFor(avatarRoot, names = ['Walk_Loop', 'Jog_Fwd_Loo
   const bipRest = bip.position.clone();
 
   const mapIndex = Object.fromEntries(MAP.map(([, t], k) => [t, k]));
-  const out = { clips: {}, speeds: {}, cycles: {}, headRest, ratio };
+  const out = { clips: {}, speeds: {}, cycles: {}, headRest, ratio, toeRest, meshMin };
   for (const name of names) {
     const clip = src.clips[name];
     if (!clip) continue;

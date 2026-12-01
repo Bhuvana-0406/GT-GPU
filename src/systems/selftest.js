@@ -1,0 +1,151 @@
+// Self-test (test mode, key 0): measures invariants on the live scene and reports
+// console.error('SELFTEST FAIL <name>: <measured> vs <target>') per failure. Measures only — never changes state.
+// Passive monitors (founder walking soles/head, ped stride) accumulate during normal play.
+import * as THREE from 'three';
+import { Founder } from '../entities/founder.js';
+import { CameraRig } from './camera.js';
+import { groundY } from '../core/physics.js';
+
+const _v = new THREE.Vector3();
+
+export function installSelfTest(game) {
+  const mon = { walkSole: [], walkHead: [], stride: [], strideExp: [], walkT: 0, plants: new Map() };
+  game.selfMon = mon;
+  // passive per-frame monitors
+  const tick = () => {
+    const f = game.founder;
+    if (f.enabled && f.speed > 1.0 && f.grounded) {
+      mon.walkT += 1 / 60;
+      if (mon.walkT > 3) {
+        const gy = groundY(f.cur.x, f.cur.z, f.cur.y + 2, 4);
+        const sole = f.avatar.soleWorldY();
+        if (gy !== null) mon.walkSole.push(sole - gy);
+        mon.walkHead.push((f.avatar.headWorldY() - f.cur.y) / f.avatar.rt.headRest);
+        if (mon.walkSole.length > 300) { mon.walkSole.shift(); mon.walkHead.shift(); }
+      }
+    } else mon.walkT = 0;
+    // stride on walking pedestrians: distance between successive plants of the left toe
+    for (const p of game.peds ? game.peds.list : []) {
+      if (!p.group.visible || !p.planar || p.planar < 0.9) continue;
+      const toe = p.avatar.bones.Bip01_L_Toe0.getWorldPosition(_v);
+      let st = mon.plants.get(p);
+      if (!st) { st = { prevY: toe.y, falling: false, last: null, lastT: 0 }; mon.plants.set(p, st); }
+      const now = performance.now() / 1000;
+      if (toe.y > st.prevY + 0.002 && st.falling) {
+        // local minimum -> plant
+        if (st.last && now - st.lastT < 2.5) {
+          const d = Math.hypot(toe.x - st.last.x, toe.z - st.last.z);
+          mon.stride.push(d); mon.strideExp.push(p.planar * (now - st.lastT));
+          if (mon.stride.length > 60) { mon.stride.shift(); mon.strideExp.shift(); }
+        }
+        st.last = { x: toe.x, z: toe.z }; st.lastT = now;
+      }
+      st.falling = toe.y < st.prevY - 0.002 ? true : toe.y > st.prevY + 0.002 ? false : st.falling;
+      st.prevY = toe.y;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
+  game.selftest = () => {
+    const fails = [], vals = {};
+    const fail = (name, measured, target) => { fails.push(name); console.error(`SELFTEST FAIL ${name}: ${measured} vs ${target}`); };
+    const net = game.net;
+    // 1. traffic side (two-way streets): lane vehicles right of their direction of travel
+    let worstSide = Infinity, nSide = 0;
+    for (const v of game.vehicles) {
+      if (!v.ai || v.role !== 'traffic') continue;
+      const n = net.nearestEdge(v.curP.x, v.curP.z, 20);
+      if (!n || n.e.oneway || n.d > n.e.half) continue;
+      const h = v.heading();
+      const along = Math.sin(h) * n.dx + Math.cos(h) * n.dz;
+      if (Math.abs(along) < 0.8) continue; // turning through a junction
+      const right = n.lat * Math.sign(along);
+      worstSide = Math.min(worstSide, right); nSide++;
+    }
+    vals.trafficSide = nSide ? +worstSide.toFixed(2) : 'n/a';
+    if (nSide && worstSide <= 0) fail('traffic_side', `min lateral ${worstSide.toFixed(2)} m`, '> 0 m (right of travel)');
+    // 2. grounding: vehicles resting on wheels
+    let tyre = 0, floor = 0, nv = 0;
+    for (const v of game.vehicles) {
+      if (v.wheelsInContact() < 4) continue;
+      const lv = v.body.linvel();
+      if (Math.hypot(lv.x, lv.y, lv.z) > 25) continue;
+      for (let i = 0; i < 4; i++) { const g = v.tyreGap(i); if (g !== null) tyre = Math.max(tyre, Math.abs(g)); }
+      const fg = v.floorGap(); if (fg !== null && Math.abs(fg) > floor) { floor = Math.abs(fg); vals.floorWorst = `${v.role}/${v.kind} speed ${v.speed.toFixed(1)}`; }
+      nv++;
+    }
+    vals.tyreGap = +tyre.toFixed(3); vals.floorGap = +floor.toFixed(3); vals.vehiclesMeasured = nv;
+    if (tyre > 0.03) fail('tyre_gap', `${tyre.toFixed(3)} m`, '<= 0.03 m');
+    if (floor > 0.05) fail('body_floor', `${floor.toFixed(3)} m`, '<= 0.05 m');
+    // founder (at rest or current) + pedestrians
+    const f = game.founder;
+    if (f.enabled) {
+      const gy = groundY(f.cur.x, f.cur.z, f.cur.y + 2, 4);
+      const e = f.avatar.soleWorldY() - gy;
+      vals.founderSole = +e.toFixed(3);
+      if (Math.abs(e) > 0.03) fail('founder_sole', `${e.toFixed(3)} m`, '±0.03 m');
+    }
+    let pedWorst = 0, np = 0;
+    for (const p of game.peds.list) {
+      if (!p.group.visible || !p.avatar.root.visible || !p.grounded) continue;
+      const gy = groundY(p.cur.x, p.cur.z, p.cur.y + 2, 4); if (gy === null) continue;
+      const e = p.avatar.soleWorldY() - gy;
+      if (Math.abs(e) > Math.abs(pedWorst)) pedWorst = e; np++;
+    }
+    vals.pedSoleWorst = +pedWorst.toFixed(3); vals.pedsMeasured = np;
+    if (Math.abs(pedWorst) > 0.03) fail('ped_sole', `${pedWorst.toFixed(3)} m`, '±0.03 m');
+    if (mon.walkSole.length) {
+      const w = mon.walkSole.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
+      vals.founderWalkSole = +w.toFixed(3);
+      if (Math.abs(w) > 0.03) fail('founder_walk_sole', `${w.toFixed(3)} m after 3 s walking`, '±0.03 m');
+    }
+    // 3. bodies alive
+    let dead = 0;
+    for (const v of game.vehicles) { const lv = v.body.linvel(); if (!v.body.isEnabled() || !Number.isFinite(lv.x + lv.y + lv.z) || !(v.body.mass() > 0)) dead++; }
+    vals.deadBodies = dead;
+    if (dead) fail('bodies_alive', `${dead} dead`, '0');
+    // 4. rig: walking head height vs bind, stride
+    if (mon.walkHead.length) {
+      const hr = mon.walkHead.reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a), 1);
+      vals.walkHeadRatio = +hr.toFixed(3);
+      if (Math.abs(hr - 1) > 0.05) fail('rig_head_height', `${(hr * 100).toFixed(1)}% of bind`, '95..105%');
+    } else {
+      // walking pedestrians as fallback measurement
+      let worst = 1;
+      for (const p of game.peds.list) if (p.planar > 0.9) { const r = (p.avatar.headWorldY() - p.cur.y) / p.avatar.rt.headRest; if (Math.abs(r - 1) > Math.abs(worst - 1)) worst = r; }
+      vals.walkHeadRatio = +worst.toFixed(3);
+      if (Math.abs(worst - 1) > 0.05) fail('rig_head_height', `${(worst * 100).toFixed(1)}% of bind`, '95..105%');
+    }
+    if (mon.stride.length >= 4) {
+      const s = mon.stride.reduce((a, b) => a + b, 0) / mon.stride.length, e = mon.strideExp.reduce((a, b) => a + b, 0) / mon.strideExp.length;
+      vals.stride = +s.toFixed(2); vals.strideExpected = +e.toFixed(2);
+      if (Math.abs(s / e - 1) > 0.2) fail('rig_stride', `${s.toFixed(2)} m`, `${e.toFixed(2)} m ±20%`);
+    } else vals.stride = 'n/a (no walking peds sampled yet)';
+    // 5. input: D -> screen right; +movementX -> view turns right
+    const yaw = game.rig.yaw;
+    const d = Founder.moveDir({ x: 1, y: 0 }, yaw);
+    const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(game.camera.quaternion).setY(0).normalize();
+    const dDot = d.dx * camRight.x + d.dz * camRight.z;
+    vals.inputD = +dDot.toFixed(2);
+    if (dDot < 0.7) fail('input_D_right', dDot.toFixed(2), '> 0.7 (dot with screen-right)');
+    const ny = yaw + CameraRig.yawDelta(40);
+    const turn = Math.sin(ny) * camRight.x + Math.cos(ny) * camRight.z;
+    vals.inputMouse = +turn.toFixed(3);
+    if (turn <= 0) fail('input_mouse_right', turn.toFixed(3), '> 0 (forward moves toward screen-right)');
+    // 6. look: no stock PBR
+    let pbr = 0;
+    game.scene.traverse((o) => { if (!o.material) return; for (const m of [].concat(o.material)) if ((m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) && !(m.userData && m.userData.toon)) pbr++; });
+    vals.stockPBR = pbr;
+    if (pbr) fail('look_pbr', `${pbr} materials`, '0');
+    // render budget snapshot
+    const info = game.renderer.info;
+    vals.drawCalls = info.render.calls; vals.triangles = info.render.triangles; vals.textures = info.memory.textures;
+    if (info.render.calls > 300) fail('budget_draw_calls', info.render.calls, '<= 300');
+    if (info.render.triangles > 750000) fail('budget_triangles', info.render.triangles, '<= 750000');
+    if (info.memory.textures > 60) fail('budget_textures', info.memory.textures, '<= 60');
+    console.log('SELFTEST ' + (fails.length ? 'done with failures' : 'PASS') + ' ' + JSON.stringify(vals));
+    game.selfVals = vals;
+    return vals;
+  };
+}

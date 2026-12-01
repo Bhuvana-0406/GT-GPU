@@ -9,6 +9,32 @@ export const TOON = {
   uNight: { value: 0.0 },
   uTime: { value: 0.0 },
   uWind: { value: 1.0 },
+  uCamPos: { value: new THREE.Vector3() },
+  uFocus: { value: new THREE.Vector3() },
+};
+
+// Screen-door fade for narrow occluders between the camera and the player (trees, poles, cars): ~25% opacity look.
+export const OCCLUDER_FADE = {
+  vertPars: 'varying vec3 vOccW;',
+  vertWorld: `
+    #ifdef USE_INSTANCING
+      vOccW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+    #else
+      vOccW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+    #endif`,
+  fragPars: 'uniform vec3 uCamPos; uniform vec3 uFocus; varying vec3 vOccW; float occFaded = 0.0;',
+  afterColor: `{
+    vec3 cf = uFocus + vec3(0.0, 1.2, 0.0) - uCamPos; float L = length(cf); vec3 dir = cf / max(L, 1e-3);
+    vec3 rel = vOccW - uCamPos; float t = dot(rel, dir);
+    float perp = length(rel - dir * t);
+    if (t > 0.0 && t < L - 0.8 && perp < 2.2) {
+      vec2 q = floor(gl_FragCoord.xy);
+      float m = mod(q.x + q.y * 2.0, 4.0);
+      if (m > 0.5) discard;
+      occFaded = 1.0;
+    }
+  }`,
+  tail: 'if (occFaded > 0.5) gl_FragColor.a = 0.0;',
 };
 
 const DIRECT = /* glsl */ `
@@ -43,6 +69,7 @@ export function toonify(mat, opts = {}) {
   mat.onBeforeCompile = (shader) => {
     for (const k in TOON) shader.uniforms[k] = TOON[k];
     if (h.uniforms) Object.assign(shader.uniforms, h.uniforms);
+    shader.uniforms.uCamPos = TOON.uCamPos; shader.uniforms.uFocus = TOON.uFocus;
     let fs = shader.fragmentShader;
     fs = fs.replace('#include <lights_lambert_pars_fragment>', `
 varying vec3 vViewPosition;
@@ -64,6 +91,7 @@ void RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometr
     outgoingLight += uToonRimCol * uToonRim * smoothstep(0.55, 0.75, rim) * diffuseColor.rgb * 2.0; }`;
     }
     fs = fs.replace('#include <opaque_fragment>', tail + '\n#include <opaque_fragment>');
+    if (h.tail) fs = fs.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + h.tail);
     shader.fragmentShader = fs;
     let vs = shader.vertexShader;
     if (h.vertPars) vs = vs.replace('void main() {', h.vertPars + '\nvoid main() {');

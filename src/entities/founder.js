@@ -37,6 +37,13 @@ export class Founder {
     return f;
   }
 
+  // camera-relative world direction for a stick vector (x = right, y = forward)
+  static moveDir(mv, camYaw) {
+    const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+    const rx = -fz, rz = fx; // screen-right
+    return { dx: fx * mv.y + rx * mv.x, dz: fz * mv.y + rz * mv.x };
+  }
+
   feetPos(out = new THREE.Vector3()) {
     const t = this.body.translation();
     return out.set(t.x, t.y - HALF - RADIUS - OFFSET, t.z);
@@ -49,10 +56,7 @@ export class Founder {
     const sprint = input.down('ShiftLeft') || input.down('ShiftRight');
     const max = this.walkMode ? TUNE.walkSpeed : sprint ? TUNE.sprintSpeed : TUNE.runSpeed;
     // camera-relative direction: forward = (sin yaw, cos yaw); right = (-cos yaw, sin yaw)... in three: camera looks along -Z local
-    const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-    const rx = -fz, rz = fx;
-    let dx = fx * mv.y - rx * mv.x * -1, dz = fz * mv.y - rz * mv.x * -1;
-    dx = fx * mv.y + rx * mv.x; dz = fz * mv.y + rz * mv.x;
+    const { dx, dz } = Founder.moveDir(mv, camYaw);
     const l = Math.hypot(dx, dz);
     const tx = l > 0 ? (dx / l) * max * Math.min(1, l) : 0, tz = l > 0 ? (dz / l) * max * Math.min(1, l) : 0;
     const accel = l > 0 ? max / TUNE.accelTime : max / TUNE.stopTime;

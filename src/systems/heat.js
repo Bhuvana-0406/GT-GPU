@@ -1,0 +1,192 @@
+// Heat + wheeled pursuit (lab security cruisers) on the road network.
+// States: INTERCEPT -> LAST_KNOWN_POSITION -> SEARCH -> COOLDOWN. Heat drains while unseen.
+// Drones may join only at heat 3+, never alone. Capture: ~2 s gauge at close range + near-zero speed.
+import * as THREE from 'three';
+import { Vehicle } from '../entities/vehicle.js';
+import { rayToi, G } from '../core/physics.js';
+import { angDiff, clamp } from '../utils/math.js';
+import { loadGLTF } from '../core/assets.js';
+import { toonifyObject } from '../core/toon.js';
+
+const barGeo = new THREE.BoxGeometry(1.1, 0.14, 0.32);
+function lightBar() {
+  const g = new THREE.Group();
+  const mA = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3EE6FF).multiplyScalar(3) });
+  const mB = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x9B6BFF).multiplyScalar(3) });
+  const a = new THREE.Mesh(barGeo, mA); a.scale.x = 0.5; a.position.x = 0.28;
+  const b = new THREE.Mesh(barGeo, mB); b.scale.x = 0.5; b.position.x = -0.28;
+  g.add(a, b);
+  g.userData = { mA, mB };
+  return g;
+}
+
+export class Heat {
+  constructor(game) {
+    this.g = game; this.heat = 0; this.unseenT = 0; this.pursuers = []; this.drones = [];
+    this.gauge = 0; this.spawnT = 0; this.drainMul = 1; this.anySeen = false; this.lastSeen = null;
+    this.state = 'CALM';
+  }
+  get level() { return Math.ceil(this.heat - 0.001); }
+  add(n) { this.heat = clamp(Math.max(this.heat, 0) + n, 0, 5); this.unseenT = 0; this.g.events.emit('heat', this.heat); }
+
+  targetPos() {
+    const g = this.g;
+    return g.player.car ? g.player.car.curP : g.founder.cur;
+  }
+  targetSpeed() { const g = this.g; return g.player.car ? Math.abs(g.player.car.speed) : g.founder.speed; }
+  targetVel() {
+    const g = this.g;
+    if (g.player.car) { const v = g.player.car.body.linvel(); return { x: v.x, z: v.z }; }
+    return { x: g.founder.vel.x, z: g.founder.vel.y };
+  }
+
+  hasLOS(from, to, exclude) {
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, d = Math.hypot(dx, dy, dz);
+    if (d > 150) return false;
+    const toi = rayToi(from.x, from.y + 1.3, from.z, dx / d, dy / d, dz / d, d - 2, G.STATIC, exclude);
+    return toi < 0;
+  }
+
+  async spawnPursuer() {
+    const g = this.g, net = g.net, t = this.targetPos();
+    for (let k = 0; k < 30; k++) {
+      const sp = net.randomLaneSpot();
+      if (!sp) continue;
+      const p = net.lanePose(sp.e, sp.dir, 0, sp.s, {});
+      const d = Math.hypot(p.x - t.x, p.z - t.z);
+      if (d < 70 || d > 170) continue;
+      if (g.isVisible(p.x, p.z) && d < 110) continue;
+      const v = await Vehicle.create(g.scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x2E2A44, role: 'pursuer' });
+      this.adopt(v);
+      return v;
+    }
+    return null;
+  }
+
+  // turn a vehicle into a pursuer (light bar + chase state); pace scales with heat
+  adopt(v) {
+    const bar = lightBar(); bar.position.set(0, v.tpl.size.y + 0.05, -0.1); v.group.add(bar); v.bar = bar;
+    v.role = 'pursuer'; v.ai = null;
+    v.chase = { state: 'INTERCEPT', route: null, routeT: 0, idx: 0, stuckT: 0, searchT: 0, last: null };
+    v.topSpeed = 40 + this.heat * 3;
+    v.power = 1.0 + this.heat * 0.07;
+    if (!this.g.vehicles.includes(v)) this.g.vehicles.push(v);
+    this.pursuers.push(v);
+    this.g.events.emit('pursuerSpawn', v);
+  }
+
+  async spawnDrone() {
+    const g = await loadGLTF('usdcraft-props/quadcopter-drone.glb').catch(() => null);
+    const obj = g ? g.scene.clone(true) : new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.3));
+    toonifyObject(obj);
+    const grp = new THREE.Group(); obj.scale.setScalar(4); grp.add(obj);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xFF5A5F).multiplyScalar(4) }));
+    led.position.y = -0.2; grp.add(led);
+    const t = this.targetPos();
+    grp.position.set(t.x + 60, t.y + 30, t.z + 60);
+    this.g.scene.add(grp);
+    this.drones.push({ grp, led, phase: Math.random() * 6 });
+  }
+
+  removePursuer(v) {
+    v.dispose(this.g.scene);
+    this.g.vehicles.splice(this.g.vehicles.indexOf(v), 1);
+    this.pursuers.splice(this.pursuers.indexOf(v), 1);
+  }
+
+  // fixed step: drive pursuers
+  drive(v, dt) {
+    const c = v.chase, t = this.targetPos(), p = v.curP;
+    const d = Math.hypot(t.x - p.x, t.z - p.z);
+    let aim = null;
+    const seen = v.seen;
+    if (c.state === 'COOLDOWN') {
+      // drive on along lanes calmly
+      if (!c.route || c.idx >= c.route.length) { c.route = this.g.net.route(p.x, p.z, p.x + (Math.random() - 0.5) * 600, p.z + (Math.random() - 0.5) * 600); c.idx = 0; }
+    } else if (seen && d < 45) {
+      // close: intercept directly with lead
+      const tv = this.targetVel();
+      const lead = clamp(d / 25, 0, 1.2);
+      aim = { x: t.x + tv.x * lead, z: t.z + tv.z * lead };
+    } else {
+      const goal = seen ? t : c.last;
+      c.routeT -= dt;
+      if (goal && (c.routeT <= 0 || !c.route)) {
+        c.route = this.g.net.route(p.x, p.z, goal.x, goal.z); c.idx = 0; c.routeT = seen ? 1.2 : 4;
+      }
+    }
+    if (!aim && c.route && c.route.length) {
+      while (c.idx < c.route.length - 1 && Math.hypot(c.route[c.idx].x - p.x, c.route[c.idx].z - p.z) < 9) c.idx++;
+      aim = c.route[Math.min(c.idx, c.route.length - 1)];
+    }
+    if (!aim) aim = t;
+    const want = Math.atan2(aim.x - p.x, aim.z - p.z);
+    let err = angDiff(v.heading(), want);
+    const reversing = c.reverseT > 0;
+    if (reversing) { c.reverseT -= dt; v.ctrl.steer = -clamp(err * 2, -1, 1); v.ctrl.throttle = 0; v.ctrl.brake = 1; return; }
+    v.ctrl.steer = clamp(err * 2.2, -1, 1);
+    const sharp = Math.abs(err) > 0.9;
+    const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : 45;
+    const tgtSpeed = sharp ? 8 : (d < 12 && seen ? Math.max(4, this.targetSpeed() + 2) : cruise);
+    const sp = v.speed;
+    v.ctrl.throttle = sp < tgtSpeed ? 1 : 0;
+    v.ctrl.brake = sp > tgtSpeed + 3 ? 0.7 : 0;
+    v.ctrl.drift = sharp && sp > 14;
+    // stuck -> reverse briefly
+    if (Math.abs(sp) < 0.8 && v.ctrl.throttle) c.stuckT += dt; else c.stuckT = Math.max(0, c.stuckT - dt);
+    if (c.stuckT > 1.6) { c.reverseT = 1.1; c.stuckT = 0; c.stuckCount = (c.stuckCount || 0) + 1; }
+  }
+
+  update(dt) {
+    const g = this.g;
+    const t = this.targetPos();
+    const tp = { x: t.x, y: t.y, z: t.z };
+    this.anySeen = false;
+    for (const v of this.pursuers) {
+      v.seen = this.heat > 0 && this.hasLOS(v.curP, tp, v.collider);
+      if (v.seen) { this.anySeen = true; v.chase.last = { x: tp.x, z: tp.z }; v.chase.state = 'INTERCEPT'; v.chase.searchT = 0; }
+      else if (v.chase.state === 'INTERCEPT') { v.chase.state = 'LAST_KNOWN_POSITION'; v.chase.routeT = 0; }
+      else if (v.chase.state === 'LAST_KNOWN_POSITION' && v.chase.last && Math.hypot(v.curP.x - v.chase.last.x, v.curP.z - v.chase.last.z) < 18) { v.chase.state = 'SEARCH'; v.chase.searchT = 0; }
+      else if (v.chase.state === 'SEARCH') { v.chase.searchT += dt; if (v.chase.searchT > 2.5 && Math.random() < dt) { const a = Math.random() * 6.28; v.chase.last = { x: v.chase.last.x + Math.cos(a) * 60, z: v.chase.last.z + Math.sin(a) * 60 }; v.chase.routeT = 0; v.chase.state = 'LAST_KNOWN_POSITION'; } }
+      if (this.heat <= 0) v.chase.state = 'COOLDOWN';
+      // light bar strobe
+      if (v.bar) { const on = Math.sin(performance.now() * 0.018) > 0; v.bar.userData.mA.color.setScalar(0).add(new THREE.Color(0x3EE6FF).multiplyScalar(on ? 4 : 0.4)); v.bar.userData.mB.color.setScalar(0).add(new THREE.Color(0x9B6BFF).multiplyScalar(on ? 0.4 : 4)); }
+    }
+    for (const dr of this.drones) {
+      dr.phase += dt;
+      const tx = tp.x + Math.cos(dr.phase * 0.5) * 12, tz = tp.z + Math.sin(dr.phase * 0.5) * 12;
+      dr.grp.position.x += (tx - dr.grp.position.x) * Math.min(1, dt * 0.9);
+      dr.grp.position.z += (tz - dr.grp.position.z) * Math.min(1, dt * 0.9);
+      dr.grp.position.y += (tp.y + 16 - dr.grp.position.y) * Math.min(1, dt);
+      dr.led.visible = Math.sin(dr.phase * 9) > 0;
+      if (this.heat >= 3 && this.hasLOS({ x: dr.grp.position.x, y: dr.grp.position.y - 1.3, z: dr.grp.position.z }, tp)) this.anySeen = true;
+    }
+    this.state = this.heat <= 0 ? 'CALM' : this.anySeen ? 'INTERCEPT' : 'EVADING';
+    if (this.heat > 0) {
+      if (this.anySeen) this.unseenT = 0; else this.unseenT += dt;
+      if (this.unseenT > 2.0) this.heat = Math.max(0, this.heat - dt * 0.32 * this.drainMul);
+      if (this.heat <= 0) { this.heat = 0; g.events.emit('heatLost'); }
+    }
+    // wanted pursuer count
+    const want = this.heat > 0 ? Math.min(4, Math.ceil(this.heat)) : 0;
+    const active = this.pursuers.filter((v) => v.chase.state !== 'COOLDOWN').length;
+    this.spawnT -= dt;
+    if (active < want && this.spawnT <= 0 && this.pursuers.length < 5) { this.spawnT = 2.5; this.spawnPursuer(); }
+    if (this.heat >= 3 && this.drones.length < 1) this.spawnDrone();
+    if (this.heat < 1 && this.drones.length) { for (const d of this.drones) g.scene.remove(d.grp); this.drones = []; }
+    // recycle: cooled-down, far or stuck pursuers once out of sight
+    for (const v of [...this.pursuers]) {
+      const d = Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z);
+      const vis = g.isVisible(v.curP.x, v.curP.z);
+      const stuck = (v.chase.stuckCount || 0) > 3;
+      if ((v.chase.state === 'COOLDOWN' && (d > 90 || !vis)) || (d > 260) || (stuck && !vis) || (new THREE.Vector3(0, 1, 0).applyQuaternion(v.curQ).y < 0.3 && !vis)) this.removePursuer(v);
+      else if (stuck && vis && d > 60) { v.chase.stuckCount = 0; }
+    }
+    // capture gauge: close range and near-zero speed
+    let close = false;
+    if (this.heat > 0) for (const v of this.pursuers) if (Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z) < 7.5 && v.chase.state !== 'COOLDOWN') close = true;
+    if (close && this.targetSpeed() < 1.6) this.gauge = Math.min(1, this.gauge + dt / 2);
+    else this.gauge = Math.max(0, this.gauge - dt * 0.8);
+    if (this.gauge >= 1) { this.gauge = 0; g.events.emit('captured'); this.heat = 0; for (const v of this.pursuers) v.chase.state = 'COOLDOWN'; }
+  }
+}

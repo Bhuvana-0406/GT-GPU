@@ -1,0 +1,173 @@
+// Sidewalk pedestrians on paths.json footways (skipping footways through buildings): Rocketbox avatars with
+// real gravity via Rapier character controllers that ignore each other; progress advances by distance walked.
+import * as THREE from 'three';
+import { phys, G, groups, ALL, groundY } from '../core/physics.js';
+import { Avatar } from '../entities/avatar.js';
+import { makeContactShadow } from '../entities/shadowblob.js';
+import { TUNE } from '../core/config.js';
+import { angDiff } from '../utils/math.js';
+
+export const PED_TYPES = ['female-adult-01', 'male-adult-02', 'business-female-02', 'male-adult-10', 'female-party-01'];
+const IDLES = { f: 'f-idle-neutral-02', m: 'm-idle-neutral-02' };
+const RADIUS = 0.28, HALF = 0.62, OFF = 0.02;
+
+export class FootGraph {
+  constructor(paths, net) {
+    const nodes = Array.isArray(paths.nodes) ? new Map(paths.nodes) : new Map(Object.entries(paths.nodes));
+    this.nodes = nodes; this.edges = []; this.adj = new Map();
+    for (const e of paths.edges) {
+      if (e.class !== 'footway' || !e.polyline || e.polyline.length < 2) continue;
+      if (e.indoor || e.tunnel || e.layer || e.bridge) continue;
+      if (e.footway !== 'sidewalk' && e.footway !== 'crossing') continue;
+      const pts = e.polyline.map((p) => ({ x: p[0], z: p[2] }));
+      // skip footways that pass through buildings
+      let bad = false;
+      for (let i = 0; i < pts.length - 1 && !bad; i++) {
+        const mx = (pts[i].x + pts[i + 1].x) / 2, mz = (pts[i].z + pts[i + 1].z) / 2;
+        if (net.insideBuilding(mx, mz, 0.3) || net.insideBuilding(pts[i].x, pts[i].z, 0.3)) bad = true;
+      }
+      if (bad) continue;
+      let L = 0; const cum = [0];
+      for (let i = 1; i < pts.length; i++) { L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); cum.push(L); }
+      const edge = { from: e.from, to: e.to, pts, cum, len: L, crossing: e.footway === 'crossing' };
+      if (L < 1) continue;
+      this.edges.push(edge);
+      for (const n of [e.from, e.to]) { if (!this.adj.has(n)) this.adj.set(n, []); this.adj.get(n).push(edge); }
+    }
+    this.sidewalks = this.edges.filter((e) => !e.crossing && e.len > 12);
+  }
+  sample(e, s, out) {
+    s = Math.max(0, Math.min(e.len, s));
+    let i = 1; while (i < e.cum.length - 1 && e.cum[i] < s) i++;
+    const a = e.pts[i - 1], b = e.pts[i]; const seg = e.cum[i] - e.cum[i - 1] || 1; const t = (s - e.cum[i - 1]) / seg;
+    out.x = a.x + (b.x - a.x) * t; out.z = a.z + (b.z - a.z) * t;
+    return out;
+  }
+}
+
+const _t = {};
+export class Ped {
+  static async create(scene, type, edge, s, dir) {
+    const p = new Ped();
+    p.avatar = await Avatar.create(type, { castShadow: false });
+    await p.avatar.setIdle(type.startsWith('f') || type.includes('female') ? IDLES.f : IDLES.m);
+    p.group = new THREE.Group();
+    p.group.add(p.avatar.root, makeContactShadow(0.8, 0.8));
+    scene.add(p.group);
+    p.edge = edge; p.s = s; p.dir = dir; p.speed = 1.15 + Math.random() * 0.4; p.blockT = 0; p.yaw = 0; p.vy = 0;
+    edge && p.place(scene);
+    return p;
+  }
+  place() {
+    const g = this.graph;
+    const pt = FootGraph.prototype.sample.call(null, this.edge, this.s, _t);
+    const gy = groundY(pt.x, pt.z, 300) ?? 5;
+    const R = phys.R;
+    if (!this.body) {
+      this.body = phys.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(pt.x, gy + HALF + RADIUS + OFF + 0.03, pt.z));
+      this.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PED, ALL & ~G.PED)), this.body);
+      this.kcc = phys.world.createCharacterController(OFF);
+      this.kcc.enableSnapToGround(0.4);
+      this.kcc.enableAutostep(0.35, 0.2, false);
+      this.kcc.setMaxSlopeClimbAngle(1.0);
+    } else {
+      this.body.setTranslation({ x: pt.x, y: gy + HALF + RADIUS + OFF + 0.03, z: pt.z }, true);
+    }
+    this.cur = new THREE.Vector3(pt.x, gy, pt.z); this.prev = this.cur.clone();
+    this.vy = 0; this.blockT = 0;
+  }
+  fixedUpdate(dt, graph, filter) {
+    const e = this.edge;
+    const target = graph.sample(e, this.s + this.dir * 1.2, _t);
+    const t = this.body.translation();
+    const dx = target.x - t.x, dz = target.z - t.z, d = Math.hypot(dx, dz) || 1;
+    const want = Math.atan2(dx, dz);
+    this.yaw += Math.max(-6 * dt, Math.min(6 * dt, angDiff(this.yaw, want)));
+    const sp = this.speed;
+    const mx = Math.sin(this.yaw) * sp * dt, mz = Math.cos(this.yaw) * sp * dt;
+    this.vy = this.grounded ? -1 : this.vy - 9.81 * dt;
+    this.kcc.computeColliderMovement(this.collider, { x: mx, y: this.vy * dt, z: mz }, undefined, filter);
+    const m = this.kcc.computedMovement();
+    this.grounded = this.kcc.computedGrounded();
+    this.body.setNextKinematicTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
+    this.prev.copy(this.cur);
+    this.cur.set(t.x + m.x, t.y + m.y - HALF - RADIUS - OFF, t.z + m.z);
+    const walked = Math.hypot(m.x, m.z);
+    this.planar = walked / dt;
+    // progress by distance actually walked along the path direction
+    const along = (m.x * dx + m.z * dz) / d;
+    this.s += this.dir * Math.max(0, along);
+    if (walked < sp * dt * 0.25) this.blockT += dt; else this.blockT = 0;
+    if (this.blockT > 0.6) { this.dir = -this.dir; this.blockT = 0; }
+    if (this.s > e.len || this.s < 0) {
+      const node = this.s > e.len ? e.to : e.from;
+      const opts = (graph.adj.get(node) || []).filter((x) => x !== e);
+      if (opts.length) {
+        const n = opts[Math.floor(Math.random() * opts.length)];
+        this.edge = n; this.dir = n.from === node ? 1 : -1; this.s = this.dir > 0 ? 0 : n.len;
+      } else { this.dir = -this.dir; this.s = Math.max(0, Math.min(e.len, this.s)); }
+    }
+  }
+  render(alpha, dt) {
+    this.group.position.lerpVectors(this.prev, this.cur, alpha);
+    this.group.rotation.y = this.yaw;
+    this.avatar.updateLoco(this.planar || 0, dt);
+  }
+  setActive(on) { this.group.visible = on; this.collider.setEnabled(on); }
+}
+
+export class Peds {
+  constructor(game, graph, count = 16) {
+    this.g = game; this.graph = graph; this.count = count; this.list = [];
+    this.filter = groups(ALL, G.STATIC | G.BOUNDARY | G.CAR | G.PLAYER | G.PROP);
+    this.timer = 0;
+  }
+  pickSpot(center, minD, maxD, avoidVisible) {
+    const sw = this.graph.sidewalks.filter((e) => {
+      const a = e.pts[0];
+      return Math.hypot(a.x - center.x, a.z - center.z) < maxD + e.len;
+    });
+    if (!sw.length) return null;
+    for (let k = 0; k < 60; k++) {
+      const e = sw[Math.floor(Math.random() * sw.length)];
+      const s = Math.random() * e.len;
+      const p = this.graph.sample(e, s, {});
+      const d = Math.hypot(p.x - center.x, p.z - center.z);
+      if (d < minD || d > maxD) continue;
+      if (avoidVisible && this.g.isVisible(p.x, p.z) && d < 70) continue;
+      return { e, s };
+    }
+    return null;
+  }
+  async fill(center) {
+    // load avatar types one at a time (big files), then fill; half of them near the spawn sidewalk
+    for (let i = 0; i < this.count; i++) {
+      const sp = this.pickSpot(center, 4, i < this.count * 0.6 ? 45 : TUNE.pedRing, false);
+      if (!sp) continue;
+      try {
+        const p = await Ped.create(this.g.scene, PED_TYPES[i % PED_TYPES.length], sp.e, sp.s, Math.random() < 0.5 ? 1 : -1);
+        p.yaw = Math.random() * 6; this.list.push(p); if (window.__pedlog) console.log('ped', i, (performance.now() | 0));
+      } catch (err) { console.warn('ped load', err); }
+    }
+  }
+  fixedUpdate(dt) { for (const p of this.list) if (p.group.visible) p.fixedUpdate(dt, this.graph, this.filter); }
+  render(alpha, dt, center) {
+    for (const p of this.list) {
+      const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
+      const show = d < 70;
+      if (p.avatar.root.visible !== show) p.avatar.root.visible = show;
+      if (show) p.render(alpha, dt); else { p.group.position.copy(p.cur); }
+    }
+    this.timer -= dt;
+    if (this.timer > 0) return;
+    this.timer = 0.4;
+    // recycle far pedestrians into the ring around the player, out of view
+    for (const p of this.list) {
+      const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
+      if (d > TUNE.pedRing + 25 && !this.g.isVisible(p.cur.x, p.cur.z)) {
+        const sp = this.pickSpot(center, 30, TUNE.pedRing, true);
+        if (sp) { p.edge = sp.e; p.s = sp.s; p.place(); }
+      }
+    }
+  }
+}

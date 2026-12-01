@@ -1,0 +1,223 @@
+// Street dressing: precomputed placements along every drivable street (outside the Right-of-Way keep-out
+// and building footprints), streamed into shared InstancedMeshes around the player.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildKit, WIND_VERT } from './kit.js';
+import { toonMat } from '../core/toon.js';
+import { groundY, addTrimesh, G } from '../core/physics.js';
+import { loadGLTF } from '../core/assets.js';
+import { CURB, WALK_W } from './roadnet.js';
+import { hash01, seeded, floatGeometry } from '../utils/math.js';
+import { SIGN_NAMES, makeSignAtlas } from './signs.js';
+
+const RADIUS = 190;
+const KIND_R = { tree: 0.68, palm: 0.68, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
+const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 90, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 90, palm: 14 };
+const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
+
+async function treeGeometry(url, leaf, trunk, height) {
+  const g = await loadGLTF(url);
+  const parts = [];
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = floatGeometry(o.geometry).applyMatrix4(o.matrixWorld);
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    const c = m.color || new THREE.Color(1, 1, 1);
+    const isLeaf = c.g > c.r * 0.9 || /leaf|leaves|foliage|palm|green/i.test(m.name || '');
+    const col = new THREE.Color(isLeaf ? leaf : trunk);
+    const n = geo.attributes.position.count;
+    const ca = new Float32Array(n * 3), sw = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const y = geo.attributes.position.getY(i);
+      const shade = isLeaf ? 0.85 + 0.3 * (y / height) : 1;
+      ca[i * 3] = col.r * shade; ca[i * 3 + 1] = col.g * shade; ca[i * 3 + 2] = col.b * shade;
+      sw[i] = isLeaf ? Math.max(0, y / height) * 1.4 : Math.max(0, (y - 2) / height) * 0.3;
+    }
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal'].includes(k)) geo.deleteAttribute(k);
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
+    geo.setAttribute('aSway', new THREE.BufferAttribute(sw, 1));
+    parts.push(geo);
+  });
+  const merged = mergeGeometries(parts, false);
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+export async function buildProps(net, scene, avoid = []) {
+  const kit = buildKit();
+  kit.tree = await treeGeometry('trees-google-poly/objects/sycamore-tree-2s3-h6xexyc/sycamore-tree-2s3-h6xexyc.glb', 0x93B57E, 0x7A6152, 12).catch(() => null);
+  kit.palm = await treeGeometry('trees-google-poly/objects/date-palm-tree-f9hq8fjxn-o/date-palm-tree-f9hq8fjxn-o.glb', 0x5E8A62, 0x8A7560, 10).catch(() => null);
+  const mat = toonMat({ vertexColors: true, side: THREE.DoubleSide }, { key: 'kit', hooks: WIND_VERT });
+
+  // ---- placements ----
+  const P = {}; for (const k of Object.keys(MAX)) P[k] = [];
+  const signs = [];
+  const rnd = seeded(1234);
+  const okSpot = (x, z, clear = 0.45) => net.rowClearance(x, z) > CURB + clear && !net.insideBuilding(x, z, 0.4);
+  const avoided = (x, z) => avoid.some((a) => Math.hypot(x - a.x, z - a.z) < a.r);
+  const awningSeen = new Set();
+  for (const e of net.edges) {
+    if (e.len < 14) continue;
+    const r0 = (net.nodeR.get(e.from) || 0) + 3, r1 = (net.nodeR.get(e.to) || 0) + 3;
+    const ndeg0 = net.deg.get(e.from) || 0;
+    for (const side of [1, -1]) {
+      // signals at the corner of signalled intersections (degree >= 3)
+      if (ndeg0 >= 3 && side === 1 && e.len > 30) {
+        const p = net.sample(e, r0 - 1.5, {});
+        const rx = -p.dz * side, rz = p.dx * side;
+        const x = p.x + rx * (e.half + 0.6), z = p.z + rz * (e.half + 0.6);
+        if (okSpot(x, z, 0.3)) P.signal.push({ x, z, yaw: Math.atan2(rx, rz), s: 1 });
+      }
+      let s = r0 + rnd() * 4;
+      let k = 0;
+      while (s < e.len - r1) {
+        const p = net.sample(e, s, {});
+        const rx = -p.dz * side, rz = p.dx * side; // outward from road centre
+        const faceRoad = Math.atan2(rx, rz); // local -z points to road when yaw = atan2(rx, rz)
+        const curbX = p.x + rx * (e.half + 0.8), curbZ = p.z + rz * (e.half + 0.8);
+        const h = hash01(e.id * 131 + s * 7.3 + side * 3);
+        if (okSpot(curbX, curbZ)) {
+          if (k % 4 === 0) P.lamp.push({ x: curbX, z: curbZ, yaw: faceRoad, s: 1 });
+          else if (k % 4 === 2) {
+            let type = h < 0.38 ? 'tree' : h < 0.5 ? 'hydrant' : h < 0.62 ? 'bikerack' : h < 0.7 ? 'newsA' : h < 0.76 ? 'newsB' : h < 0.81 ? 'newsC' : h < 0.86 ? 'cart' : h < 0.9 ? 'vent' : h < 0.95 ? 'shelter' : 'palm';
+            if ((type === 'tree' || type === 'palm') && avoided(curbX, curbZ)) type = h < 0.2 ? 'newsA' : 'bikerack';
+            const yawJ = faceRoad + (type === 'bikerack' || type === 'bench' ? Math.PI / 2 : (h - 0.5) * 0.6);
+            const x = type === 'shelter' || type === 'cart' ? p.x + rx * (e.half + 1.4) : curbX;
+            const z = type === 'shelter' || type === 'cart' ? p.z + rz * (e.half + 1.4) : curbZ;
+            if (okSpot(x, z, type === 'shelter' ? 0.8 : 0.4)) P[type].push({ x, z, yaw: yawJ + (type === 'shelter' ? Math.PI : 0), s: 0.85 + h * 0.3 });
+          } else {
+            P.meter.push({ x: curbX, z: curbZ, yaw: faceRoad + Math.PI, s: 1 });
+            if (h > 0.6) {
+              const bx = p.x + rx * (e.half + 2.2), bz = p.z + rz * (e.half + 2.2);
+              if (okSpot(bx, bz)) P[h > 0.8 ? 'trash' : h > 0.7 ? 'bench' : 'planter'].push({ x: bx, z: bz, yaw: faceRoad + Math.PI, s: 1 });
+            }
+          }
+        }
+        // storefront dressing on the building wall behind the sidewalk
+        const ox = p.x + rx * (e.half + WALK_W + 0.5), oz = p.z + rz * (e.half + WALK_W + 0.5);
+        const wall = net.nearestWall(ox, oz, 4.5);
+        if (wall && wall.f.h < 60) {
+          const key = Math.round(wall.qx / 5) + ':' + Math.round(wall.qz / 5);
+          if (!awningSeen.has(key)) {
+            awningSeen.add(key);
+            const wx = wall.bx - wall.ax, wz = wall.bz - wall.az, wl = Math.hypot(wx, wz) || 1;
+            let nx = wz / wl, nz = -wx / wl;
+            if ((ox - wall.qx) * nx + (oz - wall.qz) * nz < 0) { nx = -nx; nz = -nz; }
+            const yaw = Math.atan2(nx, nz);
+            const base = wall.f.base;
+            const ax = wall.qx + nx * 0.05, az = wall.qz + nz * 0.05;
+            if (net.rowClearance(ax + nx * 1.2, az + nz * 1.2) > 0.3) {
+              if (h < 0.62) P.awning.push({ x: ax, z: az, y: base + 3.35, yaw, s: 3.2 + h * 2.5, col: AWNING_COLS[Math.floor(h * 97) % AWNING_COLS.length] });
+              if (h > 0.3) signs.push({ x: ax, z: az, y: base + (h < 0.62 ? 4.6 : 3.6), yaw, nx, nz, id: Math.floor(hash01(h * 999) * SIGN_NAMES.length), blade: h > 0.75 });
+            }
+          }
+        }
+        s += 3.4 + rnd() * 1.2;
+        k++;
+      }
+    }
+  }
+  // street lamps from pois are already covered by the ~14 m infill along each street (k % 4)
+
+  // ---- instanced meshes, streamed by distance ----
+  const meshes = {};
+  for (const [k, list] of Object.entries(P)) {
+    if (!kit[k] || !list.length) continue;
+    for (const it of list) if (it.y === undefined) it.y = groundY(it.x, it.z, 200) ?? 0;
+    const im = new THREE.InstancedMesh(kit[k], mat, Math.min(MAX[k], list.length));
+    im.castShadow = !['awning', 'meter', 'cone'].includes(k);
+    im.receiveShadow = true;
+    im.frustumCulled = false;
+    im.count = 0;
+    scene.add(im);
+    meshes[k] = { im, list };
+  }
+  // colliders for solid props (lamps, hydrants, trees, shelters, signals) everywhere
+  {
+    const R = 0.2;
+    const pos = [], idx = [];
+    const addBox = (x, y, z, hx, hy, hz) => {
+      const b = pos.length / 3;
+      for (const [dx, dy, dz] of [[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1], [-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]]) pos.push(x + dx * hx, y + dy * hy, z + dz * hz);
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b + 4, b + 6, b + 5, b + 4, b + 7, b + 6, b, b + 4, b + 5, b, b + 5, b + 1, b + 1, b + 5, b + 6, b + 1, b + 6, b + 2, b + 2, b + 6, b + 7, b + 2, b + 7, b + 3, b + 3, b + 7, b + 4, b + 3, b + 4, b);
+    };
+    for (const k of ['lamp', 'hydrant', 'tree', 'palm', 'signal']) for (const it of (P[k] || [])) addBox(it.x, it.y - 0.5, it.z, R, 3, R);
+    if (pos.length) addTrimesh(new Float32Array(pos), new Uint32Array(idx), G.PROP, 0.5);
+  }
+
+  // signs: one merged mesh per stream (needs per-sign UVs into the atlas)
+  const atlas = makeSignAtlas();
+  const signMat = toonMat({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffffff, side: THREE.DoubleSide }, {
+    key: 'signs',
+    hooks: { emissive: 'totalEmissiveRadiance *= (0.12 + uNight * 2.2);' },
+  });
+  const signMesh = new THREE.Mesh(new THREE.BufferGeometry(), signMat);
+  signMesh.frustumCulled = false;
+  scene.add(signMesh);
+
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
+  let lastC = null;
+  const visible = { counts: {} };
+  function stream(center, force = false) {
+    if (!force && lastC && Math.hypot(center.x - lastC.x, center.z - lastC.z) < 60) return;
+    lastC = { x: center.x, z: center.z };
+    for (const [k, { im, list }] of Object.entries(meshes)) {
+      let n = 0;
+      const rad = RADIUS * (KIND_R[k] || 1);
+      const items = list.filter((it) => Math.hypot(it.x - center.x, it.z - center.z) < rad)
+        .sort((a, b) => Math.hypot(a.x - center.x, a.z - center.z) - Math.hypot(b.x - center.x, b.z - center.z));
+      for (const it of items) {
+        if (n >= im.instanceMatrix.count) break;
+        _q.setFromAxisAngle(UP, it.yaw);
+        if (k === 'awning') _s.set(it.s, 1, 1); else _s.setScalar(it.s * (k === 'tree' ? 0.42 : k === 'palm' ? 0.6 : 1));
+        _p.set(it.x, it.y, it.z);
+        _m.compose(_p, _q, _s);
+        im.setMatrixAt(n, _m);
+        _c.set(it.col || 0xffffff);
+        if (k === 'awning' || it.col) im.setColorAt(n, _c);
+        n++;
+      }
+      im.count = n;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      visible.counts[k] = n;
+    }
+    // rebuild signs near the player
+    const near = signs.filter((s) => Math.hypot(s.x - center.x, s.z - center.z) < RADIUS * 0.8);
+    const pos = [], uv = [], nrm = [], idx = [];
+    for (const s of near) {
+      const cell = atlas.cells[s.id % atlas.cells.length];
+      const tx = -s.nz, tz = s.nx; // along wall
+      let corners;
+      if (s.blade) {
+        const w = 1.5, h = 0.75, out = 0.25;
+        const cx = s.x + s.nx * (out + w / 2), cz = s.z + s.nz * (out + w / 2);
+        corners = [[cx - s.nx * w / 2, s.y - h / 2, cz - s.nz * w / 2], [cx + s.nx * w / 2, s.y - h / 2, cz + s.nz * w / 2], [cx + s.nx * w / 2, s.y + h / 2, cz + s.nz * w / 2], [cx - s.nx * w / 2, s.y + h / 2, cz - s.nz * w / 2]];
+        const b = pos.length / 3;
+        for (const c of corners) { pos.push(...c); nrm.push(tx, 0, tz); }
+        uv.push(cell.u0, cell.v0, cell.u1, cell.v0, cell.u1, cell.v1, cell.u0, cell.v1);
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      } else {
+        const w = 3.0, h = 0.75, cx = s.x + s.nx * 0.12, cz = s.z + s.nz * 0.12;
+        corners = [[cx - tx * w / 2, s.y - h / 2, cz - tz * w / 2], [cx + tx * w / 2, s.y - h / 2, cz + tz * w / 2], [cx + tx * w / 2, s.y + h / 2, cz + tz * w / 2], [cx - tx * w / 2, s.y + h / 2, cz - tz * w / 2]];
+        const b = pos.length / 3;
+        for (const c of corners) { pos.push(...c); nrm.push(s.nx, 0, s.nz); }
+        // u runs along +t; if the sign faces away, flip so text reads left-to-right
+        uv.push(cell.u1, cell.v0, cell.u0, cell.v0, cell.u0, cell.v1, cell.u1, cell.v1);
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    signMesh.geometry.dispose();
+    signMesh.geometry = g;
+    visible.counts.signs = near.length;
+  }
+  return { stream, meshes, P, signs, visible, lampList: P.lamp };
+}

@@ -1,11 +1,11 @@
-// Grand Theft GPU — entry point and frame loop.
+// Grand Theft GPU — entry point: builds San Silicon, then runs the fixed-step game loop.
 import * as THREE from 'three';
 import { createRenderer } from './core/renderer.js';
 import { initPhysics, groundY, stepPhysics, phys } from './core/physics.js';
 import { buildCity } from './world/city.js';
 import { createSky } from './world/sky.js';
 import { TOON } from './core/toon.js';
-import { SPAWN, TEST_MODE } from './core/config.js';
+import { TEST_MODE } from './core/config.js';
 import { input, initInput } from './core/input.js';
 import { Founder } from './entities/founder.js';
 import { CameraRig } from './systems/camera.js';
@@ -17,6 +17,18 @@ import { PlayerControl } from './systems/player.js';
 import { Traffic } from './systems/traffic.js';
 import { Vehicle, SUN_VIEW } from './entities/vehicle.js';
 import { setupTestKeys } from './systems/testkeys.js';
+import { buildProps } from './world/props.js';
+import { FootGraph, Peds } from './systems/peds.js';
+import { HUD } from './ui/hud.js';
+import { Minimap } from './ui/minimap.js';
+import { Missions } from './systems/missions.js';
+import { Heat } from './systems/heat.js';
+import { AudioSys } from './systems/audio.js';
+import { FX, lampHalos } from './systems/fx.js';
+import { buildBounds } from './world/bounds.js';
+import { buildLandmarks } from './world/landmarks.js';
+import { installSelfTest } from './systems/selftest.js';
+import { wireFeedback } from './systems/feedback.js';
 
 const { renderer, camera, scene, composer } = createRenderer();
 initInput(renderer.domElement);
@@ -27,66 +39,122 @@ const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.js
 const net = new RoadNet(streetsData, city.footprints);
 buildStreets(net, scene);
 buildCrossings(pathsData, net, scene);
+await document.fonts.load('64px "Bebas Neue"').catch(() => {});
 phys.world.step(); // refresh the query BVH so ground rays see every static collider
+// Spawn: the sidewalk of 2nd Street between Natoma and Minna, facing up toward downtown.
+const sEdge = net.nearestEdge(8, -84, 60);
+{ // mid-block on the Natoma -> Minna block, so car, VC and GPU sit inside the block
+  const p = net.sample(sEdge.e, 20, {});
+  sEdge.qx = p.x; sEdge.qz = p.z; sEdge.s = 20; sEdge.dx = p.dx; sEdge.dz = p.dz;
+}
+const sYaw = Math.atan2(sEdge.dx, sEdge.dz);
+const spawn = { fx: Math.sin(sYaw), fz: Math.cos(sYaw), half: sEdge.e.half };
+spawn.rx = -spawn.fz; spawn.rz = spawn.fx;
+spawn.x = sEdge.qx + spawn.rx * (sEdge.e.half + 1.7); spawn.z = sEdge.qz + spawn.rz * (sEdge.e.half + 1.7);
+const props = await buildProps(net, scene, [{ x: spawn.x + spawn.fx * 10, z: spawn.z + spawn.fz * 10, r: 13 }]);
+const bounds = buildBounds(scene, city.bounds);
+buildLandmarks(scene);
+phys.world.step();
 
-const gy = groundY(SPAWN.x, SPAWN.z) ?? 8;
-const founder = await Founder.create(scene, SPAWN.x, gy, SPAWN.z, SPAWN.yaw);
+const gy = groundY(spawn.x, spawn.z) ?? 8;
+const founder = await Founder.create(scene, spawn.x, gy, spawn.z, sYaw);
 const rig = new CameraRig(camera);
-rig.yaw = SPAWN.yaw;
+rig.yaw = sYaw;
 const focus = new THREE.Vector3();
 const frustum = new THREE.Frustum(), projM = new THREE.Matrix4(), _vp = new THREE.Vector3();
 const game = {
-  net, scene, camera, renderer, city, founder, rig, sky, mode: 'foot', vehicles: [], events: new Events(), pathsData, streetsData,
+  net, scene, camera, renderer, city, founder, rig, sky, mode: 'foot', vehicles: [], events: new Events(), pathsData, streetsData, props, bounds,
+  phys, groundY, spawn, hitstop: 0,
   isVisible(x, z) { _vp.set(x, (groundY(x, z) ?? 5) + 1, z); return frustum.containsPoint(_vp); },
 };
 window.__game = game;
-game.phys = phys; game.groundY = groundY;
 game.player = new PlayerControl(game);
-game.traffic = new Traffic(game, 14);
+game.hud = new HUD();
+game.minimap = new Minimap(game.hud.mctx, net, city.footprints);
+game.fx = new FX(scene);
+game.halos = lampHalos(scene, props.lampList);
+game.audio = new AudioSys();
+game.heat = new Heat(game);
+props.stream(founder.cur, true);
 
-// The founder's parked car: kerbside lane of the spawn street, a few metres ahead.
+// The founder's own car: kerbside, a few metres ahead on the spawn side.
 {
-  const n = net.nearestEdge(SPAWN.x, SPAWN.z, 60);
-  const fx = Math.sin(SPAWN.yaw), fz = Math.cos(SPAWN.yaw);
-  let dir = n.e.oneway ? 1 : (fx * n.dx + fz * n.dz >= 0 ? 1 : -1);
-  const s = (dir > 0 ? n.s : n.e.len - n.s) + 14;
-  const p = net.lanePose(n.e, dir, net.lanesFor(n.e, dir) - 1, s, {});
-  const off = n.e.half - 1.25 - Math.abs(net.laneOffset(n.e, dir, net.lanesFor(n.e, dir) - 1)); p.x += -p.fz * off; p.z += p.fx * off;
+  const dir = sEdge.e.oneway ? 1 : (spawn.fx * sEdge.dx + spawn.fz * sEdge.dz >= 0 ? 1 : -1);
+  const s = (dir > 0 ? sEdge.s : sEdge.e.len - sEdge.s) + 9;
+  const p = net.lanePose(sEdge.e, dir, net.lanesFor(sEdge.e, dir) - 1, s, {});
+  const off = sEdge.e.half - 1.3 - Math.abs(net.laneOffset(sEdge.e, dir, net.lanesFor(sEdge.e, dir) - 1));
+  p.x += -p.fz * off; p.z += p.fx * off;
   game.parkedCar = await Vehicle.create(scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x7B4BFF, role: 'parked' });
-  game.parkedCar.power = 1.0;
   game.vehicles.push(game.parkedCar);
 }
-await game.traffic.fill(founder.cur, 14);
-input.onKey((code) => { if (code === 'KeyN') sky.toggleNight(); });
+game.traffic = new Traffic(game, 13);
+await game.traffic.fill(founder.cur, 13);
+game.missions = new Missions(game, spawn);
+await game.missions.init();
+game.peds = new Peds(game, new FootGraph(pathsData, net), 18);
+await game.peds.fill(founder.cur);
+wireFeedback(game);
 if (TEST_MODE) setupTestKeys(game);
+installSelfTest(game);
+
+input.onKey((code) => {
+  game.audio.unlock();
+  game.hud.hideTitle();
+  if (code === 'KeyN') sky.toggleNight();
+  if (code === 'KeyQ' && game.player.car) { const n = game.audio.setRadio(game.audio.station + 1); if (n) game.hud.radio('RADIO · ' + n); }
+});
+window.addEventListener('pointerdown', () => { game.audio.unlock(); game.hud.hideTitle(); });
 
 const sunV = new THREE.Vector3();
+const ld = document.getElementById('loading'); if (ld) { ld.style.opacity = '0'; setTimeout(() => ld.remove(), 700); }
 let last = performance.now();
+const lastSafe = new THREE.Vector3().copy(founder.cur);
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  const gdt = game.hitstop > 0 ? (game.hitstop -= dt, 0) : dt;
+  let gdt = dt;
+  if (game.hitstop > 0) { game.hitstop -= dt; gdt = 0; }
   TOON.uTime.value += dt;
   game.player.frame();
   stepPhysics(gdt, (h) => {
     const ov = game.player.fixedUpdate(h);
-    founder.fixedUpdate(h, rig.yaw, ov);
-    const fp = game.mode === 'foot' ? founder.cur : null;
-    for (const v of game.vehicles) { if (v.ai) game.traffic.drive(v, h, game.vehicles, fp); v.fixedUpdate(h); }
-  }, () => { for (const v of game.vehicles) v.postStep(); });
+    founder.fixedUpdate(h, rig.yaw, game.mode === 'talk' ? { x: 0, y: 0 } : ov);
+    game.peds.fixedUpdate(h);
+    const fp = game.mode !== 'drive' ? founder.cur : null;
+    for (const v of game.vehicles) {
+      if (v.chase) game.heat.drive(v, h); else if (v.ai) game.traffic.drive(v, h, game.vehicles, fp);
+      v.fixedUpdate(h);
+    }
+  }, () => { for (const v of game.vehicles) v.postStep(); game.feedback.step(); });
   founder.render(phys.alpha, dt);
+  game.peds.render(phys.alpha, dt, focus);
   const night = sky.state.night;
   for (const v of game.vehicles) v.render(phys.alpha, night);
-  if (game.player.car) focus.copy(game.player.car.group.position); else focus.copy(founder.group.position);
-  rig.update(dt, focus, { mode: game.mode, heading: game.player.car ? game.player.car.heading() : 0, speed: game.player.car ? Math.abs(game.player.car.speed) : 0 });
+  const car = game.player.car;
+  if (car) focus.copy(car.group.position); else focus.copy(founder.group.position);
+  // dry-land safety: never below the Bay surface
+  const fy = car ? car.curP.y : founder.cur.y;
+  if (fy < 0.05) {
+    if (car) car.teleport(lastSafe.x, lastSafe.z, car.heading()); else founder.teleport(lastSafe.x, groundY(lastSafe.x, lastSafe.z) ?? lastSafe.y, lastSafe.z);
+  } else if (fy > 0.6) lastSafe.copy(car ? car.curP : founder.cur);
+  if (bounds.check(focus, dt) && (car ? Math.abs(car.speed) > 1 : founder.speed > 0.5)) game.hud.barrierFlash();
+  game.missions.update(dt);
+  game.heat.update(gdt);
+  const talkNpc = game.missions.dialog ? game.missions.dialog.npc.pos : null;
+  rig.update(dt, focus, { mode: game.mode, heading: car ? car.heading() : 0, speed: car ? Math.abs(car.speed) : 0, other: talkNpc });
   camera.updateMatrixWorld();
   projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   frustum.setFromProjectionMatrix(projM);
   game.traffic.manage(dt, focus);
+  props.stream(focus);
+  game.halos.update(focus);
+  game.fx.update(dt);
+  TOON.uCamPos.value.copy(camera.position); TOON.uFocus.value.copy(game.player.car ? camera.position : focus);
   sky.update(dt, focus);
   sunV.copy(sky.sunDir).transformDirection(camera.matrixWorldInverse);
   SUN_VIEW.value.copy(sunV);
+  game.feedback.frame(dt);
   renderer.info.reset();
   composer.render();
   input.endFrame();

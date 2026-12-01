@@ -1,0 +1,303 @@
+// Story + mission ladder: Garage -> Seed -> Series A -> IPO. Distinct heist verbs:
+// on-foot dock grab, vehicular courier takedown (ram), timed demo-day run with a passenger, data-center rack lift.
+import * as THREE from 'three';
+import { NPC, Loot, makeMarker } from '../entities/npc.js';
+import { input } from '../core/input.js';
+import { groundY } from '../core/physics.js';
+import { Vehicle } from '../entities/vehicle.js';
+import { LaneAI } from './traffic.js';
+
+export const CAST = {
+  vc: { name: 'Vance Capitale · VC', avatar: 'business-male-01', idle: 'm-idle-neutral-03', talk: 'm-gestic-talk-self-assured-01', color: '#3EE6FF' },
+  anon: { name: '@gpu_whale · anon', avatar: 'male-adult-04', idle: 'm-idle-look-around-01', talk: 'm-gestic-talk-nervous-01', color: '#9B6BFF' },
+  hype: { name: 'Blaze · hype beast', avatar: 'male-adult-07', idle: 'm-idle-shake-leg-01', talk: 'm-gestic-talk-excited-01', color: '#FF5A5F' },
+  recruiter: { name: 'Priya Poach · recruiter', avatar: 'business-female-01', idle: 'f-idle-neutral-04', talk: 'f-gestic-talk-self-assured-01', color: '#F2C14E' },
+  doomer: { name: 'Dr. Ada Doom · safety', avatar: 'female-adult-03', idle: 'f-idle-nervous-01', talk: 'f-gestic-talk-sad-01', color: '#7FD1AE' },
+};
+
+const STAGES = ['GARAGE', 'SEED', 'SERIES A', 'IPO'];
+
+export class Missions {
+  constructor(game, spawn) {
+    this.g = game; this.spawn = spawn; this.cash = 1200; this.gpus = 0; this.stage = 0; this.crew = [];
+    this.step = null; this.npcs = {}; this.dialog = null; this.loot = [];
+    this.target = null; this.zone = null;
+  }
+
+  // positions derived from the spawn street (kerbside on our side / the far side)
+  along(ahead, lateral) {
+    const s = this.spawn;
+    return { x: s.x + s.fx * ahead + s.rx * lateral, z: s.z + s.fz * ahead + s.rz * lateral };
+  }
+
+  async init() {
+    const s = this.spawn, g = this.g;
+    const vcP = this.along(15, 1.3);
+    this.npcs.vc = await NPC.create(g.scene, CAST.vc, vcP.x, vcP.z, Math.atan2(-s.fx, -s.fz) + 0.6);
+    const gp = this.along(40, -(s.half * 2 + 3.9));
+    this.dockGPU = await Loot.create(g.scene, gp.x, gp.z);
+    this.loot.push(this.dockGPU);
+    // HQ garage: down the spawn street, then a few blocks (≈260 m)
+    this.hq = this.pickHQ();
+    this.hqMarker = this.makeZone(this.hq, 0xB6F03C);
+    const an = { x: this.hq.x + 4, z: this.hq.z + 3 };
+    this.npcs.anon = await NPC.create(g.scene, CAST.anon, an.x, an.z, 0);
+    this.npcs.hype = await NPC.create(g.scene, CAST.hype, this.hq.x - 3, this.hq.z + 4, 1.2);
+    this.npcs.recruiter = await NPC.create(g.scene, CAST.recruiter, this.hq.x + 1, this.hq.z - 5, 2.5);
+    for (const k of ['anon', 'hype', 'recruiter']) this.npcs[k].group.visible = false;
+    this.setStep('talkVC');
+  }
+
+  pickHQ() {
+    const net = this.g.net;
+    // a kerbside spot ~250 m from spawn along the street network
+    const s = this.spawn;
+    const want = { x: s.x - s.fx * 230, z: s.z - s.fz * 230 };
+    const n = net.nearestEdge(want.x, want.z, 120) || net.nearestEdge(s.x, s.z, 50);
+    const p = net.sample(n.e, n.e.len / 2, {});
+    const off = n.e.half + 2.2;
+    let x = p.x - p.dz * off, z = p.z + p.dx * off;
+    if (net.insideBuilding(x, z, 0.5)) { x = p.x + p.dz * off; z = p.z - p.dx * off; }
+    return { x, z, y: groundY(x, z) ?? p.y };
+  }
+
+  makeZone(p, color) {
+    const grp = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.6, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.4), transparent: true, opacity: 0.8, depthWrite: false }));
+    ring.position.y = 0.08;
+    const mk = makeMarker(color); mk.position.y = 2.2;
+    grp.add(ring, mk);
+    grp.position.set(p.x, (groundY(p.x, p.z) ?? p.y ?? 0), p.z);
+    grp.userData.mk = mk;
+    this.g.scene.add(grp);
+    return grp;
+  }
+
+  stageName() { return STAGES[Math.min(this.stage, 3)]; }
+
+  setStep(id) {
+    this.step = id; this.stepT = 0;
+    const g = this.g;
+    for (const n of Object.values(this.npcs)) n.marker.visible = false;
+    if (this.zone && this.zone !== this.hqMarker) { g.scene.remove(this.zone); this.zone = null; }
+    this.hqMarker.visible = false;
+    const S = {
+      talkVC: () => { this.npcs.vc.marker.visible = true; this.target = this.npcs.vc.pos; return ['Talk to the VC', 'Walk up to <b>Vance</b> and press <b>E</b>'] },
+      grabGPU: () => { this.target = this.dockGPU.pos; this.dockGPU.respawn(); return ['Steal the GPU off the loading dock', 'Cross the street · <b>E</b> to grab'] },
+      escape: () => { this.target = null; return ['Lose the lab security', 'Get in your car (<b>F</b>) · break line of sight'] },
+      deliver1: () => { this.hqMarker.visible = true; this.target = this.hq; return ['Bring the GPU to the garage HQ', 'Follow the arrow · stop in the ring'] },
+      talkAnon: () => { this.showCrew(); this.npcs.anon.marker.visible = true; this.target = this.npcs.anon.pos; return ['Hear out the anon account', '<b>@gpu_whale</b> has a tip'] },
+      ram: () => { this.target = this.courier ? this.courier.curP : null; return ['Take down the GPU courier van', `Ram it in a car · hits ${this.rams || 0}/3`] },
+      grabCrate: () => { this.target = this.crate.pos; return ['Grab the dropped GPU crate', '<b>E</b> to grab'] },
+      deliver2: () => { this.hqMarker.visible = true; this.target = this.hq; return ['Bring the crate to the garage', 'Lose any heat on the way'] },
+      talkHype: () => { this.npcs.hype.marker.visible = true; this.target = this.npcs.hype.pos; return ['Talk to Blaze the hype beast', 'He wants a ride'] },
+      demoDay: () => { this.zone = this.makeZone(this.demo, 0xFF5A5F); this.target = this.demo; return ['Drive Blaze to Demo Day', 'Beat the clock'] },
+      talkRecruiter: () => { this.npcs.recruiter.marker.visible = true; this.target = this.npcs.recruiter.pos; return ['Meet the poacher recruiter', 'Series A needs talent'] },
+      talkDoomer: () => { this.npcs.doomer.marker.visible = true; this.target = this.npcs.doomer.pos; return ['Poach Dr. Ada Doom', 'Find her outside the lab'] },
+      rack: () => { this.target = this.rackLoot.pos; return ['Lift a GPU from the data-center rack', 'Alarm trips on grab'] },
+      deliver3: () => { this.hqMarker.visible = true; this.target = this.hq; return ['Get the rack GPU to HQ', 'Then ring the IPO bell'] },
+      free: () => { this.target = null; return ['San Silicon is yours', 'Steal more GPUs · press N for night'] },
+    };
+    const [t, sub] = S[id]();
+    this.objText = t; this.objSub = sub;
+    g.events.emit('objective', id);
+  }
+
+  say(npc, lines, onDone) {
+    this.dialog = { npc, lines, i: 0, onDone };
+    this.g.mode = 'talk';
+    this.g.events.emit('dialogue', true);
+  }
+
+  showCrew() { for (const k of ['anon', 'hype', 'recruiter']) this.npcs[k].group.visible = true; }
+
+  async startCourier() {
+    const g = this.g, net = g.net;
+    const t = g.player.car ? g.player.car.curP : g.founder.cur;
+    for (let k = 0; k < 40; k++) {
+      const sp = net.randomLaneSpot(); if (!sp) continue;
+      const p = net.lanePose(sp.e, sp.dir, 0, sp.s, {});
+      const d = Math.hypot(p.x - t.x, p.z - t.z);
+      if (d < 90 || d > 200) continue;
+      const v = await Vehicle.create(g.scene, 'van', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0xF7F3E8, role: 'courier' });
+      v.ai = new LaneAI(net, sp.e, sp.dir, 0, sp.s); v.ai.cruise = 13;
+      const mk = makeMarker(0x3EE6FF); mk.position.y = v.tpl.size.y + 0.6; v.group.add(mk); v.marker = mk;
+      g.vehicles.push(v);
+      this.courier = v; this.rams = 0; this.ramCool = 0;
+      return;
+    }
+  }
+
+  onCollision(a, b, force) {
+    // player car rams the courier
+    const pc = this.g.player.car;
+    if (this.step === 'ram' && this.courier && pc && ((a === pc && b === this.courier) || (b === pc && a === this.courier)) && this.ramCool <= 0 && force > 0) {
+      this.rams++; this.ramCool = 0.8;
+      this.g.events.emit('ram', this.rams);
+      this.objSub = `Ram it in a car · hits ${this.rams}/3`;
+      this.g.heat.add(0.6);
+      if (this.rams >= 3) this.dropCrate();
+    }
+  }
+
+  async dropCrate() {
+    const v = this.courier, g = this.g;
+    const p = v.curP;
+    const h = v.heading();
+    const x = p.x - Math.sin(h) * 4, z = p.z - Math.cos(h) * 4;
+    this.crate = await Loot.create(g.scene, x, z, { pallet: false });
+    this.loot.push(this.crate);
+    v.marker.visible = false; v.ai.cruise = 18;
+    g.events.emit('toast', 'CARGO DROPPED', 'Grab the crate!');
+    this.setStep('grabCrate');
+  }
+
+  addCash(n, why) { this.cash += n; this.g.events.emit('cash', n, why); }
+
+  advanceStage() { this.stage++; this.g.events.emit('stage', this.stageName()); }
+
+  // per frame
+  update(dt) {
+    const g = this.g, f = g.founder.cur;
+    const here = g.player.car ? g.player.car.curP : f;
+    this.stepT += dt;
+    if (this.ramCool > 0) this.ramCool -= dt;
+    for (const n of Object.values(this.npcs)) n.update(dt, f, this.dialog && this.dialog.npc === n);
+    for (const l of this.loot) l.update(dt);
+    if (this.hqMarker.visible) this.hqMarker.userData.mk.rotation.y += dt * 2;
+    // dialogue
+    if (this.dialog) {
+      const d = this.dialog;
+      const line = d.lines[d.i];
+      g.hud.dialogue(line[0], line[1], d.i < d.lines.length - 1 ? '<b>E</b> continue' : '<b>E</b> ' + (line[2] || 'got it'));
+      if (input.hit('KeyE') || input.hit('Enter') || input.hit('Space')) {
+        d.i++;
+        g.events.emit('talkBlip');
+        if (d.i >= d.lines.length) { this.dialog = null; g.hud.dialogue(null); g.mode = 'foot'; g.events.emit('dialogue', false); d.onDone && d.onDone(); }
+      }
+      return;
+    }
+    const near = (p, r) => p && Math.hypot(p.x - here.x, p.z - here.z) < r;
+    const talkable = (npc) => !g.player.car && near(npc.pos, 3.2);
+    const st = this.step;
+    if (st === 'talkVC' && talkable(this.npcs.vc)) {
+      g.hud.prompt('<b>E</b> Talk to Vance');
+      if (input.hit('KeyE')) this.say(this.npcs.vc, [
+        ['Vance Capitale', 'You\'re the one pitching “agents that pitch agents”? Adorable. No compute, no term sheet.'],
+        ['Vance Capitale', 'Hallucinate Labs just left a GPU on their loading dock. Across the street. <i>I never said that.</i>'],
+        ['Vance Capitale', 'Grab it, lose their security, and get it to your garage. Then we talk valuation.', 'on it'],
+      ], () => this.setStep('grabGPU'));
+    }
+    if ((st === 'grabGPU' || st === 'grabCrate' || st === 'rack') && !g.player.car) {
+      const L = st === 'grabGPU' ? this.dockGPU : st === 'grabCrate' ? this.crate : this.rackLoot;
+      if (L && !L.taken && near(L.pos, 2.6)) {
+        g.hud.prompt('<b>E</b> Grab the GPU');
+        if (input.hit('KeyE')) {
+          L.take(); this.gpus++;
+          g.events.emit('grab');
+          if (st === 'grabGPU') { g.heat.add(2); this.setStep('escape'); g.events.emit('toast', 'GPU ACQUIRED', 'Lab security is on you!'); }
+          if (st === 'grabCrate') { g.heat.add(1); this.setStep('deliver2'); if (this.courier) { this.courier.role = 'traffic'; this.courier = null; } }
+          if (st === 'rack') { g.heat.add(4); this.setStep('deliver3'); g.events.emit('toast', 'ALARM!', 'Heat 4 — drones incoming'); g.events.emit('alarm'); }
+        }
+      }
+    }
+    if (st === 'escape') {
+      if (g.heat.heat <= 0) this.setStep('deliver1');
+      else this.objSub = g.player.car ? (g.heat.anySeen ? 'They see you — <b>corners, alleys, drifts</b> break their sight' : 'Out of sight… heat draining') : 'Get in your car (<b>F</b>) · break line of sight';
+    }
+    const inZone = (p) => near(p, 4.2) && (!g.player.car || Math.abs(g.player.car.speed) < 4);
+    if ((st === 'deliver1' || st === 'deliver2' || st === 'deliver3') && inZone(this.hq)) {
+      if (g.heat.heat > 0) { g.hud.prompt('Lose the heat before you drop it at HQ'); }
+      else if (st === 'deliver1') {
+        this.addCash(50000, 'Seed round: $50,000'); this.advanceStage(); this.setStep('talkAnon');
+      } else if (st === 'deliver2') {
+        this.addCash(120000, 'GPU flip: $120,000'); this.setStep('talkHype');
+      } else {
+        this.addCash(2500000, 'IPO!'); this.advanceStage(); this.setStep('free');
+        g.events.emit('ipo');
+      }
+    }
+    if (st === 'talkAnon' && talkable(this.npcs.anon)) {
+      g.hud.prompt('<b>E</b> Talk to @gpu_whale');
+      if (input.hit('KeyE')) this.say(this.npcs.anon, [
+        ['@gpu_whale', 'ser. a courier van full of datacenter cards is doing laps of SoMa right now. white van. no escort.'],
+        ['@gpu_whale', 'tap it three times and the back doors pop. i\'m just an anon with a feeling. not financial advice.', 'say less'],
+      ], () => { this.startCourier(); this.setStep('ram'); });
+    }
+    if (st === 'ram' && this.courier) this.target = this.courier.curP;
+    if (st === 'talkHype' && talkable(this.npcs.hype)) {
+      g.hud.prompt('<b>E</b> Talk to Blaze');
+      if (input.hit('KeyE')) this.say(this.npcs.hype, [
+        ['Blaze', 'BRO. Demo Day starts in like ninety seconds and my scooter got repo\'d by a robotaxi.'],
+        ['Blaze', 'Get me to the Mosc-1 Center and I\'ll post your startup to my 400k followers. Thread incoming. 🧵', 'let\'s ride'],
+      ], () => {
+        this.demo = this.pickDemo(); this.demoT = 95; this.setStep('demoDay'); this.npcs.hype.group.visible = false; this.passenger = true;
+      });
+    }
+    if (st === 'demoDay') {
+      this.demoT -= dt;
+      this.objSub = `Get there in <span class="num">${Math.max(0, Math.ceil(this.demoT))}</span>s ${g.player.car ? '' : '· get in a car (<b>F</b>)'}`;
+      if (near(this.demo, 6)) {
+        this.addCash(80000, 'Demo Day hype: $80,000');
+        this.crew.push('Blaze'); g.heat.drainMul = 1.6;
+        g.events.emit('toast', 'BLAZE JOINED THE CREW', 'Heat now drains faster');
+        this.npcs.hype.group.visible = true; this.npcs.hype.group.position.set(this.hq.x - 3, this.npcs.hype.group.position.y, this.hq.z + 4);
+        this.setStep('talkRecruiter');
+      } else if (this.demoT <= 0) {
+        g.events.emit('toast', 'TOO LATE', 'Blaze is livetweeting your failure'); this.demoT = 95; this.npcs.hype.group.visible = true; this.setStep('talkHype');
+      }
+    }
+    if (st === 'talkRecruiter' && talkable(this.npcs.recruiter)) {
+      g.hud.prompt('<b>E</b> Talk to Priya');
+      if (input.hit('KeyE')) this.say(this.npcs.recruiter, [
+        ['Priya Poach', 'Your cap table is three GPUs and a dream. Series A investors want a <i>name</i>.'],
+        ['Priya Poach', 'Dr. Ada Doom just rage-quit a frontier lab. She\'s outside the data center, warning pigeons about the singularity.', 'I\'ll find her'],
+      ], async () => { await this.spawnDoomer(); this.setStep('talkDoomer'); });
+    }
+    if (st === 'talkDoomer' && this.npcs.doomer && talkable(this.npcs.doomer)) {
+      g.hud.prompt('<b>E</b> Talk to Dr. Doom');
+      if (input.hit('KeyE')) this.say(this.npcs.doomer, [
+        ['Dr. Ada Doom', 'Let me guess. You want to "move fast". Everyone wants to move fast. Nobody wants to move <i>carefully</i>.'],
+        ['You', 'We\'ll have an off switch. A big red one. Possibly two.'],
+        ['Dr. Ada Doom', '…Fine. But first we need compute. That rack inside has a spare card. Grab it and I\'ll write the safety memo.', 'deal'],
+      ], () => { this.crew.push('Ada'); this.setStep('rack'); });
+    }
+  }
+
+  pickDemo() {
+    const net = this.g.net, s = this.spawn;
+    for (const d of [420, 360, 300]) {
+      for (let k = 0; k < 12; k++) {
+        const a = k * 0.52;
+        const x = this.hq.x + Math.cos(a) * d, z = this.hq.z + Math.sin(a) * d;
+        const n = net.nearestEdge(x, z, 40);
+        if (n && Math.abs(x) < 700 && Math.abs(z) < 1050) return { x: n.qx, z: n.qz, y: groundY(n.qx, n.qz) ?? 5 };
+      }
+    }
+    return { x: s.x, z: s.z, y: 5 };
+  }
+
+  async spawnDoomer() {
+    const g = this.g, fp = g.city.footprints;
+    const dc = fp.filter((f) => f.type === 'data_center');
+    const b = dc.length ? dc[0] : fp[Math.floor(fp.length / 2)];
+    const w = g.net.nearestEdge(b.cx, b.cz, 150);
+    let px = w ? w.qx : b.cx, pz = w ? w.qz : b.cz;
+    if (w) { const sgn = Math.sign((b.cx - w.qx) * -w.dz + (b.cz - w.qz) * w.dx) || 1; px += -w.dz * sgn * (w.e.half + 2.2); pz += w.dx * sgn * (w.e.half + 2.2); }
+    this.npcs.doomer = await NPC.create(g.scene, CAST.doomer, px, pz, 0);
+    const rx = px + (w ? w.dx * 6 : 3), rz = pz + (w ? w.dz * 6 : 3);
+    this.rackLoot = await Loot.create(g.scene, rx, rz, { pallet: true });
+    this.loot.push(this.rackLoot);
+    this.rackLoot.taken = false;
+  }
+
+  onCaptured() {
+    const g = this.g;
+    const lost = Math.round(this.cash * 0.2);
+    this.cash -= lost;
+    if (this.step === 'escape' || this.step === 'deliver1') { this.gpus = Math.max(0, this.gpus - 1); this.setStep('grabGPU'); }
+    else if (this.step === 'deliver2') { this.gpus = Math.max(0, this.gpus - 1); this.crate.respawn(); this.setStep('grabCrate'); }
+    else if (this.step === 'deliver3') { this.gpus = Math.max(0, this.gpus - 1); this.rackLoot.respawn(); this.setStep('rack'); }
+    g.events.emit('toast', 'BUSTED', lost ? `Security fined you $${lost.toLocaleString('en-US')}` : 'They took the GPU back');
+  }
+}

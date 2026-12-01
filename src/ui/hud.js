@@ -1,0 +1,86 @@
+// Edge HUD (<= 15% of the screen): objective top-left, cash/heat top-right, minimap bottom-left,
+// fading prompts, dialogue subtitles, capture gauge, off-screen objective arrows.
+import * as THREE from 'three';
+
+const $ = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; };
+
+export class HUD {
+  constructor() {
+    this.root = $(`<div id="hud">
+      <div id="obj"><div class="stage"></div><div class="text"></div><div class="sub"></div></div>
+      <div id="stats"><div class="cash num">$0</div><div class="gpus num"></div><div class="heat"></div></div>
+      <div id="mini"><canvas width="344" height="344"></canvas></div>
+      <div id="prompt"></div><div id="toast"></div>
+      <div id="dlg"><div class="who"></div><div class="line"></div><div class="opts"></div></div>
+      <div id="gaugeLbl">GETTING CAUGHT</div><div id="gauge"><div></div></div>
+      <div id="speedo" class="num"></div><div id="radio"></div><div id="flash"></div>
+      <div id="title"><div class="t">GRAND THEFT <span>GPU</span></div><div class="k">WASD move · Mouse look · E interact · Click to capture mouse</div></div>
+    </div>`);
+    document.body.appendChild(this.root);
+    const q = (s) => this.root.querySelector(s);
+    this.el = { stage: q('#obj .stage'), text: q('#obj .text'), sub: q('#obj .sub'), cash: q('#stats .cash'), gpus: q('#stats .gpus'), heat: q('#stats .heat'),
+      prompt: q('#prompt'), toast: q('#toast'), dlg: q('#dlg'), who: q('#dlg .who'), line: q('#dlg .line'), opts: q('#dlg .opts'),
+      gauge: q('#gauge'), gaugeBar: q('#gauge div'), gaugeLbl: q('#gaugeLbl'), speedo: q('#speedo'), radio: q('#radio'), flash: q('#flash'), title: q('#title'), mini: q('#mini canvas') };
+    this.mctx = this.el.mini.getContext('2d');
+    this.promptT = 0; this.toastT = 0; this.cache = {};
+    this.arrows = [];
+    this.titleT = 6;
+  }
+  set(key, el, val, prop = 'textContent') { if (this.cache[key] !== val) { this.cache[key] = val; el[prop] = val; } }
+  objective(stage, text, sub = '') { this.set('st', this.el.stage, stage); this.set('ot', this.el.text, text, 'innerHTML'); this.set('os', this.el.sub, sub, 'innerHTML'); }
+  stats(cash, gpus, heat, flashing) {
+    this.set('cash', this.el.cash, '$' + Math.round(cash).toLocaleString('en-US'));
+    this.set('gpus', this.el.gpus, gpus > 0 ? `GPUs ${gpus}` : '');
+    const h = Math.max(0, Math.min(5, Math.ceil(heat)));
+    let s = ''; for (let i = 0; i < 5; i++) s += `<span class="${i < h ? 'on' : 'off'}">★</span>`;
+    this.set('heat', this.el.heat, s, 'innerHTML');
+    this.el.heat.classList.toggle('flash', !!flashing && h > 0);
+  }
+  prompt(html, t = 0.15) { this.set('pr', this.el.prompt, html, 'innerHTML'); this.promptT = t; }
+  toast(big, small = '', t = 2.6) { this.set('to', this.el.toast, `${big}${small ? `<span class="small">${small}</span>` : ''}`, 'innerHTML'); this.toastT = t; }
+  dialogue(who, line, opts = '') {
+    if (!who) { this.el.dlg.style.opacity = 0; return; }
+    this.set('dw', this.el.who, who); this.set('dl', this.el.line, line, 'innerHTML'); this.set('do', this.el.opts, opts, 'innerHTML');
+    this.el.dlg.style.opacity = 1;
+  }
+  gauge(v) {
+    const on = v > 0.001;
+    this.el.gauge.style.opacity = on ? 1 : 0; this.el.gaugeLbl.style.opacity = on ? 1 : 0;
+    this.el.gaugeBar.style.width = (v * 100).toFixed(1) + '%';
+  }
+  speedo(kmh) {
+    if (kmh === null) { this.el.speedo.style.opacity = 0; return; }
+    this.el.speedo.style.opacity = 1;
+    this.set('sp', this.el.speedo, `${String(Math.round(kmh)).padStart(3, ' ')}<small>MPH</small>`, 'innerHTML');
+  }
+  radio(text) { this.set('rd', this.el.radio, text); this.el.radio.style.opacity = 1; this.radioT = 3; }
+  barrierFlash() { this.el.flash.style.opacity = 1; this.flashT = 0.35; }
+  update(dt) {
+    this.promptT -= dt; this.toastT -= dt; this.titleT -= dt;
+    this.el.prompt.style.opacity = this.promptT > 0 ? 1 : 0;
+    this.el.toast.style.opacity = this.toastT > 0 ? 1 : 0;
+    if (this.titleT < 0 && this.el.title.style.opacity !== '0') this.el.title.style.opacity = 0;
+    if (this.radioT !== undefined && (this.radioT -= dt) < 0) this.el.radio.style.opacity = 0;
+    if (this.flashT !== undefined && (this.flashT -= dt) < 0) this.el.flash.style.opacity = 0;
+  }
+  hideTitle() { this.titleT = Math.min(this.titleT, 0.5); }
+
+  // off-screen arrow pointing to a world target (objective); hidden when on screen
+  arrow(i, cam, pos, color = '#B6F03C') {
+    if (!this.arrows[i]) { const a = document.createElement('div'); a.className = 'arrow'; this.root.appendChild(a); this.arrows[i] = a; }
+    const a = this.arrows[i];
+    if (!pos) { a.style.display = 'none'; return; }
+    const v = new THREE.Vector3(pos.x, pos.y, pos.z).project(cam);
+    const behind = v.z > 1;
+    if (!behind && Math.abs(v.x) < 0.92 && Math.abs(v.y) < 0.88) { a.style.display = 'none'; return; }
+    let x = v.x, y = v.y;
+    if (behind) { x = -x; y = -y; }
+    const ang = Math.atan2(x, y);
+    const r = 0.86, k = r / Math.max(Math.abs(Math.sin(ang)), Math.abs(Math.cos(ang)));
+    const sx = (Math.sin(ang) * k * 0.5 + 0.5) * window.innerWidth, sy = (-Math.cos(ang) * k * 0.5 + 0.5) * window.innerHeight;
+    a.style.display = 'block';
+    a.style.borderBottomColor = color;
+    a.style.left = sx - 9 + 'px'; a.style.top = sy - 8 + 'px';
+    a.style.transform = `rotate(${ang}rad)`;
+  }
+}

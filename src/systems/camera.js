@@ -19,6 +19,8 @@ export class CameraRig {
     this.pos = new THREE.Vector3(); this.lookAt = new THREE.Vector3();
     this.ball = null; this.fov = 62; this.twoShot = null; this.inited = false;
   }
+  // positive movementX turns the view right (yaw decreases with our forward = (sin, cos) convention)
+  static yawDelta(dx) { return -dx * TUNE.mouseSens; }
   shake(amp, dur = 0.3) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.min(0.3, Math.max(this.shakeT, dur)); }
 
   castArm(px, py, pz, dx, dy, dz, maxLen) {
@@ -31,7 +33,7 @@ export class CameraRig {
   update(dt, target, ctx) {
     // ctx: { mode:'foot'|'drive'|'talk', heading, speed, other }
     const sens = TUNE.mouseSens;
-    this.yaw -= input.mouseDX * sens;
+    this.yaw += CameraRig.yawDelta(input.mouseDX);
     this.pitch = clamp(this.pitch + input.mouseDY * sens, -0.35, 1.1);
     if (ctx.mode === 'drive') {
       // auto-align behind the car heading when not looking around

@@ -1,0 +1,93 @@
+// Game feel glue: every key verb gets sound + visual feedback within 100 ms; HUD/minimap refresh;
+// crash detection (speed loss), drift squeal/smoke, ram collisions, capture hitstop.
+import * as THREE from 'three';
+import { phys } from '../core/physics.js';
+
+export function wireFeedback(game) {
+  const { hud, audio, fx, events } = game;
+  const M = game.missions;
+  const lastVel = new Map();
+  const byCollider = () => { const m = new Map(); for (const v of game.vehicles) m.set(v.collider.handle, v); return m; };
+
+  events.on('toast', (a, b) => hud.toast(a, b || ''));
+  events.on('grab', () => { audio.play('chime', 0.8); audio.play('pop', 0.7); fx.gpuPop(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 1.2, game.founder.cur.z)); game.rig.shake(0.06, 0.15); });
+  events.on('cash', (n, why) => { audio.play('cash', 0.8); fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 1.5, game.founder.cur.z)); hud.toast('+$' + n.toLocaleString('en-US'), why); });
+  events.on('stage', (name) => { setTimeout(() => hud.toast(name === 'IPO' ? 'YOU RANG THE BELL' : 'STAGE: ' + name, name === 'IPO' ? 'Grand Theft GPU — IPO complete' : 'Your startup levelled up', 3.5), 2700); });
+  events.on('talkBlip', () => audio.play('blip', 0.4));
+  events.on('enterCar', (car) => { audio.play('start', 0.5); if (audio.ctx && !audio.radioSrc && audio.station !== 4) { const n = audio.setRadio(audio.station); if (n) hud.radio('RADIO · ' + n + '   (Q to switch)'); } });
+  events.on('exitCar', () => audio.play('blip', 0.3));
+  events.on('reset', () => { audio.play('blip', 0.5); hud.toast('BACK ON THE ROAD', ''); });
+  events.on('ram', (n) => { audio.play('metal', 0.9); game.rig.shake(0.25, 0.3); hud.toast(`HIT ${n}/3`, n < 3 ? 'Again!' : ''); });
+  events.on('alarm', () => audio.play('alarm', 0.6));
+  events.on('heatLost', () => { hud.toast('HEAT LOST', 'They gave up the chase'); audio.play('chime', 0.6, 1.2); });
+  events.on('pursuerSpawn', () => {});
+  events.on('captured', () => { game.hitstop = 0.18; audio.play('err', 0.8); game.rig.shake(0.3, 0.3); M.onCaptured(); });
+  events.on('ipo', () => { for (let i = 0; i < 4; i++) setTimeout(() => fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 2, game.founder.cur.z)), i * 250); });
+
+  game.feedback = {
+    // fixed step: crash detection + collisions
+    step() {
+      const map = byCollider();
+      phys.events.drainCollisionEvents((h1, h2, started) => {
+        if (!started) return;
+        const a = map.get(h1), b = map.get(h2);
+        if (a && b) {
+          const va = a.body.linvel(), vb = b.body.linvel();
+          const rel = Math.hypot(va.x - vb.x, va.z - vb.z);
+          M.onCollision(a, b, rel);
+        }
+      });
+      const car = game.player.car;
+      if (car) {
+        const v = car.body.linvel();
+        const sp = Math.hypot(v.x, v.z);
+        const prev = lastVel.get(car) ?? sp;
+        const drop = prev - sp;
+        if (drop > 3.2 && prev > 5) {
+          const amp = Math.min(0.45, drop * 0.03);
+          game.rig.shake(amp, 0.3);
+          audio.play(drop > 9 ? 'bigcrash' : 'crash', Math.min(1, 0.3 + drop * 0.06));
+          const p = car.curP, h = car.heading();
+          fx.sparks(new THREE.Vector3(p.x + Math.sin(h) * 2.2, p.y + 0.6, p.z + Math.cos(h) * 2.2), 18 + Math.round(drop * 2));
+        }
+        lastVel.set(car, sp);
+      }
+    },
+    frame(dt) {
+      const car = game.player.car, f = game.founder;
+      // prompts
+      if (!car && game.mode === 'foot' && !game.player.entering) {
+        const c = game.player.nearestCar(3.5);
+        if (c) hud.prompt('<b>F</b> Get in');
+      }
+      if (car && game.player.stuckT > 1.2) hud.prompt('<b>R</b> Back onto the road');
+      // drift feedback
+      if (car && car.ctrl.drift && Math.abs(car.speed) > 6 && car.slip > 0.2) {
+        const p = car.curP, h = car.heading();
+        fx.smoke(new THREE.Vector3(p.x - Math.sin(h) * 1.8, p.y + 0.3, p.z - Math.cos(h) * 1.8));
+      }
+      hud.speedo(car ? Math.abs(car.speed) * 2.237 : null);
+      hud.objective(M.stageName(), M.objText, M.objSub);
+      hud.stats(M.cash, M.gpus, game.heat.heat, game.heat.anySeen);
+      hud.gauge(game.heat.gauge);
+      hud.update(dt);
+      // off-screen objective arrow
+      const t = M.target;
+      hud.arrow(0, game.camera, t ? { x: t.x, y: (t.y ?? f.cur.y) + 1.5, z: t.z } : null);
+      // minimap
+      const icons = [];
+      if (t) icons.push({ x: t.x, z: t.z, color: '#B6F03C', shape: 'diamond', size: 9 });
+      for (const v of game.heat.pursuers) icons.push({ x: v.curP.x, z: v.curP.z, color: v.seen ? '#FF5A5F' : '#C98A8C', size: 7 });
+      if (game.parkedCar && !car) icons.push({ x: game.parkedCar.curP.x, z: game.parkedCar.curP.z, color: '#9B6BFF', size: 6 });
+      icons.push({ x: M.hq.x, z: M.hq.z, color: '#FFF4E0', shape: 'diamond', size: 6 });
+      const fpos = car ? car.curP : f.cur;
+      const heading = car ? car.heading() : f.yaw;
+      icons.playerRel = -(heading - game.rig.yaw);
+      game.minimap.draw(fpos.x, fpos.z, game.rig.yaw, icons);
+      // audio
+      let near = 0;
+      for (const v of game.heat.pursuers) near = Math.max(near, 1 - Math.min(1, Math.hypot(v.curP.x - fpos.x, v.curP.z - fpos.z) / 120));
+      audio.update(dt, { driving: !!car, speed: car ? car.speed : 0, throttle: car ? car.ctrl.throttle : 0, slip: car ? car.slip : 0, heat: game.heat.heat, nearPursuer: near, dialogue: !!M.dialog, footSpeed: car ? 0 : f.speed });
+    },
+  };
+}

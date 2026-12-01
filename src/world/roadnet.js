@@ -200,6 +200,46 @@ export class RoadNet {
     return { e, dir: e.from === n ? 1 : -1 };
   }
 
+  nodePos(n) { const p = this.nodes.get(n); return p ? { x: p[0], y: p[1], z: p[2] } : null; }
+  nearestNode(x, z) {
+    const n = this.nearestEdge(x, z, 80);
+    if (!n) return null;
+    return n.s < n.e.len / 2 ? n.e.from : n.e.to;
+  }
+  // A* over the street graph (pursuers may ignore one-way rules). Returns an array of {x,z} points.
+  route(x0, z0, x1, z1, maxIter = 4000) {
+    const a = this.nearestEdge(x0, z0, 80), b = this.nearestEdge(x1, z1, 80);
+    if (!a || !b) return null;
+    const start = a.s < a.e.len / 2 ? a.e.from : a.e.to;
+    const goals = new Set([b.e.from, b.e.to]);
+    const open = new Map([[start, 0]]), g = new Map([[start, 0]]), came = new Map();
+    const h = (n) => { const p = this.nodePos(n); return p ? Math.hypot(p.x - x1, p.z - z1) : 0; };
+    let found = null, it = 0;
+    while (open.size && it++ < maxIter) {
+      let cur = null, best = Infinity;
+      for (const [n, f] of open) if (f < best) { best = f; cur = n; }
+      open.delete(cur);
+      if (goals.has(cur)) { found = cur; break; }
+      for (const e of this.adj.get(cur) || []) {
+        const nb = e.from === cur ? e.to : e.from;
+        const ng = g.get(cur) + e.len;
+        if (ng < (g.get(nb) ?? Infinity)) { g.set(nb, ng); came.set(nb, { n: cur, e }); open.set(nb, ng + h(nb)); }
+      }
+    }
+    if (!found) return null;
+    const pts = [];
+    let n = found;
+    while (came.has(n)) {
+      const { n: prev, e } = came.get(n);
+      const seq = e.from === prev ? e.pts : [...e.pts].reverse();
+      for (let i = seq.length - 1; i >= 1; i--) pts.push({ x: seq[i].x, z: seq[i].z });
+      n = prev;
+    }
+    pts.reverse();
+    pts.push({ x: x1, z: z1 });
+    return pts;
+  }
+
   randomLaneSpot(rnd = Math.random) {
     for (let k = 0; k < 50; k++) {
       const e = this.edges[Math.floor(rnd() * this.edges.length)];

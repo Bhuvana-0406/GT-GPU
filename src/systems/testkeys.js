@@ -1,23 +1,72 @@
-// Test-mode setup keys (?test=1 only). They place position/state only — never tuning.
+// Test-mode setup keys (?test=1 only). They place position/state only — never tuning, assists or pursuer softening.
 import { input } from '../core/input.js';
 import { groundY } from '../core/physics.js';
+import { Vehicle } from '../entities/vehicle.js';
 
 export function setupTestKeys(game) {
   const net = game.net;
-  const place = (name, fn) => { try { fn(); console.log('TEST ' + name); } catch (e) { console.warn(e); } };
-  input.onKey((code) => {
-    if (code === 'Digit1') place('parked car on long straight', () => {
-      // 2nd Street long straight (Howard -> Folsom block)
-      const n = net.nearestEdge(140, 45, 40);
-      const p = net.lanePose(n.e, 1, net.lanesFor(n.e, 1) - 1, n.s, {});
+  const log = (s) => console.log('TEST ' + s);
+  const putInCar = (car, x, z, yaw) => {
+    if (game.player.car) game.player.exitCar();
+    car.teleport(x, z, yaw);
+    game.player.enterCar(car);
+  };
+  // pose on a street edge nearest (x,z), heading toward (hx,hz)
+  const lanePoseToward = (x, z, hx, hz, back) => {
+    const n = net.nearestEdge(x, z, 40);
+    const fwd = (hx - x) * n.dx + (hz - z) * n.dz >= 0;
+    const dir = n.e.oneway ? 1 : fwd ? 1 : -1;
+    const s = (dir > 0 ? n.s : n.e.len - n.s) - (back || 0);
+    return net.lanePose(n.e, dir, net.lanesFor(n.e, dir) - 1, Math.max(1, s), {});
+  };
+  input.onKey(async (code) => {
+    if (code === 'Digit1') {
+      // founder beside the parked car on the long 2nd Street straight (Tehama -> Folsom), facing SE
+      const p = lanePoseToward(130, 38, 300, 210);
       const car = game.parkedCar;
       if (game.player.car) game.player.exitCar();
+      const off = 0.9; p.x += -p.fz * off; p.z += p.fx * off;
       car.teleport(p.x, p.z, Math.atan2(p.fx, p.fz));
-      const dx = -p.fz * -3, dz = p.fx * -3;
-      const fx = p.x + dx, fz = p.z + dz;
+      const fx = p.x + -p.fz * 2.8 - p.fx * 1.5, fz = p.z + p.fx * 2.8 - p.fz * 1.5;
       game.founder.teleport(fx, groundY(fx, fz) ?? p.y, fz, Math.atan2(p.fx, p.fz));
       game.rig.yaw = Math.atan2(p.fx, p.fz);
-    });
+      log('1 parked car on long straight');
+    }
+    if (code === 'Digit2') {
+      // medium-heat wheeled chase: in the car on 2nd St, ~50 m before the wide Folsom intersection (90 deg)
+      const inter = { x: 197.96, z: 103.34 };
+      const p = lanePoseToward(162, 68, inter.x, inter.z);
+      putInCar(game.parkedCar, p.x, p.z, Math.atan2(p.fx, p.fz));
+      game.rig.yaw = Math.atan2(p.fx, p.fz);
+      game.heat.heat = 2.5; game.heat.unseenT = 0;
+      for (const back of [38, 55]) {
+        const q = { x: p.x - p.fx * back, z: p.z - p.fz * back };
+        const v = await Vehicle.create(game.scene, 'suv', q.x, q.z, Math.atan2(p.fx, p.fz), { paint: 0x2E2A44, role: 'pursuer' });
+        game.heat.adopt(v);
+      }
+      log('2 medium-heat chase 50 m before Folsom St');
+    }
+    if (code === 'Digit3') {
+      // Tier 3: jump the story to the courier takedown, in the car near HQ
+      const M = game.missions;
+      if (M.step === 'talkVC' || M.step === 'grabGPU' || M.step === 'escape' || M.step === 'deliver1') { M.gpus = 1; M.cash += 50000; M.stage = 1; }
+      const p = lanePoseToward(M.hq.x, M.hq.z, M.hq.x + 50, M.hq.z);
+      putInCar(game.parkedCar, p.x, p.z, Math.atan2(p.fx, p.fz));
+      game.heat.heat = 0;
+      M.showCrew();
+      await M.startCourier(); M.setStep('ram');
+      log('3 courier takedown');
+    }
+    if (code === 'Digit4') {
+      // Tier 3: demo-day run setup (talk to Blaze next to HQ)
+      const M = game.missions;
+      M.stage = Math.max(M.stage, 1); M.showCrew();
+      if (game.player.car) game.player.exitCar();
+      const h = M.npcs.hype.pos;
+      game.founder.teleport(h.x + 2, groundY(h.x + 2, h.z) ?? h.y, h.z, 0);
+      M.setStep('talkHype');
+      log('4 demo day');
+    }
     if (code === 'Digit0' && game.selftest) game.selftest();
   });
 }

@@ -1,0 +1,133 @@
+// Tech-Twitter archetype NPCs (Rocketbox avatars playing rocketbox-motions talk/gesture clips),
+// small floating markers, and the GPU loot pickup.
+import * as THREE from 'three';
+import { Avatar } from './avatar.js';
+import { makeContactShadow } from './shadowblob.js';
+import { loadGLTF } from '../core/assets.js';
+import { toonifyObject } from '../core/toon.js';
+import { phys, G, groups, ALL, groundY } from '../core/physics.js';
+
+const markerGeo = new THREE.OctahedronGeometry(0.16, 0);
+export function makeMarker(color = 0xB6F03C) {
+  const m = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.6) }));
+  m.scale.y = 1.5;
+  m.userData.marker = true;
+  return m;
+}
+
+function labelSprite(text, color = '#3EE6FF') {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+  const g = c.getContext('2d');
+  g.font = '600 44px Rajdhani, sans-serif';
+  const w = Math.min(500, g.measureText(text).width + 36);
+  g.fillStyle = 'rgba(29,27,58,0.78)'; g.fillRect((512 - w) / 2, 14, w, 64);
+  g.fillStyle = color; g.fillRect((512 - w) / 2, 14, 5, 64);
+  g.fillStyle = '#FFF4E0'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 47);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true }));
+  s.scale.set(1.9, 0.36, 1);
+  return s;
+}
+
+export class NPC {
+  static async create(scene, def, x, z, yaw) {
+    const n = new NPC();
+    n.def = def;
+    n.avatar = await Avatar.create(def.avatar, { tint: def.tint || null });
+    await n.avatar.setIdle(def.idle);
+    n.group = new THREE.Group();
+    n.group.add(n.avatar.root, makeContactShadow(0.8, 0.8));
+    const gy = groundY(x, z, 300) ?? 5;
+    n.group.position.set(x, gy, z);
+    n.group.rotation.y = yaw;
+    n.baseYaw = yaw;
+    n.label = labelSprite(def.name, def.color);
+    n.label.position.y = 2.25;
+    n.group.add(n.label);
+    n.marker = makeMarker(0xB6F03C);
+    n.marker.position.y = 2.6;
+    n.group.add(n.marker);
+    n.marker.visible = false;
+    scene.add(n.group);
+    // a static capsule so the founder can't walk through them (and they stay off lanes)
+    const R = phys.R;
+    n.body = phys.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x, gy + 0.9, z));
+    phys.world.createCollider(R.ColliderDesc.capsule(0.6, 0.28).setCollisionGroups(groups(G.PROP, ALL)), n.body);
+    n.talkT = 0; n.facing = yaw;
+    return n;
+  }
+  get pos() { return this.group.position; }
+  update(dt, founderPos, talking) {
+    const p = this.group.position;
+    const d = Math.hypot(founderPos.x - p.x, founderPos.z - p.z);
+    // turn toward the founder when close
+    const want = d < 7 ? Math.atan2(founderPos.x - p.x, founderPos.z - p.z) : this.baseYaw;
+    let diff = want - this.facing; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+    this.facing += diff * Math.min(1, dt * 4);
+    this.group.rotation.y = this.facing;
+    if (talking && !this.talking) this.avatar.playGesture(this.def.talk);
+    if (!talking && this.talking) this.avatar.playGesture(null, false);
+    this.talking = talking;
+    this.avatar.tickGesture(dt);
+    if (d < 120) this.avatar.updateLoco(0, dt);
+    this.label.visible = d < 16;
+    this.marker.position.y = 2.6 + Math.sin(performance.now() * 0.004) * 0.08;
+    this.marker.rotation.y += dt * 2;
+  }
+}
+
+let gpuProto = null;
+export async function makeGPU() {
+  if (!gpuProto) {
+    const g = await loadGLTF('gpu/graphics-card-light.glb');
+    gpuProto = g.scene;
+    toonifyObject(gpuProto, { rim: true });
+    gpuProto.traverse((o) => {
+      if (o.isMesh && /light_strip|rgb/i.test(o.name)) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0x3EE6FF); o.material.emissiveIntensity = 2.5; o.userData.rgb = true; }
+    });
+  }
+  const obj = gpuProto.clone(true);
+  obj.scale.setScalar(2.2);
+  return obj;
+}
+
+// A GPU pickup: glowing card on a pallet, bobbing, with fans spinning.
+export class Loot {
+  static async create(scene, x, z, { pallet = true, label = 'GPU' } = {}) {
+    const l = new Loot();
+    l.group = new THREE.Group();
+    const gy = groundY(x, z, 300) ?? 5;
+    l.group.position.set(x, gy, z);
+    if (pallet) {
+      const pg = await loadGLTF('usdcraft-props/pallet.glb').catch(() => null);
+      if (pg) { const p = pg.scene.clone(true); toonifyObject(p); l.group.add(p); }
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.7), new THREE.MeshLambertMaterial({ color: 0xC9A85C }));
+      toonifyObject(crate); crate.position.y = 0.42; crate.castShadow = true; l.group.add(crate);
+    }
+    l.card = await makeGPU();
+    l.card.position.y = pallet ? 1.0 : 0.6;
+    l.group.add(l.card);
+    l.marker = makeMarker(0x3EE6FF); l.marker.position.y = 1.75; l.group.add(l.marker);
+    l.group.add(makeContactShadow(1.3, 1.1));
+    scene.add(l.group);
+    l.taken = false; l.t = Math.random() * 5; l.label = label;
+    return l;
+  }
+  get pos() { return this.group.position; }
+  update(dt) {
+    if (this.taken) return;
+    this.t += dt;
+    this.card.rotation.y += dt * 0.9;
+    this.card.position.y = (this.card.userData.baseY ??= this.card.position.y) + Math.sin(this.t * 2.2) * 0.06;
+    this.card.traverse((o) => { if (/fan.*rotor/i.test(o.name)) o.rotation.y += dt * 20; if (o.userData.rgb) o.material.emissive.setHSL((this.t * 0.2) % 1, 0.9, 0.55); });
+    this.marker.position.y = 1.75 + Math.sin(this.t * 3) * 0.07;
+  }
+  take() {
+    this.taken = true;
+    // pop: quick scale-up then vanish
+    const g = this.card; let t = 0;
+    const tick = () => { t += 0.016; g.scale.setScalar(2.2 * (1 + t * 3)); g.position.y += 0.05; if (t < 0.18) requestAnimationFrame(tick); else this.group.visible = false; };
+    tick();
+  }
+  respawn() { this.taken = false; this.group.visible = true; this.card.scale.setScalar(2.2); }
+}

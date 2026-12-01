@@ -43,11 +43,15 @@ class OutlinePass extends Pass {
           float grad = abs(dr - dl) + abs(du - dd) + 1e-7;
           float crease = smoothstep(0.35, 0.8, lap / grad) * (1.0 - smoothstep(25.0, 90.0, zc));
           float e = max(sil, crease * 0.75);
+          // no ink around screen-door faded occluders (they write alpha 0)
+          float am = min(min(texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).a, texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).a), min(texture2D(tDiffuse, vUv - vec2(0.0, px.y)).a, texture2D(tDiffuse, vUv + vec2(0.0, px.y)).a));
+          am = min(am, col.a);
+          if (am < 0.5) e = 0.0;
           e *= 1.0 - smoothstep(140.0, 420.0, zc);
           if (dc >= 0.99999 && zmin > uFar * 0.9) e = 0.0;
           vec3 ink = mix(col.rgb * 0.28, uInk, 0.55);
           col.rgb = mix(col.rgb, ink, e * 0.9);
-          gl_FragColor = col;
+          gl_FragColor = vec4(col.rgb, 1.0);
         }`,
       depthTest: false, depthWrite: false,
     });

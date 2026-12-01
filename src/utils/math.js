@@ -17,3 +17,16 @@ export function seeded(seed) {
   return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
 }
 export function distXZ(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
+// De-quantize a geometry (KHR_mesh_quantization / meshopt) so transforms don't clamp normalized ints.
+import { BufferAttribute as BA } from 'three';
+export function floatGeometry(src) {
+  const g = src.index ? src.toNonIndexed() : src.clone();
+  for (const name of ['position', 'normal']) {
+    const a = g.attributes[name];
+    if (!a) continue;
+    const out = new Float32Array(a.count * 3);
+    for (let i = 0; i < a.count; i++) { out[i * 3] = a.getX(i); out[i * 3 + 1] = a.getY(i); out[i * 3 + 2] = a.getZ(i); }
+    g.setAttribute(name, new BA(out, 3));
+  }
+  return g;
+}

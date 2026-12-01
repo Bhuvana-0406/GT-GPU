@@ -2,11 +2,12 @@
 // Rapier dynamic chassis + DynamicRayCastVehicleController, candy toon paint, night lights.
 import * as THREE from 'three';
 import { loadGLTF } from '../core/assets.js';
-import { toonify } from '../core/toon.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toonify, OCCLUDER_FADE } from '../core/toon.js';
 import { phys, G, groups, ALL, groundY } from '../core/physics.js';
 import { TUNE } from '../core/config.js';
 import { makeContactShadow } from './shadowblob.js';
-import { clamp } from '../utils/math.js';
+import { clamp, floatGeometry } from '../utils/math.js';
 
 export const CAR_MODELS = {
   suv: { url: 'vehicles-quaternius/objects/cars__SUV/cars__SUV.glb', paint: /^white$/i, wheel: /wheel/i },
@@ -18,33 +19,77 @@ export const CAR_MODELS = {
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
 const templates = new Map();
 
-function paintMaterial(color) {
-  const m = new THREE.MeshLambertMaterial({ color });
+// One toon program for every car: aKind 0 trim (vertex colour), 1 paint, 2 glass, 3 headlight, 4 taillight.
+function carMaterial(paint) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.userData.uPaint = { value: new THREE.Color(paint) };
+  m.userData.uBrake = { value: 0 };
   return toonify(m, {
-    key: 'paint', rim: true,
+    key: 'car', rim: true,
     hooks: {
-      uniforms: { uSunView: SUN_VIEW },
-      fragPars: 'uniform vec3 uSunView;',
+      uniforms: { uSunView: SUN_VIEW, uPaint: m.userData.uPaint, uBrake: m.userData.uBrake },
+      vertPars: 'attribute float aKind; varying float vKind;' + OCCLUDER_FADE.vertPars,
+      vertBegin: 'vKind = aKind;',
+      tail: OCCLUDER_FADE.tail,
+      vertWorld: OCCLUDER_FADE.vertWorld,
+      fragPars: 'uniform vec3 uSunView; uniform vec3 uPaint; uniform float uBrake; varying float vKind;' + OCCLUDER_FADE.fragPars,
+      afterColor: (m.userData.player ? '' : OCCLUDER_FADE.afterColor) + `
+        if (vKind > 0.5 && vKind < 1.5) diffuseColor.rgb = uPaint;
+        else if (vKind > 1.5 && vKind < 2.5) diffuseColor.rgb = vec3(0.16, 0.17, 0.27);
+        else if (vKind > 2.5 && vKind < 3.5) diffuseColor.rgb = vec3(0.95, 0.92, 0.8);
+        else if (vKind > 3.5) diffuseColor.rgb = vec3(0.6, 0.08, 0.1);`,
+      emissive: `
+        if (vKind > 2.5 && vKind < 3.5) totalEmissiveRadiance += vec3(1.0, 0.88, 0.62) * (0.15 + uNight * 3.2);
+        if (vKind > 3.5) totalEmissiveRadiance += vec3(1.0, 0.12, 0.15) * (0.2 + uBrake * 2.6 + uNight * 1.3);`,
       beforeOutput: `{
         vec3 V = normalize(vViewPosition);
         vec3 R = reflect(-V, normalize(normal));
         float s = dot(R, normalize(uSunView));
-        float band = step(0.93, s) * 0.55 + step(0.985, s) * 0.45;
-        float sky = step(0.55, normalize(normal).y * 0.5 + 0.5) * 0.08;
-        outgoingLight += (band * (1.0 - uNight) + sky) * vec3(1.0, 0.93, 0.85) * 0.6;
+        float isPaint = step(0.5, vKind) * (1.0 - step(2.5, vKind));
+        float band = step(0.9, s) * 0.5 + step(0.975, s) * 0.5;
+        float sky = step(0.62, R.y * 0.5 + 0.5) * 0.10;
+        outgoingLight += isPaint * (band * (1.0 - uNight * 0.7) + sky) * vec3(1.0, 0.94, 0.86) * 0.55;
       }`,
     },
   });
 }
 
-function stdToToon(m, kind) {
-  const n = new THREE.MeshLambertMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: m.map || null });
+function kindOf(m, def) {
   const name = (m.name || '').toLowerCase();
-  let key = 'car';
-  if (/window|glass/.test(name)) { n.color.set(0x3A3F5C); key = 'carglass'; }
-  if (/headlight|light/.test(name) && !/tail/.test(name)) { n.color.set(0xFFF1D6); n.emissive = new THREE.Color(0xFFE6B0); n.emissiveIntensity = 0.2; n.userData.head = true; key = 'carhead'; }
-  if (/tail/.test(name)) { n.color.set(0xC8323A); n.emissive = new THREE.Color(0xFF2A3A); n.emissiveIntensity = 0.3; n.userData.tail = true; key = 'cartail'; }
-  return toonify(n, { key, rim: true });
+  if (def.paint.test(m.name || '')) return 1;
+  if (/window|glass/.test(name)) return 2;
+  if (/tail/.test(name)) return 4;
+  if (/headlight|light/.test(name)) return 3;
+  return 0;
+}
+
+// Bake a list of meshes (world matrices relative to `rel`) into one geometry with colour + aKind.
+function bake(list, def, rel) {
+  const parts = [];
+  const inv = new THREE.Matrix4().copy(rel).invert();
+  for (const o of list) {
+    const mats = [].concat(o.material);
+    const geo = o.geometry;
+    const groupsList = geo.groups.length ? geo.groups : [{ start: 0, count: geo.index ? geo.index.count : geo.attributes.position.count, materialIndex: 0 }];
+    const ng = floatGeometry(geo).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    if (!ng.attributes.normal) ng.computeVertexNormals();
+    const n = ng.attributes.position.count;
+    const col = new Float32Array(n * 3), kind = new Float32Array(n);
+    for (const gr of groupsList) {
+      const m = mats[gr.materialIndex] || mats[0];
+      const c = (m.color ? m.color.clone() : new THREE.Color(1, 1, 1));
+      if (m.map) c.multiplyScalar(0.8);
+      const k = kindOf(m, def);
+      for (let i = gr.start; i < Math.min(n, gr.start + gr.count); i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; kind[i] = k; }
+    }
+    for (const key of Object.keys(ng.attributes)) if (!['position', 'normal'].includes(key)) ng.deleteAttribute(key);
+    ng.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    ng.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
+    parts.push(ng);
+  }
+  const g = mergeGeometries(parts, false);
+  g.computeBoundingSphere();
+  return g;
 }
 
 async function loadTemplate(kind) {
@@ -54,56 +99,31 @@ async function loadTemplate(kind) {
     const g = await loadGLTF(def.url);
     const root = g.scene.clone(true);
     root.updateMatrixWorld(true);
-    const wheels = [], bodyBox = new THREE.Box3();
+    const wheels = [], bodyBox = new THREE.Box3(), bodies = [];
     root.traverse((o) => {
       if (!o.isMesh) return;
       const box = new THREE.Box3().setFromObject(o);
       if (def.wheel.test(o.name) || def.wheel.test(o.parent?.name || '')) wheels.push({ o, box });
-      else bodyBox.union(box);
+      else { bodyBox.union(box); bodies.push(o); }
     });
     const size = bodyBox.getSize(new THREE.Vector3());
-    // wheel centres per quadrant; split axle-pair meshes
-    const fronts = wheels.filter((w) => w.box.getCenter(new THREE.Vector3()).z > 0);
-    let r = 0.33, wwid = 0.25;
-    if (fronts.length) {
-      const fb = fronts.reduce((b, w) => b.union(w.box), new THREE.Box3());
-      const one = fronts.filter((w) => w.box.getCenter(new THREE.Vector3()).x > 0).reduce((b, w) => b.union(w.box), new THREE.Box3());
-      r = (one.max.y - one.min.y) / 2 || (fb.max.y - fb.min.y) / 2;
-      wwid = Math.max(0.15, one.max.x - one.min.x);
-    }
+    const C = () => new THREE.Vector3();
+    const fronts = wheels.filter((w) => w.box.getCenter(C()).z > 0);
+    const flList = fronts.filter((w) => w.box.getCenter(C()).x > 0);
+    const flBox = flList.reduce((b, w) => b.union(w.box), new THREE.Box3());
+    const r = (flBox.max.y - flBox.min.y) / 2 || 0.33;
+    const wwid = Math.max(0.15, flBox.max.x - flBox.min.x);
     const all = wheels.reduce((b, w) => b.union(w.box), new THREE.Box3());
-    const frontZ = fronts.length ? fronts.reduce((b, w) => b.union(w.box), new THREE.Box3()).getCenter(new THREE.Vector3()).z : size.z * 0.32;
-    const rears = wheels.filter((w) => w.box.getCenter(new THREE.Vector3()).z <= 0);
-    const rearZ = rears.length ? rears.reduce((b, w) => b.union(w.box), new THREE.Box3()).getCenter(new THREE.Vector3()).z : -size.z * 0.32;
+    const frontZ = flList.length ? flBox.getCenter(C()).z : size.z * 0.32;
+    const rears = wheels.filter((w) => w.box.getCenter(C()).z <= 0);
+    const rearZ = rears.length ? rears.reduce((b, w) => b.union(w.box), new THREE.Box3()).getCenter(C()).z : -size.z * 0.32;
     const halfTrack = wheels.length ? (all.max.x - all.min.x) / 2 - wwid / 2 : size.x * 0.42;
     const groundLine = wheels.length ? all.min.y : bodyBox.min.y;
-    // wheel prototype: the front-left wheel meshes, recentred on their own centre
-    const proto = new THREE.Group();
-    const flList = fronts.filter((w) => w.box.getCenter(new THREE.Vector3()).x > 0);
-    const flBox = flList.reduce((b, w) => b.union(w.box), new THREE.Box3());
-    const flC = flBox.getCenter(new THREE.Vector3());
-    for (const w of flList) {
-      const m = w.o.clone();
-      m.matrix.copy(w.o.matrixWorld); m.matrix.decompose(m.position, m.quaternion, m.scale);
-      m.position.sub(flC);
-      m.material = Array.isArray(m.material) ? m.material.map((x) => stdToToon(x)) : stdToToon(m.material);
-      m.castShadow = true;
-      proto.add(m);
-    }
-    for (const w of wheels) w.o.visible = false;
-    // shift the body so the wheels' ground line is y = 0
-    const wrap = new THREE.Group();
-    root.position.y = -groundLine;
-    wrap.add(root);
-    let paintMats = [];
-    root.traverse((o) => {
-      if (!o.isMesh || !o.visible) return;
-      o.castShadow = true; o.receiveShadow = true;
-      const conv = (m) => (def.paint.test(m.name || '') ? (paintMats.push(m), m) : stdToToon(m));
-      o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
-    });
-    const info = { kind, wrap, proto, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55, bodyMinY: bodyBox.min.y - groundLine };
-    return info;
+    const flC = flBox.getCenter(C());
+    // body: shift so the wheels' ground line is y = 0; wheel: centred on its own axle centre
+    const bodyGeo = bake(bodies, def, new THREE.Matrix4().makeTranslation(0, groundLine, 0));
+    const wheelGeo = bake(flList.map((w) => w.o), def, new THREE.Matrix4().makeTranslation(flC.x, flC.y, flC.z));
+    return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
   })();
   templates.set(kind, p);
   return p;
@@ -116,23 +136,17 @@ export class Vehicle {
     const v = new Vehicle();
     v.kind = kind; v.role = role; v.tpl = tpl;
     v.group = new THREE.Group();
-    const body = tpl.wrap.clone(true);
-    const pm = paintMaterial(paint);
-    v.paintMat = pm;
-    body.traverse((o) => {
-      if (!o.isMesh) return;
-      if (Array.isArray(o.material)) o.material = o.material.map((m) => (m.userData.toon ? m : pm));
-      else if (!o.material.userData.toon) o.material = pm;
-    });
-    v.lightMats = [];
-    body.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.userData.head || m.userData.tail) v.lightMats.push(m); });
+    const mat = carMaterial(paint);
+    v.mat = mat;
+    const body = new THREE.Mesh(tpl.bodyGeo, mat);
+    body.castShadow = true; body.receiveShadow = true;
     v.group.add(body);
     v.group.add(makeContactShadow(tpl.size.x * 1.25, tpl.size.z * 1.12));
     v.wheels = [];
     const pos = [[tpl.halfTrack, tpl.frontZ], [-tpl.halfTrack, tpl.frontZ], [tpl.halfTrack, tpl.rearZ], [-tpl.halfTrack, tpl.rearZ]];
     for (let i = 0; i < 4; i++) {
       const piv = new THREE.Group();
-      const w = tpl.proto.clone(true);
+      const w = new THREE.Mesh(tpl.wheelGeo, mat);
       if (pos[i][0] < 0) w.scale.x = -1;
       const spin = new THREE.Group(); spin.add(w);
       piv.add(spin);
@@ -277,11 +291,7 @@ export class Vehicle {
       w.piv.rotation.y = vc.wheelSteering(i) || 0;
       w.spin.rotation.x = vc.wheelRotation(i) || 0;
     }
-    const braking = this.ctrl.brake > 0 && this.speed > 0.5;
-    for (const m of this.lightMats) {
-      if (m.userData.head) m.emissiveIntensity = 0.3 + night * 3.5;
-      else m.emissiveIntensity = (braking ? 3.0 : 0.3) + night * 1.2;
-    }
+    this.mat.userData.uBrake.value = this.ctrl.brake > 0 && this.speed > 0.5 ? 1 : 0;
   }
 
   // world-space tyre bottom gap for wheel i (for the self-test)
