@@ -33,6 +33,7 @@ export class Missions {
   async init() {
     const s = this.spawn, g = this.g;
     const vcP = this.along(15, 1.3);
+    NPC.net = g.net; // hit reactions: wall splats and 'landed somewhere silly' checks
     this.npcs.vc = await NPC.create(g.scene, CAST.vc, vcP.x, vcP.z, Math.atan2(-s.fx, -s.fz) + 0.6);
     const gp = this.along(21, -(s.half * 2 + 3.9));
     this.dockGPU = await Loot.create(g.scene, gp.x, gp.z);

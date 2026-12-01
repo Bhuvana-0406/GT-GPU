@@ -36,19 +36,19 @@ export function wireFeedback(game) {
     }
     fx.sparks(new THREE.Vector3(it.x, it.y + 0.6, it.z), toll > 0.1 ? 22 : 10);
   };
-  // hitting a person: they go flying (Peds.hitCheck); the car loses a little speed, the player's car gets a thud
+  // hitting a person: they go flying (Peds.hitCheck); the car barely notices (3 % speed), the player's car gets a thud
   game.pedHits = 0;
   const onPedHit = (v, ped, sp) => {
     game.pedHits++;
     const lv = v.body.linvel();
-    v.body.applyImpulse({ x: -lv.x * v.mass * 0.06, y: 0, z: -lv.z * v.mass * 0.06 }, true);
+    v.body.applyImpulse({ x: -lv.x * v.mass * 0.03, y: 0, z: -lv.z * v.mass * 0.03 }, true);
     if (v === game.player.car) { audio.play('crash', Math.min(0.8, 0.3 + sp * 0.02)); game.rig.shake(0.08, 0.2); }
   };
   game.feedback = {
     // fixed step: crash detection + collisions
     step() {
       game.props.knockCheck(game.vehicles, onKnock);
-      game.peds.hitCheck(game.vehicles, onPedHit);
+      game.peds.hitCheck(game.vehicles, onPedHit, phys.step, Object.values(game.missions.npcs).filter((n) => n.group.visible));
       const map = byCollider();
       phys.events.drainCollisionEvents((h1, h2, started) => {
         if (!started) return;

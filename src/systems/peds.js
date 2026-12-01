@@ -6,6 +6,7 @@ import { Avatar } from '../entities/avatar.js';
 import { makeContactShadow } from '../entities/shadowblob.js';
 import { TUNE } from '../core/config.js';
 import { angDiff } from '../utils/math.js';
+import { HitReaction, launchVelocity } from '../entities/hitreaction.js';
 
 export const PED_TYPES = ['female-adult-01', 'male-adult-02', 'business-female-02', 'male-adult-10', 'female-party-01'];
 const IDLES = { f: 'f-idle-neutral-02', m: 'm-idle-neutral-02' };
@@ -115,46 +116,29 @@ export class Ped {
     this.push.x += x; this.push.z += z;
   }
 
-  // Cartoon hit reaction: fly along (vx, vy, vz) m/s with a backflip spin, bounce once, lie down for `downT` s, get up.
-  // Used for a car strike (launch) and for leaping clear of a car (dive). Kinematic, so no ragdoll physics to blow up.
-  react(vx, vy, vz, spin, downT) {
+  // Cartoon hit reaction (see HitReaction): launched by a car, or diving clear of one.
+  react(hr, yaw) {
     if (this.reacting) return;
-    this.reacting = { vx, vy, vz, spin, downT, phase: 'air', t: 0, bounced: false, tumble: 0 };
-    this.yaw = Math.atan2(-vx, -vz); // face back toward what hit you, so the fall reads as being knocked backwards
-    this.push = null;
+    this.reacting = hr; this.yaw = yaw; this.push = null;
   }
 
-  // Advances a running hit reaction; true while it owns this person's motion.
-  stepReaction(dt) {
+  // Advances a running hit reaction; true while it owns this person's motion. net: for the building splat test.
+  stepReaction(dt, net) {
     const r = this.reacting;
     if (!r) return false;
-    const t = this.body.translation(), feetY = t.y - HALF - RADIUS - OFF;
-    r.t += dt;
-    if (r.phase === 'air') {
-      r.vy -= 9.81 * dt;
-      let nx = t.x + r.vx * dt, nz = t.z + r.vz * dt, ny = feetY + r.vy * dt;
-      r.tumble -= r.spin * dt;
-      if (r.dive) r.tumble = Math.min(r.tumble, Math.PI / 2); // lean into the dive, no flip
-      const gy = groundY(nx, nz, feetY + 2, 6);
-      if (gy !== null && ny <= gy && r.vy < 0) {
-        ny = gy;
-        if (!r.bounced && r.vy < -3) { r.bounced = true; r.vy *= -0.35; r.vx *= 0.5; r.vz *= 0.5; } // one cartoon bounce
-        else { r.phase = 'down'; r.t = 0; }
-      }
-      this.body.setNextKinematicTranslation({ x: nx, y: ny + HALF + RADIUS + OFF, z: nz });
-      this.prev.copy(this.cur); this.cur.set(nx, ny, nz);
-    } else {
-      this.prev.copy(this.cur);
-      if (r.phase === 'down' && r.t > r.downT) { r.phase = 'up'; r.t = 0; }
-      if (r.phase === 'up' && r.t > 0.45) { this.reacting = null; this.vy = 0; }
-    }
+    const t = this.body.translation();
+    const pos = { x: t.x, y: t.y - HALF - RADIUS - OFF, z: t.z };
+    this.yaw += r.step(dt, pos, (x, z, y) => groundY(x, z, y + 3, 40), (x, z) => net.insideBuilding(x, z, 0.2));
+    this.body.setNextKinematicTranslation({ x: pos.x, y: pos.y + HALF + RADIUS + OFF, z: pos.z });
+    this.prev.copy(this.cur); this.cur.set(pos.x, pos.y, pos.z);
+    if (r.done) { this.reacting = null; this.vy = 0; }
     // not walking, not grounded: the self-test's sole and stride monitors skip people mid-reaction
     this.grounded = false; this.planar = 0;
     return true;
   }
 
-  fixedUpdate(dt, graph, filter) {
-    if (this.stepReaction(dt)) return;
+  fixedUpdate(dt, graph, filter, net) {
+    if (this.stepReaction(dt, net)) return;
     const e = this.edge;
     // current shove displacement this step, then decay it
     let px = 0, pz = 0;
@@ -206,9 +190,8 @@ export class Ped {
   render(alpha, dt) {
     this.group.position.lerpVectors(this.prev, this.cur, alpha);
     const r = this.reacting;
-    // hit reaction pose: tumble in the air, lie flat on the back while down, swing back upright when getting up
-    const flat = r && r.dive ? Math.PI / 2 : -Math.PI / 2; // face-down after a dive, on the back after a launch
-    const pitch = !r ? 0 : r.phase === 'air' ? r.tumble : r.phase === 'down' ? flat : flat * (1 - Math.min(1, r.t / 0.45));
+    // hit reaction pose (HitReaction.pitch): tumbling, lying flat, getting up
+    const pitch = r ? r.pitch() : 0;
     // pitch only the body: the contact shadow (also in the group) must stay flat on the ground
     this.group.rotation.y = this.yaw;
     this.avatar.root.rotation.x = pitch;
@@ -282,38 +265,45 @@ export class Peds {
       } catch (e) { console.warn('loiterer', e); }
     }
   }
-  fixedUpdate(dt) { for (const p of this.list) if (p.group.visible) p.fixedUpdate(dt, this.graph, this.filter); }
+  fixedUpdate(dt) { for (const p of this.list) if (p.group.visible) p.fixedUpdate(dt, this.graph, this.filter, this.g.net); }
 
   /**
-   * Cars vs people (fixed step). A car striking a person at >= 4 m/s launches them (cartoon arc along the car's
-   * velocity, backflip, bounce, lie down, get up); slower contact nudges them aside. A person 2-10 m ahead in the path
-   * of a car doing > 7 m/s dives sideways out of it. onHit(vehicle, ped, speed) lets feedback add sound and toll.
+   * Cars vs people (fixed step). A car striking a person at >= 4 m/s launches them far into the distance (see
+   * launchVelocity: backflip, spin, splat on walls, bounce, lie down, get up); slower contact nudges them aside. When a
+   * car doing > 7 m/s bears down on someone 2-10 m ahead, they roll once: 35 % dive clear sideways, the rest stand
+   * frozen for that approach. extra: mission characters (NPC.react), struck the same way.
+   * onHit(vehicle, person, speed) lets feedback add sound and a small speed toll.
    */
-  hitCheck(vehicles, onHit) {
+  hitCheck(vehicles, onHit, dt, extra = []) {
+    this.clock = (this.clock || 0) + dt;
+    const people = extra.length ? this.list.concat(extra) : this.list;
     for (const v of vehicles) {
       const sp = Math.abs(v.speed);
       if (sp < 1.5) continue;
       const p = v.curP, h = v.heading(), fx = Math.sin(h), fz = Math.cos(h);
       const hl = v.tpl.size.z / 2 + RADIUS, hw = v.tpl.size.x / 2 + RADIUS;
       const lv = v.body.linvel();
-      for (const ped of this.list) {
-        if (ped.reacting || !ped.group.visible) continue;
-        const rx = ped.cur.x - p.x, rz = ped.cur.z - p.z;
-        if (Math.abs(rx) > 14 || Math.abs(rz) > 14 || Math.abs(ped.cur.y - p.y) > 2) continue;
+      for (const ped of people) {
+        const q = ped.cur || ped.pos;
+        if (ped.reacting || !ped.group.visible || ped.cannotReact) continue;
+        const rx = q.x - p.x, rz = q.z - p.z;
+        if (Math.abs(rx) > 14 || Math.abs(rz) > 14 || Math.abs(q.y - p.y) > 2) continue;
         const lon = rx * fx + rz * fz, lat = rx * -fz + rz * fx;
         // the car's travel direction (reversing cars hit with their rear)
-        const dirSign = v.speed >= 0 ? 1 : -1, ahead = lon * dirSign;
+        const ahead = lon * (v.speed >= 0 ? 1 : -1);
         if (Math.abs(lon) < hl && Math.abs(lat) < hw) {
           if (sp >= 4) {
-            ped.react(lv.x * 0.85, 2.2 + sp * 0.22, lv.z * 0.85, 7 + sp * 0.3, 1.6);
+            const lvec = launchVelocity(lv.x, lv.z, sp);
+            // face back toward the car, so the fall reads as being knocked backwards
+            ped.react(new HitReaction(lvec, lvec.spin, 1.6), Math.atan2(-lv.x, -lv.z));
             onHit && onHit(v, ped, sp);
-          } else ped.shove(lv.x * 0.8, lv.z * 0.8);
-        } else if (sp > 7 && ahead > hl && ahead < hl + 8 && Math.abs(lat) < hw + 0.8) {
-          // leap clear, away from the car's centreline
-          const side = lat >= 0 ? 1 : -1, dx = -fz * side * 4.5, dz = fx * side * 4.5;
-          ped.react(dx, 3.0, dz, -3.2, 0.6);
-          ped.reacting.dive = true;
-          ped.yaw = Math.atan2(dx, dz); // a dive faces where it's going and lands face-down
+          } else if (ped.shove) ped.shove(lv.x * 0.8, lv.z * 0.8);
+        } else if (sp > 7 && ahead > hl && ahead < hl + 8 && Math.abs(lat) < hw + 0.8 && !(ped.braveUntil > this.clock)) {
+          if (Math.random() < 0.35) {
+            // leap clear, away from the car's centreline; a dive faces where it's going and lands face-down
+            const side = lat >= 0 ? 1 : -1, dx = -fz * side * 4.5, dz = fx * side * 4.5;
+            ped.react(new HitReaction({ vx: dx, vy: 3.0, vz: dz }, -3.2, 0.6, true), Math.atan2(dx, dz));
+          } else ped.braveUntil = this.clock + 2; // frozen in the headlights for this approach
         }
       }
     }

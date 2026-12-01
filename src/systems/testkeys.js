@@ -86,6 +86,13 @@ export function setupTestKeys(game) {
         const x = p.x + p.fx * ahead + -p.fz * (i - 1) * 0.6, z = p.z + p.fz * ahead + p.fx * (i - 1) * 0.6;
         ped[i].loiter = true; ped[i].place({ x, z }); ped[i].yaw = yaw + Math.PI;
       });
+      // and Vance (a mission character, fixed body) 38 m ahead in the lane: struck, he flies and returns to his post
+      const vc = game.missions.npcs.vc;
+      if (vc) {
+        const x = p.x + p.fx * 38, z = p.z + p.fz * 38;
+        vc.group.position.set(x, groundY(x, z) ?? vc.group.position.y, z);
+        vc.body.setTranslation({ x, y: vc.group.position.y + 0.9, z }, true);
+      }
       log('5 pedestrians in the lane ahead');
     }
     if (code === 'Digit0' && game.selftest) game.selftest();

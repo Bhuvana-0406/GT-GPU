@@ -49,15 +49,39 @@ export class NPC {
     n.group.add(n.marker);
     n.marker.visible = false;
     scene.add(n.group);
-    // a static capsule so the founder can't walk through them (and they stay off lanes)
+    // a static capsule so the founder can't walk through them. Not solid to cars: a fixed body stopped a car dead;
+    // a car strike launches them instead (Peds.hitCheck -> react).
     const R = phys.R;
     n.body = phys.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x, gy + 0.9, z));
-    phys.world.createCollider(R.ColliderDesc.capsule(0.6, 0.28).setCollisionGroups(groups(G.PROP, ALL)), n.body);
-    n.talkT = 0; n.facing = yaw;
+    phys.world.createCollider(R.ColliderDesc.capsule(0.6, 0.28).setCollisionGroups(groups(G.PROP, ALL & ~G.CAR)), n.body);
+    n.talkT = 0; n.facing = yaw; n.home = { x, z };
     return n;
   }
   get pos() { return this.group.position; }
+
+  // Struck by a car: fly (HitReaction), and get back up where they land — or back at their post if that's a road or
+  // a building. The mission's objective target is this.pos, so it follows them.
+  react(hr, yaw) {
+    if (this.reacting || this.talking) return;
+    this.reacting = hr; this.facing = yaw;
+  }
+
+  stepReaction(dt) {
+    const r = this.reacting, p = this.group.position, net = NPC.net;
+    const pos = { x: p.x, y: p.y, z: p.z };
+    this.facing += r.step(Math.min(dt, 0.05), pos, (x, z, y) => groundY(x, z, y + 3, 40), (x, z) => !!net && net.insideBuilding(x, z, 0.2));
+    p.set(pos.x, pos.y, pos.z);
+    this.group.rotation.y = this.facing;
+    this.avatar.root.rotation.x = r.pitch();
+    this.avatar.updateLoco(0, dt);
+    if (!r.done) return;
+    this.reacting = null; this.avatar.root.rotation.x = 0;
+    if (net && (net.rowClearance(p.x, p.z) < 0.3 || net.insideBuilding(p.x, p.z, 0.3))) p.set(this.home.x, groundY(this.home.x, this.home.z, 300) ?? p.y, this.home.z);
+    this.body.setTranslation({ x: p.x, y: p.y + 0.9, z: p.z }, true);
+  }
+
   update(dt, founderPos, talking) {
+    if (this.reacting) { this.stepReaction(dt); return; }
     const p = this.group.position;
     const d = Math.hypot(founderPos.x - p.x, founderPos.z - p.z);
     // turn toward the founder when close

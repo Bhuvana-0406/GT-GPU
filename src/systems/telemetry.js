@@ -35,6 +35,11 @@ export class Telemetry {
       traffic: g.vehicles.filter((v) => v.ai).length,
       // people mid hit-reaction right now (launch or dive) and cumulative car strikes on people
       reacting: g.peds.list.filter((p) => p.reacting).length, pedHits: g.pedHits || 0,
+      // Vance's state: 'air'/'down'/'up' mid-reaction, else his distance (m) from his post
+      vance: g.missions.npcs.vc ? (g.missions.npcs.vc.reacting ? g.missions.npcs.vc.reacting.phase : r2(Math.hypot(g.missions.npcs.vc.pos.x - g.missions.npcs.vc.home.x, g.missions.npcs.vc.pos.z - g.missions.npcs.vc.home.z))) : '',
+      // farthest landing (m from launch) and highest rise (m) among people currently in a launch reaction
+      flight: g.peds.list.concat(Object.values(g.missions.npcs)).reduce((m, p) => { const r = p.reacting; return r && !r.dive ? Math.max(m, r.dist || 0) : m; }, 0),
+      rise: g.peds.list.reduce((m, p) => { const r = p.reacting; return r && !r.dive && r.peakY !== undefined ? Math.max(m, r.peakY - r.originY) : m; }, 0),
       // why each car stalled > 15 s is waiting: what is ahead of it, and (for a car ahead) whether that one is
       // itself stalled ('q' queue) or facing back at it ('m' mutual/head-on); 'n' nothing ahead (stuck on geometry)
       why: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 15).map((v) => {
@@ -58,6 +63,8 @@ export class Telemetry {
         w: [0, 1, 2, 3].map((i) => (car.vc.wheelIsInContact(i) ? 1 : 0)).join(''),
         // kerb state: 'c' climbing a kerb, 'p' on the pavement (lips let it off), '' blocked by lips as normal
         kerb: car.kerbClimb ? 'c' : phys.curbIgnore.has(car.body.handle) ? 'p' : '',
+        // collision-group member bits the chassis is in active contact with (CURB 128, PROP 32, PED 8, CAR 4, STATIC 1)
+        touch: (() => { let m = 0; phys.world.contactPairsWith(car.collider, (o) => { if (o) m |= o.collisionGroups() >>> 16; }); return m; })(),
         susp: [0, 1, 2, 3].map((i) => r2(car.vc.wheelSuspensionLength(i) ?? -1)),
       };
     } else {
