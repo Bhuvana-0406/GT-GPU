@@ -94,7 +94,10 @@ export class Ped {
     const R = phys.R;
     if (!this.body) {
       this.body = phys.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(pt.x, gy + HALF + RADIUS + OFF + 0.03, pt.z));
-      this.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PED, ALL & ~G.PED)), this.body);
+      // Not solid to car chassis: a kinematic capsule is infinite mass, so a car touching a person stopped dead.
+      // Cars hitting people go through Peds.hitCheck (launch / dive) instead. People still avoid cars: their own
+      // controller's query mask includes CAR.
+      this.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PED, ALL & ~G.PED & ~G.CAR)), this.body);
       phys.owner.set(this.collider.handle, this);
       this.kcc = phys.world.createCharacterController(OFF);
       this.kcc.enableSnapToGround(0.4);
@@ -112,7 +115,46 @@ export class Ped {
     this.push.x += x; this.push.z += z;
   }
 
+  // Cartoon hit reaction: fly along (vx, vy, vz) m/s with a backflip spin, bounce once, lie down for `downT` s, get up.
+  // Used for a car strike (launch) and for leaping clear of a car (dive). Kinematic, so no ragdoll physics to blow up.
+  react(vx, vy, vz, spin, downT) {
+    if (this.reacting) return;
+    this.reacting = { vx, vy, vz, spin, downT, phase: 'air', t: 0, bounced: false, tumble: 0 };
+    this.yaw = Math.atan2(-vx, -vz); // face back toward what hit you, so the fall reads as being knocked backwards
+    this.push = null;
+  }
+
+  // Advances a running hit reaction; true while it owns this person's motion.
+  stepReaction(dt) {
+    const r = this.reacting;
+    if (!r) return false;
+    const t = this.body.translation(), feetY = t.y - HALF - RADIUS - OFF;
+    r.t += dt;
+    if (r.phase === 'air') {
+      r.vy -= 9.81 * dt;
+      let nx = t.x + r.vx * dt, nz = t.z + r.vz * dt, ny = feetY + r.vy * dt;
+      r.tumble -= r.spin * dt;
+      if (r.dive) r.tumble = Math.min(r.tumble, Math.PI / 2); // lean into the dive, no flip
+      const gy = groundY(nx, nz, feetY + 2, 6);
+      if (gy !== null && ny <= gy && r.vy < 0) {
+        ny = gy;
+        if (!r.bounced && r.vy < -3) { r.bounced = true; r.vy *= -0.35; r.vx *= 0.5; r.vz *= 0.5; } // one cartoon bounce
+        else { r.phase = 'down'; r.t = 0; }
+      }
+      this.body.setNextKinematicTranslation({ x: nx, y: ny + HALF + RADIUS + OFF, z: nz });
+      this.prev.copy(this.cur); this.cur.set(nx, ny, nz);
+    } else {
+      this.prev.copy(this.cur);
+      if (r.phase === 'down' && r.t > r.downT) { r.phase = 'up'; r.t = 0; }
+      if (r.phase === 'up' && r.t > 0.45) { this.reacting = null; this.vy = 0; }
+    }
+    // not walking, not grounded: the self-test's sole and stride monitors skip people mid-reaction
+    this.grounded = false; this.planar = 0;
+    return true;
+  }
+
   fixedUpdate(dt, graph, filter) {
+    if (this.stepReaction(dt)) return;
     const e = this.edge;
     // current shove displacement this step, then decay it
     let px = 0, pz = 0;
@@ -163,6 +205,14 @@ export class Ped {
   }
   render(alpha, dt) {
     this.group.position.lerpVectors(this.prev, this.cur, alpha);
+    const r = this.reacting;
+    // hit reaction pose: tumble in the air, lie flat on the back while down, swing back upright when getting up
+    const flat = r && r.dive ? Math.PI / 2 : -Math.PI / 2; // face-down after a dive, on the back after a launch
+    const pitch = !r ? 0 : r.phase === 'air' ? r.tumble : r.phase === 'down' ? flat : flat * (1 - Math.min(1, r.t / 0.45));
+    // pitch only the body: the contact shadow (also in the group) must stay flat on the ground
+    this.group.rotation.y = this.yaw;
+    this.avatar.root.rotation.x = pitch;
+    if (r) { this.avatar.updateLoco(0, dt); return; }
     // feet follow the surface under the body centre when the capsule rests on a kerb edge (visual only)
     if (this.grounded) {
       const gy = groundY(this.group.position.x, this.group.position.z, this.group.position.y + 1, 2);
@@ -233,6 +283,41 @@ export class Peds {
     }
   }
   fixedUpdate(dt) { for (const p of this.list) if (p.group.visible) p.fixedUpdate(dt, this.graph, this.filter); }
+
+  /**
+   * Cars vs people (fixed step). A car striking a person at >= 4 m/s launches them (cartoon arc along the car's
+   * velocity, backflip, bounce, lie down, get up); slower contact nudges them aside. A person 2-10 m ahead in the path
+   * of a car doing > 7 m/s dives sideways out of it. onHit(vehicle, ped, speed) lets feedback add sound and toll.
+   */
+  hitCheck(vehicles, onHit) {
+    for (const v of vehicles) {
+      const sp = Math.abs(v.speed);
+      if (sp < 1.5) continue;
+      const p = v.curP, h = v.heading(), fx = Math.sin(h), fz = Math.cos(h);
+      const hl = v.tpl.size.z / 2 + RADIUS, hw = v.tpl.size.x / 2 + RADIUS;
+      const lv = v.body.linvel();
+      for (const ped of this.list) {
+        if (ped.reacting || !ped.group.visible) continue;
+        const rx = ped.cur.x - p.x, rz = ped.cur.z - p.z;
+        if (Math.abs(rx) > 14 || Math.abs(rz) > 14 || Math.abs(ped.cur.y - p.y) > 2) continue;
+        const lon = rx * fx + rz * fz, lat = rx * -fz + rz * fx;
+        // the car's travel direction (reversing cars hit with their rear)
+        const dirSign = v.speed >= 0 ? 1 : -1, ahead = lon * dirSign;
+        if (Math.abs(lon) < hl && Math.abs(lat) < hw) {
+          if (sp >= 4) {
+            ped.react(lv.x * 0.85, 2.2 + sp * 0.22, lv.z * 0.85, 7 + sp * 0.3, 1.6);
+            onHit && onHit(v, ped, sp);
+          } else ped.shove(lv.x * 0.8, lv.z * 0.8);
+        } else if (sp > 7 && ahead > hl && ahead < hl + 8 && Math.abs(lat) < hw + 0.8) {
+          // leap clear, away from the car's centreline
+          const side = lat >= 0 ? 1 : -1, dx = -fz * side * 4.5, dz = fx * side * 4.5;
+          ped.react(dx, 3.0, dz, -3.2, 0.6);
+          ped.reacting.dive = true;
+          ped.yaw = Math.atan2(dx, dz); // a dive faces where it's going and lands face-down
+        }
+      }
+    }
+  }
   render(alpha, dt, center) {
     for (const p of this.list) {
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);

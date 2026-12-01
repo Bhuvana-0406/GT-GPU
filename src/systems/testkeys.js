@@ -73,6 +73,21 @@ export function setupTestKeys(game) {
       M.setStep('talkHype');
       log('4 demo day');
     }
+    if (code === 'Digit5') {
+      // pedestrian strike setup: in the parked car on the long 2nd Street straight, three people standing in its lane
+      // 15, 22 and 30 m ahead (positions only; the hit reaction itself is untouched)
+      const p = lanePoseToward(130, 38, 300, 210, 0, true);
+      const yaw = Math.atan2(p.fx, p.fz);
+      putInCar(game.parkedCar, p.x, p.z, yaw);
+      game.rig.yaw = yaw;
+      const ped = game.peds.list.filter((q) => !q.reacting).slice(0, 3);
+      [15, 22, 30].forEach((ahead, i) => {
+        if (!ped[i]) return;
+        const x = p.x + p.fx * ahead + -p.fz * (i - 1) * 0.6, z = p.z + p.fz * ahead + p.fx * (i - 1) * 0.6;
+        ped[i].loiter = true; ped[i].place({ x, z }); ped[i].yaw = yaw + Math.PI;
+      });
+      log('5 pedestrians in the lane ahead');
+    }
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
   });

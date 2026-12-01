@@ -33,6 +33,8 @@ export class Telemetry {
       stall5: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 5).length,
       stall15: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 15).length,
       traffic: g.vehicles.filter((v) => v.ai).length,
+      // people mid hit-reaction right now (launch or dive) and cumulative car strikes on people
+      reacting: g.peds.list.filter((p) => p.reacting).length, pedHits: g.pedHits || 0,
       // why each car stalled > 15 s is waiting: what is ahead of it, and (for a car ahead) whether that one is
       // itself stalled ('q' queue) or facing back at it ('m' mutual/head-on); 'n' nothing ahead (stuck on geometry)
       why: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 15).map((v) => {
