@@ -88,9 +88,9 @@ props.stream(founder.cur, true);
   game.parkedCar = await Vehicle.create(scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x7B4BFF, role: 'parked' });
   game.vehicles.push(game.parkedCar);
 }
-game.traffic = new Traffic(game, 13);
+game.traffic = new Traffic(game, 16);
 await game.traffic.fillHero(sEdge, spawn);
-await game.traffic.fill(founder.cur, 9);
+await game.traffic.fill(founder.cur, 6);
 game.missions = new Missions(game, spawn);
 await game.missions.init();
 game.peds = new Peds(game, new FootGraph(pathsData, net), 18);

@@ -8,8 +8,8 @@ import { loadTex } from '../core/assets.js';
 import { hash01 } from '../utils/math.js';
 
 const BANDS = [
-  { name: 'low', max: 16, tex: 'Facade018A/Facade018A_1K-JPG_Color.jpg', em: 'Facade018B/Facade018B_1K-JPG_Emission.jpg', hue: 0.28 },
-  { name: 'mid', max: 55, tex: 'Facade019A/Facade019A_1K-JPG_Color.jpg', em: 'Facade019B/Facade019B_1K-JPG_Emission.jpg', hue: 0.25 },
+  { name: 'low', max: 16, tex: 'Facade018A/Facade018A_1K-JPG_Color.jpg', em: 'Facade018B/Facade018B_1K-JPG_Emission.jpg', hue: 0.15 },
+  { name: 'mid', max: 55, tex: 'Facade019A/Facade019A_1K-JPG_Color.jpg', em: 'Facade019B/Facade019B_1K-JPG_Emission.jpg', hue: 0.2 },
   { name: 'tower', max: 1e9, tex: 'Facade020A/Facade020A_1K-JPG_Color.jpg', em: 'Facade020B/Facade020B_1K-JPG_Emission.jpg', hue: 0.25 },
 ];
 const TILE = 320;
@@ -40,13 +40,24 @@ function facadeMaterial(band) {
         diffuseColor.rgb *= mix(vec3(1.0), clamp(detail, 0.62, 1.2), isWall * (1.0 - store) * 0.5);
         // storefront: glass bays with mullions + a trim band
         if (store > 0.5) {
+          float bayI = floor(vUvM.x / 3.2);
           float bay = fract(vUvM.x / 3.2);
-          float mull = step(0.06, bay) * step(bay, 0.94);
-          float glassY = step(0.5, vUvM.y) * step(vUvM.y, 3.3);
-          float g = mull * glassY;
-          vec3 glassCol = mix(vec3(0.20, 0.22, 0.33), vec3(0.32, 0.36, 0.48), smoothstep(0.5, 3.3, vUvM.y));
-          diffuseColor.rgb = mix(diffuseColor.rgb * 0.92, glassCol, g);
-          if (vUvM.y > 3.45) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93,0.9,0.84), 0.55);
+          float mull = step(0.07, bay) * step(bay, 0.93);
+          float isDoor = step(0.66, fract(bayI * 0.37 + seed * 3.1));
+          float top = isDoor > 0.5 ? 2.5 : 3.25;
+          float glassY = step(isDoor > 0.5 ? 0.02 : 0.55, vUvM.y) * step(vUvM.y, top);
+          float transom = step(2.55, vUvM.y) * step(vUvM.y, 2.65) * (1.0 - isDoor);
+          float g = mull * glassY * (1.0 - transom);
+          // warm interior read: shelves of goods + a soft reflection band
+          float shelf = step(0.82, fract(vUvM.y * 1.6)) * step(vUvM.y, 2.4) * (1.0 - isDoor);
+          vec3 interior = mix(vec3(0.17, 0.15, 0.25), vec3(0.36, 0.27, 0.30), smoothstep(0.4, 2.6, vUvM.y));
+          interior = mix(interior, vec3(0.55, 0.42, 0.30), shelf * 0.5);
+          float refl = smoothstep(0.0, 0.25, fract((vUvM.x + vUvM.y * 0.6) / 5.0)) * (1.0 - smoothstep(0.25, 0.4, fract((vUvM.x + vUvM.y * 0.6) / 5.0)));
+          vec3 glassCol = interior + refl * vec3(0.18, 0.2, 0.26);
+          vec3 frame = mix(diffuseColor.rgb * 0.55, vec3(0.16, 0.14, 0.2), 0.5);
+          diffuseColor.rgb = mix(frame, glassCol, g);
+          if (vUvM.y < 0.55 && isDoor < 0.5) diffuseColor.rgb = diffuseColor.rgb * 0.7;
+          if (vUvM.y > 3.4) diffuseColor.rgb = mix(diffuseColor.rgb / 0.55, vec3(0.93,0.9,0.84), 0.45);
         }`,
       emissive: `
         {
