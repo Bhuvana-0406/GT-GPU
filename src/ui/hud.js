@@ -14,7 +14,7 @@ export class HUD {
       <div id="dlg"><div class="who"></div><div class="line"></div><div class="opts"></div></div>
       <div id="gaugeLbl">GETTING CAUGHT</div><div id="gauge"><div></div></div>
       <div id="speedo" class="num"></div><div id="radio"></div><div id="flash"></div>
-      <div id="title"><div class="t">GRAND THEFT <span>GPU</span></div><div class="k">WASD move · Mouse look · E interact · Click to capture mouse</div></div>
+      <div id="title"><div class="t">GRAND THEFT <span>GPU</span></div><div class="k">WASD move · Mouse look · E interact · Esc pause · Click to capture mouse</div></div>
     </div>`);
     document.body.appendChild(this.root);
     const q = (s) => this.root.querySelector(s);

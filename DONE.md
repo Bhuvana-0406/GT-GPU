@@ -349,6 +349,19 @@ Test key 5 (setup only): in the parked car on the long 2nd St straight, three pe
 Self-test clean after every slice. A key-2 run after S5 crashed into traffic on Folsom and did not escape: with the
 gridlock gone, the getaway street has more live traffic (variance noted, not chased).
 
+## Demo insurance: pause (beyond the glossary)
+The chase used to keep running whenever the player looked away: Esc did nothing, releasing the mouse did nothing, and
+leaving the tab left the car to be caught unsupervised.
+- `src/ui/pause.js`: Esc toggles pause; losing pointer lock (Esc releases it, a click outside releases it), hiding the
+  tab, or blurring the window pauses too. The card dims the frozen city and lists the controls plus the current
+  objective, and says "click or Esc to resume".
+- While paused the frame loop skips the whole fixed step, missions, heat, HUD timers, sky and `AudioContext.suspend()`s
+  the audio, and keeps drawing the last frame; paused time is discarded on resume so physics never jumps. Resuming by
+  clicking the card re-requests pointer lock.
+- Measured (key 2 chase, Esc at ~13 m/s, 3 s wait): telemetry records no rows while paused and two paused frames 1.5 s
+  apart are pixel-identical except the heat-star CSS flash; the card click resumes with the chase still at ~11–13 m/s.
+  Self-test clean 3/3, `tools/check` OK, 59.9 fps.
+
 **Still open (next):**
 - A human plain-keyboard pass of the cold escape (Definition of Done 1), ideally a few tries, judged by eye.
 - L5: the 3.6 m sidewalk band still runs under ~1,000 buildings' walls (storefront bases); 19 buildings still stand in

@@ -22,6 +22,7 @@ import { buildProps } from './world/props.js';
 import { FootGraph, Peds } from './systems/peds.js';
 import { HUD } from './ui/hud.js';
 import { Minimap } from './ui/minimap.js';
+import { PauseMenu } from './ui/pause.js';
 import { Missions } from './systems/missions.js';
 import { Heat } from './systems/heat.js';
 import { AudioSys } from './systems/audio.js';
@@ -115,6 +116,7 @@ await game.peds.fill(founder.cur, { x: spawn.fx, z: spawn.fz });
   await game.peds.addLoiterers(spots);
 }
 wireFeedback(game);
+game.pause = new PauseMenu(game);
 if (TEST_MODE) setupTestKeys(game);
 installSelfTest(game);
 if (TEST_MODE) game.telemetry = new Telemetry(game);
@@ -133,6 +135,15 @@ let last = performance.now();
 const lastSafe = new THREE.Vector3().copy(founder.cur);
 renderer.setAnimationLoop(() => {
   const now = performance.now();
+  // Paused (Esc, mouse released, tab/window left): the city and chase stay exactly where they were. The still
+  // frame keeps rendering so the pause card sits over the scene instead of a blank canvas.
+  if (game.pause.update()) {
+    last = now; // discard paused time so physics doesn't jump on resume
+    renderer.info.reset();
+    composer.render();
+    input.endFrame();
+    return;
+  }
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   let gdt = dt;

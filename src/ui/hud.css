@@ -45,3 +45,15 @@ canvas { display: block; }
 #flash { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(255,90,95,0) 55%, rgba(255,90,95,.45)); opacity: 0; transition: opacity .3s; }
 
 #stats .pstate { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 18px; letter-spacing: 2px; min-height: 20px; }
+
+/* Esc pause: dims the frozen city and lists the controls; click or Esc resumes. */
+.pause { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 40; background: rgba(18,16,32,.5); backdrop-filter: blur(3px); font-family: 'Rajdhani', sans-serif; font-weight: 600; color: #FFF4E0; cursor: pointer; }
+.pause.show { display: flex; }
+.pause-card { width: min(560px, 86vw); background: rgba(29,27,58,.94); border-top: 4px solid #B6F03C; border-radius: 4px; padding: 24px 34px 20px; box-shadow: 0 14px 44px rgba(0,0,0,.5); }
+.pause .tier { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 44px; letter-spacing: 6px; line-height: 1; color: #B6F03C; }
+.pause .pause-stage { margin-top: 10px; font-size: 14px; letter-spacing: 2px; text-transform: uppercase; color: #3EE6FF; }
+.pause .pause-objective { margin: 2px 0 0; font-size: 20px; }
+.pause dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 20px; margin: 16px 0 0; font-size: 17px; }
+.pause dt { font-family: 'Bebas Neue', Impact, sans-serif; font-weight: 400; letter-spacing: 1px; color: #F2C14E; }
+.pause dd { margin: 0; opacity: .88; }
+.pause small { display: block; margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(255,244,224,.16); text-align: center; font-size: 14px; letter-spacing: 2px; color: rgba(255,244,224,.65); }
