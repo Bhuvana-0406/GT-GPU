@@ -83,7 +83,7 @@ props.stream(founder.cur, true);
   const dir = sEdge.e.oneway ? 1 : (spawn.fx * sEdge.dx + spawn.fz * sEdge.dz >= 0 ? 1 : -1);
   const s = (dir > 0 ? sEdge.s : sEdge.e.len - sEdge.s) + 9;
   const p = net.lanePose(sEdge.e, dir, net.lanesFor(sEdge.e, dir) - 1, s, {});
-  const off = sEdge.e.half - 1.3 - Math.abs(net.laneOffset(sEdge.e, dir, net.lanesFor(sEdge.e, dir) - 1));
+  const off = sEdge.e.half - 1.1 - Math.abs(net.laneOffset(sEdge.e, dir, net.lanesFor(sEdge.e, dir) - 1));
   p.x += -p.fz * off; p.z += p.fx * off;
   game.parkedCar = await Vehicle.create(scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x7B4BFF, role: 'parked' });
   game.vehicles.push(game.parkedCar);

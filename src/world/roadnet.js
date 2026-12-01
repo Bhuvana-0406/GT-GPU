@@ -116,7 +116,7 @@ export class RoadNet {
   laneOffset(e, dir, k) {
     if (e.oneway) return (k + 0.5 - e.lanes / 2) * Math.min(LANE_W, e.width / e.lanes) * dir;
     const per = Math.max(1, Math.floor(e.lanes / 2));
-    const lw = Math.min(LANE_W, e.half / per);
+    const lw = Math.min(3.0, e.half / per);
     return (k + 0.5) * lw;
   }
   lanesFor(e, dir) { if (e.oneway) return dir > 0 ? e.lanes : 0; return Math.max(1, Math.floor(e.lanes / 2)); }
