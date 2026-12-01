@@ -1,7 +1,7 @@
 // Lane markings (clipped outside intersection radii), curbed sidewalks with colliders, zebra crossings.
 // Sidewalk tops are WALK (peds/player); hard CURB lips are car-only so raycast wheels cannot climb the slab.
 import * as THREE from 'three';
-import { groundY, addTrimesh, G } from '../core/physics.js';
+import { groundY, addTrimesh, G, phys } from '../core/physics.js';
 import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
 import { PAL } from '../core/config.js';
@@ -238,20 +238,25 @@ function buildCurbLips(net, corners) {
     }
   }
 
-  // Invisible collision only — visual kerb stays the 0.15 m sidewalk face.
+  // Invisible collision only — the visual kerb is the 0.15 m sidewalk face. Each lip carries the contact-filter
+  // hook that makes it one-way (see phys.hooks): it ignores cars already on the pavement.
   const meshes = lips.meshes(new THREE.MeshBasicMaterial({ visible: false }));
   let colliders = 0;
   for (const m of meshes) {
-    addTrimesh(
+    const c = addTrimesh(
       new Float32Array(m.geometry.attributes.position.array),
       new Uint32Array(m.geometry.index.array),
       G.CURB,
       0.12,
       G.CAR,
     );
+    c.setActiveHooks(phys.R.ActiveHooks.FILTER_CONTACT_PAIRS);
+    phys.curbHandles.add(c.handle);
     m.geometry.dispose();
     colliders++;
   }
+  // how far a point is from the nearest carriageway edge (> 0: on the pavement); vehicles use it for curbIgnore
+  phys.rowClearance = (x, z) => net.rowClearance(x, z);
   return { edge: edgeSegs, edgeCut, junction: junctionSegs, colliders };
 }
 

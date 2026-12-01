@@ -235,7 +235,7 @@ export class Vehicle {
     const mass = TUNE.carMass * (this.kind === 'van' ? 1.3 : 1);
     const cd = R.ColliderDesc.roundCuboid(hx - rr, hy - rr, hz - rr, rr).setTranslation(0, y0 + hy, 0)
       .setFriction(0.04).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.15) // bodywork glances off walls instead of sticking
-      // Ignore WALK sidewalk tops; hard CURB lips + STATIC roads are what keep the car on the carriageway.
+      // Chassis ignores WALK sidewalk tops (the wheels carry the car); CURB lips keep it on the carriageway.
       .setCollisionGroups(groups(G.CAR, ALL & ~G.WALK))
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS)
       .setMassProperties(mass, { x: 0, y: 0.42, z: 0.05 }, { x: mass * 1.1, y: mass * 1.6, z: mass * 0.55 }, { x: 0, y: 0, z: 0, w: 1 });
@@ -259,7 +259,9 @@ export class Vehicle {
       vc.setWheelSideFrictionStiffness(i, TUNE.sideStiff);
     }
     this.vc = vc;
-    if (!wheelFilter) wheelFilter = groups(ALL, G.STATIC | G.CAR);
+    // wheels stand on roads, other cars and sidewalk tops. From the carriageway the CURB lip stops a car before its
+    // wheels can reach a slab; a car knocked onto the pavement rides on it instead of sinking through it.
+    if (!wheelFilter) wheelFilter = groups(ALL, G.STATIC | G.CAR | G.WALK);
   }
 
   snapshot() {
@@ -271,6 +273,25 @@ export class Vehicle {
 
   fixedUpdate(dt) {
     this.prevP.copy(this.curP); this.prevQ.copy(this.curQ);
+    // Kerbs behave like real ones. A glancing hit at speed is deflected by the hard CURB lip. Once the car's centre
+    // is past the kerb line (on the pavement) the lips let it drive back off; they block it again only when the whole
+    // car is back on the carriageway (hysteresis: no shove mid-kerb). And a slow, deliberate push — throttle held,
+    // nearly stopped, nose pointing off the road for 0.5 s — bumps the car up the 0.15 m kerb, as a real car would,
+    // instead of leaving it pinned against what reads as an invisible wall.
+    if (phys.rowClearance) {
+      const rc = phys.rowClearance(this.curP.x, this.curP.z);
+      const h = this.heading(), nose = phys.rowClearance(this.curP.x + Math.sin(h) * 2.5, this.curP.z + Math.cos(h) * 2.5);
+      const pushing = this.ctrl.throttle > 0.5 && Math.abs(this.speed) < 1.5 && nose > rc + 0.8;
+      this.kerbPushT = pushing ? (this.kerbPushT || 0) + dt : 0;
+      // a climb lasts until the centre is on the pavement, or the player lets off / backs away for 0.3 s
+      if (this.kerbPushT > 0.5) { this.kerbClimb = true; this.kerbOffT = 0; }
+      if (this.kerbClimb) {
+        this.kerbOffT = this.ctrl.throttle > 0.5 ? 0 : (this.kerbOffT || 0) + dt;
+        if (rc > 0 || this.kerbOffT > 0.3) this.kerbClimb = false;
+      }
+      if (rc > 0 || this.kerbClimb) phys.curbIgnore.add(this.body.handle);
+      else if (rc < -(this.tpl.size.x / 2 + 0.55)) phys.curbIgnore.delete(this.body.handle);
+    }
     const vc = this.vc, c = this.ctrl;
     const fwdSpeed = vc.currentVehicleSpeed();
     this.speed = fwdSpeed;
@@ -425,6 +446,7 @@ export class Vehicle {
   dispose(scene) {
     scene.remove(this.group);
     releaseContactShadow(this.blob);
+    phys.curbIgnore.delete(this.body.handle);
     phys.world.removeVehicleController(this.vc);
     phys.world.removeRigidBody(this.body);
   }

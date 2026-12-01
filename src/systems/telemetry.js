@@ -3,6 +3,7 @@
 // Rows: heading vs street bearing, offset outside the carriageway edge, per-wheel contact/suspension, velocity and
 // pursuit state. Logging only — it never touches tuning, assists or game state.
 import { angDiff } from '../utils/math.js';
+import { phys } from '../core/physics.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -40,6 +41,8 @@ export class Telemetry {
         // > 0: the car centre is outside the carriageway edge line (on the pavement or a plaza)
         off: n ? r2(Math.abs(n.lat) - n.e.half) : null,
         w: [0, 1, 2, 3].map((i) => (car.vc.wheelIsInContact(i) ? 1 : 0)).join(''),
+        // kerb state: 'c' climbing a kerb, 'p' on the pavement (lips let it off), '' blocked by lips as normal
+        kerb: car.kerbClimb ? 'c' : phys.curbIgnore.has(car.body.handle) ? 'p' : '',
         susp: [0, 1, 2, 3].map((i) => r2(car.vc.wheelSuspensionLength(i) ?? -1)),
       };
     } else {

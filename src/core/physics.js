@@ -1,8 +1,9 @@
 // Rapier world, fixed-step accumulator and query helpers.
 import RAPIER from '@dimforge/rapier3d-compat';
 
-// WALK = raised sidewalk tops (peds/player only). CURB = hard kerb lips (cars only).
-// Split so raycast wheels cannot treat a 0.15 m slab as climbable ground.
+// WALK = raised sidewalk tops (people, and car wheels: a car that ends up on the pavement rides on it).
+// CURB = hard car-only kerb lips in front of every sidewalk edge, so a car on the carriageway can never reach the
+// 0.15 m slab face its suspension could climb.
 export const G = { STATIC: 1, BOUNDARY: 2, CAR: 4, PED: 8, PLAYER: 16, PROP: 32, WALK: 64, CURB: 128 };
 export const groups = (member, filter) => ((member & 0xffff) << 16) | (filter & 0xffff);
 export const ALL = 0xffff;
@@ -10,6 +11,10 @@ export const ALL = 0xffff;
 export const phys = {
   R: null, world: null, acc: 0, step: 1 / 60, alpha: 0, ray: null, staticHandles: new Set(),
   onContactBoundary: null,
+  // Kerbs are one-way, like real ones: a car-only CURB lip stops a car driving up from the carriageway, but a car
+  // already on the pavement (knocked there in a crash) drives back off it. Lip colliders carry the contact-filter
+  // hook; vehicles put their body handle in curbIgnore while their centre is beyond the kerb line.
+  curbHandles: new Set(), curbIgnore: new Set(), hooks: null,
 };
 
 export async function initPhysics() {
@@ -19,6 +24,14 @@ export async function initPhysics() {
   phys.world.timestep = phys.step;
   phys.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   phys.events = new RAPIER.EventQueue(true);
+  phys.hooks = {
+    filterContactPair(c1, c2, b1, b2) {
+      // only lip pairs get here (the lips are the only colliders with the hook flag)
+      const car = phys.curbHandles.has(c1) ? b2 : phys.curbHandles.has(c2) ? b1 : null;
+      return car !== null && phys.curbIgnore.has(car) ? null : RAPIER.SolverFlags.COMPUTE_IMPULSE;
+    },
+    filterIntersectionPair() { return true; },
+  };
   return phys;
 }
 
@@ -58,7 +71,7 @@ export function stepPhysics(dt, preStep, postStep) {
   let n = 0;
   while (phys.acc >= phys.step && n < 4) {
     preStep && preStep(phys.step);
-    phys.world.step(phys.events);
+    phys.world.step(phys.events, phys.hooks);
     postStep && postStep(phys.step);
     phys.acc -= phys.step;
     n++;
