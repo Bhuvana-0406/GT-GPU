@@ -148,11 +148,32 @@ export async function buildProps(net, scene, avoid = []) {
       const key = cellKey(it.x, it.z);
       if (!knockGrid.has(key)) knockGrid.set(key, []);
       knockGrid.get(key).push(it);
-      if (['lamp', 'hydrant', 'tree', 'palm', 'signal'].includes(k)) {
-        it.collider = phys.world.createCollider(R2.ColliderDesc.cuboid(0.2, 1.6, 0.2).setTranslation(it.x, it.y + 1.1, it.z)
-          .setCollisionGroups(groups(G.PROP, ALL & ~G.CAR)));
-      }
+      it.collider = propCollider(k, it);
     }
+  }
+
+  // One rule for every knockable prop (L6): people collide with it, cars don't (they knock it over instead). Before,
+  // only lamps, hydrants, trees, palms and signals had a collider; meters, trash cans, news boxes, bike racks,
+  // benches, planters, cones, vents and food carts were walk-through. Tall props (arms, canopies) keep a post at
+  // the trunk; the rest get their kit piece's bounding box, scaled and turned with the instance, footprint trimmed
+  // 10 %, capped at 1.6 m tall. Visual-only by design: bus shelters, awnings and signs (canopies you walk under).
+  function propCollider(k, it) {
+    const R2 = phys.R, grp = groups(G.PROP, ALL & ~G.CAR);
+    if (['lamp', 'tree', 'palm', 'signal'].includes(k)) {
+      return phys.world.createCollider(R2.ColliderDesc.cuboid(0.2, 1.6, 0.2).setTranslation(it.x, it.y + 1.1, it.z).setCollisionGroups(grp));
+    }
+    const g = kit[k];
+    if (!g) return null;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox, s = it.s || 1;
+    const hx = Math.max(0.08, ((b.max.x - b.min.x) / 2) * s * 0.9), hz = Math.max(0.08, ((b.max.z - b.min.z) / 2) * s * 0.9);
+    const hy = Math.min(0.8, ((b.max.y - b.min.y) / 2) * s);
+    // box centre in the instance's frame, turned by its yaw
+    const cx = ((b.min.x + b.max.x) / 2) * s, cz = ((b.min.z + b.max.z) / 2) * s, c = Math.cos(it.yaw), sn = Math.sin(it.yaw);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yaw);
+    return phys.world.createCollider(R2.ColliderDesc.cuboid(hx, hy, hz)
+      .setTranslation(it.x + cx * c + cz * sn, it.y + b.min.y * s + hy, it.z - cx * sn + cz * c)
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCollisionGroups(grp));
   }
   const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8 };
   function knockCheck(vehicles, onKnock) {
