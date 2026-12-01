@@ -125,6 +125,17 @@ export class Heat {
     return ((v.curP.x - t.x) * tv.x + (v.curP.z - t.z) * tv.z) / l < 4;
   }
 
+  // does the straight line a->b stay on carriageway? (sampled every 3 m). A cruiser may only aim straight at the
+  // target along such a line; otherwise it follows the road like the player has to.
+  onRoadLine(a, b) {
+    const net = this.g.net, d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(d / 3));
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      if (net.rowClearance(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) > 0.3) return false;
+    }
+    return true;
+  }
+
   // fixed step: drive pursuers
   drive(v, dt) {
     const c = v.chase, t = this.targetPos(), p = v.curP;
@@ -134,12 +145,16 @@ export class Heat {
     if (c.state === 'COOLDOWN') {
       // drive on along lanes calmly
       if (!c.route || c.idx >= c.route.length) { c.route = this.g.net.route(p.x, p.z, p.x + (Math.random() - 0.5) * 600, p.z + (Math.random() - 0.5) * 600); c.idx = 0; }
-    } else if (seen && d < 45 && this.behindTarget(v)) {
-      // close and behind the target: close in directly with a short lead (no cutting across from the side)
+    } else if (seen && d < 45 && this.behindTarget(v) && this.onRoadLine(p, t)) {
+      // close and behind the target on open road: close in directly with a short lead (no cutting across from
+      // the side, and never across a corner plaza: round a corner the cruiser follows the route and brakes for it)
       const tv = this.targetVel();
       const lead = clamp(d / 30, 0, 0.6);
       aim = { x: t.x + tv.x * lead, z: t.z + tv.z * lead };
+      if (!this.onRoadLine(p, aim)) aim = { x: t.x, z: t.z };
+      c.direct = true;
     } else {
+      if (c.direct) { c.direct = false; c.routeT = 0; } // leaving direct pursuit: re-plan now, not on a stale route
       const goal = seen ? t : c.last;
       c.routeT -= dt;
       if (goal && (c.routeT <= 0 || !c.route)) {
