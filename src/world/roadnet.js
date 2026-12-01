@@ -81,13 +81,7 @@ export class RoadNet {
       this.adj.get(e.from).push(edge); this.adj.get(e.to).push(edge);
     }
     this.deg = deg;
-    // intersection radius per node: max half width of incident edges (+ margin) where degree >= 3
-    this.nodeR = new Map();
-    for (const [n, list] of this.adj) {
-      if ((deg.get(n) || 0) < 3) { this.nodeR.set(n, 0); continue; }
-      let r = 0; for (const e of list) r = Math.max(r, e.half);
-      this.nodeR.set(n, r + 1.5);
-    }
+    this.computeNodeR();
     // spatial grid of segments
     this.grid = new Grid(40);
     for (const e of this.edges) {
@@ -106,6 +100,78 @@ export class RoadNet {
       this.fpGrid.insertBox(x0, z0, x1, z1, f);
     }
     this._tmp = [];
+    this.narrowed = this.fitToBuildings();
+    if (this.narrowed) this.computeNodeR();
+  }
+
+  // intersection radius per node: max half width of incident edges (+ margin) where degree >= 3
+  computeNodeR() {
+    this.nodeR = new Map();
+    for (const [n, list] of this.adj) {
+      if ((this.deg.get(n) || 0) < 3) { this.nodeR.set(n, 0); continue; }
+      let r = 0; for (const e of list) r = Math.max(r, e.half);
+      this.nodeR.set(n, r + 1.5);
+    }
+  }
+
+  /**
+   * Fits each street's carriageway between the buildings that actually line it (L5). Streets without width data
+   * default to 8 m, which is too wide for SoMa/FiDi alleys: their carriageway and sidewalks ran into the buildings
+   * (measured: 3.1 km of building wall stood on a carriageway, up to 6 m in, mostly in such alleys).
+   *
+   * For the middle 80 % of each edge, a ray is cast from the centreline to each side to the first building wall;
+   * the 15th percentile of the hits per side (sides with hits on < 30 % of samples are open, e.g. a plaza) is the
+   * clearance. Where less than 1 m would be left beside the carriageway, the half-width shrinks to fit, but never
+   * below one 3.5 m lane (half 1.75). Returns how many edges were narrowed.
+   */
+  fitToBuildings() {
+    if (!this.footprints.length) return 0;
+    const near = [];
+    let narrowed = 0;
+    for (const e of this.edges) {
+      const n = Math.max(3, Math.ceil((e.len * 0.8) / 3));
+      const hits = { 1: [], [-1]: [] };
+      for (let k = 0; k <= n; k++) {
+        const p = this.sample(e, e.len * (0.1 + (0.8 * k) / n), {});
+        for (const side of [1, -1]) {
+          const nx = -p.dz * side, nz = p.dx * side; // right of from->to for side +1 (matches nearestEdge's lat)
+          const d = this.rayToWall(p.x, p.z, nx, nz, e.half + 6, near);
+          if (d !== null) hits[side].push(d);
+        }
+      }
+      let clear = Infinity;
+      for (const side of [1, -1]) {
+        const h = hits[side].sort((a, b) => a - b);
+        if (h.length < 0.3 * (n + 1)) continue;
+        clear = Math.min(clear, h[Math.floor(h.length * 0.15)]);
+      }
+      if (clear < e.half + 1.0) {
+        e.half = Math.max(1.75, clear - 1.0);
+        e.width = e.half * 2;
+        e.lanes = Math.max(1, Math.min(e.lanes, Math.round(e.width / LANE_W)));
+        narrowed++;
+      }
+    }
+    return narrowed;
+  }
+
+  // Distance along the ray (x, z) + t*(dx, dz), t in [0, maxD], to the first building wall, or null.
+  rayToWall(x, z, dx, dz, maxD, tmp) {
+    const fs = this.fpGrid.query(x + dx * maxD * 0.5, z + dz * maxD * 0.5, maxD * 0.5 + 1, tmp);
+    let best = null;
+    for (const f of fs) {
+      const fp = f.fp;
+      for (let i = 0; i < fp.length; i++) {
+        const a = fp[i], c = fp[(i + 1) % fp.length];
+        const ex = c[0] - a[0], ez = c[1] - a[1];
+        const den = dx * ez - dz * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((a[0] - x) * ez - (a[1] - z) * ex) / den; // along the ray
+        const u = ((a[0] - x) * dz - (a[1] - z) * dx) / den; // along the wall segment
+        if (t >= 0 && t <= maxD && u >= 0 && u <= 1 && (best === null || t < best)) best = t;
+      }
+    }
+    return best;
   }
 
   // Point + tangent along an edge at distance s (from 'from' node)
