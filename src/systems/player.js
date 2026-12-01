@@ -1,0 +1,129 @@
+// Player verbs: on foot <-> driving (walk to the door, exit with clearance raycast), R reset to lane, C camera.
+import * as THREE from 'three';
+import { input } from '../core/input.js';
+import { rayToi, G, groundY } from '../core/physics.js';
+import { angDiff } from '../utils/math.js';
+
+const _v = new THREE.Vector3();
+
+export class PlayerControl {
+  constructor(game) {
+    this.g = game;
+    this.car = null;
+    this.entering = null; // { car, t, door }
+    this.stuckT = 0;
+  }
+
+  nearestCar(maxD = 4.5) {
+    const f = this.g.founder.cur;
+    let best = null, bd = maxD;
+    for (const v of this.g.vehicles) {
+      if (v.role === 'pursuer' || v.dead) continue;
+      const d = Math.hypot(v.curP.x - f.x, v.curP.z - f.z) - v.tpl.size.z * 0.35;
+      if (d < bd) { bd = d; best = v; }
+    }
+    return best;
+  }
+
+  doorPoint(car, side = 1, out = new THREE.Vector3()) {
+    // driver door: model +x side is the car's left
+    out.set(side * (car.tpl.halfTrack + 0.75), 0, car.tpl.frontZ * 0.15).applyQuaternion(car.curQ).add(car.curP);
+    return out;
+  }
+
+  // called every fixed step; returns movement override for the founder (or null)
+  fixedUpdate(dt) {
+    const g = this.g;
+    if (this.entering) {
+      const en = this.entering;
+      en.t += dt;
+      const door = this.doorPoint(en.car, 1, _v);
+      const f = g.founder.cur;
+      const dx = door.x - f.x, dz = door.z - f.z, d = Math.hypot(dx, dz);
+      if (d < 0.45 || en.t > 1.0) { this.enterCar(en.car); this.entering = null; return null; }
+      // walk toward the door in camera space
+      const yaw = g.rig.yaw;
+      const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
+      const wx = dx / d, wz = dz / d;
+      return { x: wx * rx + wz * rz, y: wx * fx + wz * fz };
+    }
+    if (this.car) {
+      const c = this.car.ctrl;
+      c.throttle = input.down('KeyW') || input.down('ArrowUp') ? 1 : 0;
+      c.brake = input.down('KeyS') || input.down('ArrowDown') ? 1 : 0;
+      c.steer = (input.down('KeyA') || input.down('ArrowLeft') ? 1 : 0) - (input.down('KeyD') || input.down('ArrowRight') ? 1 : 0);
+      c.drift = input.down('Space');
+      // detect stuck/flipped for the R prompt
+      const up = _v.set(0, 1, 0).applyQuaternion(this.car.curQ);
+      const stuck = up.y < 0.5 || (c.throttle && Math.abs(this.car.speed) < 0.5);
+      this.stuckT = stuck ? this.stuckT + dt : 0;
+    }
+    return null;
+  }
+
+  frame() {
+    const g = this.g;
+    if (input.hit('KeyF') || input.hit('KeyE') || input.hit('Enter')) {
+      if (this.car) this.exitCar();
+      else if (!this.entering && g.mode === 'foot') {
+        const c = this.nearestCar();
+        if (c) { this.entering = { car: c, t: 0 }; g.events.emit('enterStart', c); }
+      }
+    }
+    if (input.hit('KeyR') && this.car) this.resetCar();
+    if (input.hit('KeyC') && this.car) g.rig.driveCam = (g.rig.driveCam + 1) % 2;
+  }
+
+  enterCar(car) {
+    const g = this.g;
+    if (car.role === 'traffic') car.role = 'player';
+    car.ai = null;
+    this.car = car;
+    g.founder.setEnabled(false);
+    g.mode = 'drive';
+    g.rig.yaw = car.heading();
+    g.events.emit('enterCar', car);
+  }
+
+  exitCar() {
+    const g = this.g, car = this.car;
+    if (!car) return;
+    const c = car.curP;
+    for (const side of [1, -1]) {
+      const p = this.doorPoint(car, side, new THREE.Vector3());
+      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
+      const toi = rayToi(c.x, c.y + 1.0, c.z, dx / d, 0, dz / d, d + 0.4, G.STATIC | G.CAR, car.collider);
+      if (toi >= 0) continue;
+      const gy = groundY(p.x, p.z, c.y + 3, 6);
+      if (gy === null) continue;
+      car.ctrl.throttle = 0; car.ctrl.brake = 0; car.ctrl.steer = 0; car.ctrl.drift = false;
+      g.founder.setEnabled(true);
+      g.founder.teleport(p.x, gy, p.z, car.heading());
+      this.car = null;
+      g.mode = 'foot';
+      g.events.emit('exitCar', car);
+      return true;
+    }
+    g.events.emit('toast', 'No room to get out');
+    return false;
+  }
+
+  resetCar() {
+    const car = this.car, net = this.g.net;
+    const n = net.nearestEdge(car.curP.x, car.curP.z, 120);
+    if (!n) return;
+    const h = car.heading();
+    const fx = Math.sin(h), fz = Math.cos(h);
+    let dir = fx * n.dx + fz * n.dz >= 0 ? 1 : -1;
+    if (n.e.oneway) dir = 1;
+    const s = dir > 0 ? n.s : n.e.len - n.s;
+    const p = net.lanePose(n.e, dir, net.lanesFor(n.e, dir) - 1, s, {});
+    car.teleport(p.x, p.z, Math.atan2(p.fx, p.fz));
+    this.stuckT = 0;
+    this.g.events.emit('reset', car);
+  }
+
+  get driving() { return !!this.car; }
+}
+
+export function angleTo(a, b) { return angDiff(a, b); }

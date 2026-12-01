@@ -1,0 +1,214 @@
+// Street graph from streets.json: drivable edges, right-hand lanes, intersection radii,
+// spatial queries (nearest lane, Right-of-Way keep-out) and building footprint lookup.
+import { hash01 } from '../utils/math.js';
+
+const DRIVABLE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
+export const LANE_W = 3.3;
+export const CURB = 0.15;
+export const WALK_W = 3.6;
+
+class Grid {
+  constructor(cell) { this.cell = cell; this.map = new Map(); }
+  key(ix, iz) { return ix * 73856093 ^ iz * 19349663; }
+  insertBox(x0, z0, x1, z1, item) {
+    const c = this.cell;
+    for (let ix = Math.floor(x0 / c); ix <= Math.floor(x1 / c); ix++)
+      for (let iz = Math.floor(z0 / c); iz <= Math.floor(z1 / c); iz++) {
+        const k = this.key(ix, iz);
+        let a = this.map.get(k); if (!a) { a = []; this.map.set(k, a); } a.push(item);
+      }
+  }
+  query(x, z, r, out) {
+    const c = this.cell; out.length = 0;
+    const seen = new Set();
+    for (let ix = Math.floor((x - r) / c); ix <= Math.floor((x + r) / c); ix++)
+      for (let iz = Math.floor((z - r) / c); iz <= Math.floor((z + r) / c); iz++) {
+        const a = this.map.get(this.key(ix, iz));
+        if (a) for (const it of a) if (!seen.has(it)) { seen.add(it); out.push(it); }
+      }
+    return out;
+  }
+}
+
+function segDist(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az; const l2 = dx * dx + dz * dz || 1;
+  let t = ((px - ax) * dx + (pz - az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const qx = ax + dx * t, qz = az + dz * t;
+  return { d: Math.hypot(px - qx, pz - qz), t, qx, qz };
+}
+
+export function pointInPoly(x, z, fp) {
+  let inside = false;
+  for (let i = 0, j = fp.length - 1; i < fp.length; j = i++) {
+    const xi = fp[i][0], zi = fp[i][1], xj = fp[j][0], zj = fp[j][1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export class RoadNet {
+  constructor(streets, footprints) {
+    const nodes = Array.isArray(streets.nodes) ? new Map(streets.nodes) : new Map(Object.entries(streets.nodes));
+    this.nodes = nodes;
+    this.edges = [];
+    this.adj = new Map();
+    const deg = new Map();
+    for (const e of streets.edges) {
+      if (!DRIVABLE.has(e.class)) continue;
+      if (e.tunnel || e.layer || e.bridge || e.access === false || e.access === 'private') continue;
+      if (!e.polyline || e.polyline.length < 2) continue;
+      const width = e.width_m || 8;
+      const nl = Math.max(1, e.lanes || Math.round(width / LANE_W));
+      const pts = e.polyline.map((p) => ({ x: p[0], y: p[1], z: p[2] }));
+      const edge = { id: this.edges.length, from: e.from, to: e.to, oneway: !!e.oneway, width, half: width / 2, lanes: nl, pts, name: e.name || '', cls: e.class, len: 0 };
+      // cumulative length
+      let L = 0; edge.cum = [0];
+      for (let i = 1; i < pts.length; i++) { L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); edge.cum.push(L); }
+      edge.len = L;
+      this.edges.push(edge);
+      for (const n of [e.from, e.to]) deg.set(n, (deg.get(n) || 0) + 1);
+      if (!this.adj.has(e.from)) this.adj.set(e.from, []);
+      if (!this.adj.has(e.to)) this.adj.set(e.to, []);
+      this.adj.get(e.from).push(edge); this.adj.get(e.to).push(edge);
+    }
+    this.deg = deg;
+    // intersection radius per node: max half width of incident edges (+ margin) where degree >= 3
+    this.nodeR = new Map();
+    for (const [n, list] of this.adj) {
+      if ((deg.get(n) || 0) < 3) { this.nodeR.set(n, 0); continue; }
+      let r = 0; for (const e of list) r = Math.max(r, e.half);
+      this.nodeR.set(n, r + 1.5);
+    }
+    // spatial grid of segments
+    this.grid = new Grid(40);
+    for (const e of this.edges) {
+      for (let i = 0; i < e.pts.length - 1; i++) {
+        const a = e.pts[i], b = e.pts[i + 1];
+        const seg = { e, i, ax: a.x, az: a.z, bx: b.x, bz: b.z };
+        this.grid.insertBox(Math.min(a.x, b.x) - e.half, Math.min(a.z, b.z) - e.half, Math.max(a.x, b.x) + e.half, Math.max(a.z, b.z) + e.half, seg);
+      }
+    }
+    this.fpGrid = new Grid(40);
+    this.footprints = footprints || [];
+    for (const f of this.footprints) {
+      let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+      for (const p of f.fp) { x0 = Math.min(x0, p[0]); z0 = Math.min(z0, p[1]); x1 = Math.max(x1, p[0]); z1 = Math.max(z1, p[1]); }
+      f.box = [x0, z0, x1, z1];
+      this.fpGrid.insertBox(x0, z0, x1, z1, f);
+    }
+    this._tmp = [];
+  }
+
+  // Point + tangent along an edge at distance s (from 'from' node)
+  sample(e, s, out = {}) {
+    s = Math.max(0, Math.min(e.len, s));
+    let i = 1; while (i < e.cum.length - 1 && e.cum[i] < s) i++;
+    const a = e.pts[i - 1], b = e.pts[i];
+    const seg = e.cum[i] - e.cum[i - 1] || 1;
+    const t = (s - e.cum[i - 1]) / seg;
+    out.x = a.x + (b.x - a.x) * t; out.y = a.y + (b.y - a.y) * t; out.z = a.z + (b.z - a.z) * t;
+    const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+    out.dx = dx / l; out.dz = dz / l;
+    return out;
+  }
+
+  // Lane lateral offset (to the right of travel direction) for lane k in direction dir (+1 from->to, -1 to->from)
+  laneOffset(e, dir, k) {
+    if (e.oneway) return (k + 0.5 - e.lanes / 2) * Math.min(LANE_W, e.width / e.lanes) * dir;
+    const per = Math.max(1, Math.floor(e.lanes / 2));
+    const lw = Math.min(LANE_W, e.half / per);
+    return (k + 0.5) * lw;
+  }
+  lanesFor(e, dir) { if (e.oneway) return dir > 0 ? e.lanes : 0; return Math.max(1, Math.floor(e.lanes / 2)); }
+
+  // world pose for a car on (edge, dir, lane, s along travel)
+  lanePose(e, dir, k, s, out = {}) {
+    const sd = dir > 0 ? s : e.len - s;
+    this.sample(e, sd, out);
+    let fx = out.dx * dir, fz = out.dz * dir;
+    if (e.oneway) { fx = out.dx; fz = out.dz; }
+    const off = e.oneway ? this.laneOffset(e, 1, k) : this.laneOffset(e, dir, k);
+    // right vector = (-fz, fx)
+    out.x += -fz * off; out.z += fx * off;
+    out.fx = fx; out.fz = fz;
+    return out;
+  }
+
+  nearestEdge(x, z, maxD = 30) {
+    const segs = this.grid.query(x, z, maxD, this._tmp);
+    let best = null, bd = maxD;
+    for (const s of segs) {
+      const r = segDist(x, z, s.ax, s.az, s.bx, s.bz);
+      if (r.d < bd) { bd = r.d; best = { e: s.e, seg: s.i, d: r.d, t: r.t, qx: r.qx, qz: r.qz }; }
+    }
+    if (best) {
+      const e = best.e; best.s = e.cum[best.seg] + (e.cum[best.seg + 1] - e.cum[best.seg]) * best.t;
+      const a = e.pts[best.seg], b = e.pts[best.seg + 1];
+      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      best.dx = (b.x - a.x) / l; best.dz = (b.z - a.z) / l;
+      // signed lateral offset: + = right of from->to direction
+      best.lat = (x - best.qx) * -best.dz + (z - best.qz) * best.dx;
+    }
+    return best;
+  }
+
+  // Right-of-Way: distance from point to the nearest carriageway edge (negative = inside the road)
+  rowClearance(x, z) {
+    const segs = this.grid.query(x, z, 20, this._tmp);
+    let m = 1e9;
+    for (const s of segs) { const r = segDist(x, z, s.ax, s.az, s.bx, s.bz); m = Math.min(m, r.d - s.e.half); }
+    return m;
+  }
+
+  insideBuilding(x, z, pad = 0) {
+    const fs = this.fpGrid.query(x, z, pad + 1, this._tmp);
+    for (const f of fs) {
+      const b = f.box; if (x < b[0] - pad || x > b[2] + pad || z < b[1] - pad || z > b[3] + pad) continue;
+      if (pointInPoly(x, z, f.fp)) return true;
+      if (pad > 0) {
+        for (let i = 0; i < f.fp.length; i++) {
+          const a = f.fp[i], c = f.fp[(i + 1) % f.fp.length];
+          if (segDist(x, z, a[0], a[1], c[0], c[1]).d < pad) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // Nearest building wall (distance) from a point, for storefront dressing
+  nearestWall(x, z, maxD = 12) {
+    const fs = this.fpGrid.query(x, z, maxD, []);
+    let best = null, bd = maxD;
+    for (const f of fs) {
+      for (let i = 0; i < f.fp.length; i++) {
+        const a = f.fp[i], c = f.fp[(i + 1) % f.fp.length];
+        const r = segDist(x, z, a[0], a[1], c[0], c[1]);
+        if (r.d < bd) { bd = r.d; best = { f, i, d: r.d, qx: r.qx, qz: r.qz, ax: a[0], az: a[1], bx: c[0], bz: c[1] }; }
+      }
+    }
+    return best;
+  }
+
+  // pick a next edge at node n, not going back along `cur`; respects oneway
+  nextEdge(n, cur, rnd = Math.random()) {
+    const list = (this.adj.get(n) || []).filter((e) => e !== cur && (!e.oneway || e.from === n) && e.len > 8);
+    if (!list.length) {
+      if (cur && (!cur.oneway)) return { e: cur, dir: cur.from === n ? 1 : -1 };
+      return null;
+    }
+    const e = list[Math.floor(rnd * list.length) % list.length];
+    return { e, dir: e.from === n ? 1 : -1 };
+  }
+
+  randomLaneSpot(rnd = Math.random) {
+    for (let k = 0; k < 50; k++) {
+      const e = this.edges[Math.floor(rnd() * this.edges.length)];
+      if (e.len < 30) continue;
+      const dir = e.oneway ? 1 : rnd() < 0.5 ? 1 : -1;
+      return { e, dir, lane: Math.floor(rnd() * this.lanesFor(e, dir)), s: 10 + rnd() * (e.len - 20) };
+    }
+    return null;
+  }
+}
+
+export { hash01 };
