@@ -273,6 +273,14 @@ tyre-side yaw damping that applies only off-handbrake; I ran out of budget befor
 - Still open: the corner itself (s+d at ~37 mph) exits wide (6–12 m off the street centre), so whether the chase breaks
   sight still depends on how the corner is taken. Not re-verified end to end.
 
+## Final state (budget exhausted)
+- Car escape is **not achieved** on any verified input. Last probe: key 2 then plain W for 15 s straight down 2nd St —
+  heat stays 2.5 / SPOTTED; at ~9 s the car rear-ends slower lane traffic at 24 m/s and spins 180°, and a cruiser closes in.
+  Corner exits still run wide onto open corner plazas. Open causes not yet fixed: corner radius vs speed on these junctions,
+  open corner paving that reads as drivable runoff, and traffic blocking the getaway lane. Tier 2 remains unproven.
+- Working: cold talk → grab (GPU ACQUIRED, heat), cold car entry, wheeled pursuit, capture/BUSTED with fine and recovery,
+  coasting, kerb ramps, tyre yaw damping, handbrake slide telemetry 20–27°.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
