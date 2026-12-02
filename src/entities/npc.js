@@ -1,7 +1,7 @@
 // Tech-Twitter archetype NPCs (Rocketbox avatars playing rocketbox-motions talk/gesture clips),
 // small floating markers, and the GPU loot pickup.
 import * as THREE from 'three';
-import { Avatar } from './avatar.js';
+import { Avatar, emoteClip } from './avatar.js';
 import { makeContactShadow } from './shadowblob.js';
 import { loadGLTF } from '../core/assets.js';
 import { toonifyObject } from '../core/toon.js';
@@ -56,6 +56,7 @@ export class NPC {
     n.body = phys.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x, gy + 0.9, z));
     phys.world.createCollider(R.ColliderDesc.capsule(0.6, 0.28).setCollisionGroups(groups(G.PED, ALL & ~G.CAR)), n.body);
     n.talkT = 0; n.facing = yaw; n.home = { x, z };
+    n.sex = def.avatar.includes('female') ? 'f' : 'm';
     return n;
   }
   get pos() { return this.group.position; }
@@ -77,8 +78,26 @@ export class NPC {
     this.avatar.updateLoco(0, dt);
     if (!r.done) return;
     this.reacting = null; this.avatar.root.rotation.x = 0;
+    // back up: dust off / shake it out (a car), or an annoyed beat (knocked down on foot); maybe a line (Peds.hitCheck)
+    this.gotUp = r.kind || 'shove';
+    this.emote(r.kind === 'car' ? 'recover' : 'annoyed', 2.2);
     if (net && (net.rowClearance(p.x, p.z) < 0.3 || net.insideBuilding(p.x, p.z, 0.3))) p.set(this.home.x, groundY(this.home.x, this.home.z, 300) ?? p.y, this.home.z);
     this.body.setTranslation({ x: p.x, y: p.y + 0.9, z: p.z }, true);
+  }
+
+  // A gameplay gesture (avatar.js emoteClip mood) for `secs`, unless mid-dialogue (the talk clips own the body then).
+  emote(mood, secs) {
+    if (this.talking || this.reacting) return;
+    this.avatar.emote(emoteClip(mood, this.sex), secs);
+  }
+
+  // A car about to pass through where they stand (Peds.hitCheck near-miss): a quick step of `dist` m out of its
+  // path (0: flinch in place) and a nervous gesture; they walk back to their spot after. Never airborne.
+  dodge(dx, dz, dist) {
+    if (this.reacting || this.talking) return false;
+    if (dist > 0) this.push = { x: (dx * dist) / 0.15, z: (dz * dist) / 0.15 };
+    this.emote('nervous', 2);
+    return true;
   }
 
   // Bumped by the founder (Peds.crowd): a push (m/s) that moves them aside and decays over ~0.15 s.
@@ -121,7 +140,10 @@ export class NPC {
     let diff = want - this.facing; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
     this.facing += diff * Math.min(1, dt * 4);
     this.group.rotation.y = this.facing;
-    if (talking && !this.talking) this.avatar.playGesture(this.def.talk);
+    // mid-dialogue: their own talk clip first, then every 3-4.5 s another talking gesture for their sex, so a long
+    // conversation isn't one looping clip
+    if (talking && !this.talking) { this.avatar.playGesture(this.def.talk); this.talkT = 3 + Math.random() * 1.5; }
+    else if (talking && (this.talkT -= dt) <= 0) { this.avatar.playGesture(emoteClip('talk', this.sex)); this.talkT = 3 + Math.random() * 1.5; }
     if (!talking && this.talking) this.avatar.playGesture(null, false);
     this.talking = talking;
     this.avatar.tickGesture(dt);

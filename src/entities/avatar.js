@@ -87,6 +87,22 @@ async function loadTemplate(id) {
   return templates.get(id);
 }
 
+// Rocketbox emotion clips for gameplay moments, by mood; each list exists for both sexes unless marked (m-/f- only).
+// annoyed: bumped into on foot. nervous: a car just missed them. recover: back on their feet after a car launch.
+// talk: a mission character mid-dialogue (rotated through, after their own talk clip). chat: saying a street line.
+const EMOTES = {
+  annoyed: ['gestic-listen-angry-01', 'idle-angry-01', 'gestic-listen-deny-01', 'gestic-listen-deny-03', 'gestic-shrug-01', 'f:gestic-talk-angry-01'],
+  nervous: ['gestic-listen-nervous-01', 'idle-nervous-01', 'idle-nervous-02', 'idle-nervous-03', 'gestic-talk-nervous-01', 'f:gestic-talk-femalestressed-01'],
+  recover: ['idle-dust-01', 'idle-shake-arms-01', 'idle-roll-head-01', 'idle-scratch-head-01', 'idle-nervous-02'],
+  talk: ['gestic-talk-neutral-01', 'gestic-talk-excited-01', 'gestic-presentation-right-01', 'gestic-talk-cool', 'gestic-shrug-01', 'f:gestic-talk-self-assured-01'],
+  chat: ['gestic-talk-relaxed-01', 'gestic-laugh-low', 'gestic-shrug-02', 'gestic-talk-cool'],
+};
+// A random clip name for a mood and sex ('m' | 'f').
+export function emoteClip(mood, sex) {
+  const ok = EMOTES[mood].filter((c) => !c.includes(':') || c.startsWith(sex + ':')).map((c) => c.replace(/^[mf]:/, ''));
+  return `${sex}-${ok[Math.floor(Math.random() * ok.length)]}`;
+}
+
 export class Avatar {
   // Starts loading (and retargeting) a body without making an instance, so several can download at once.
   static preload(id) { return loadTemplate(id); }
@@ -174,17 +190,24 @@ export class Avatar {
   }
 
   async playGesture(name, on = true) {
-    if (!on) { this.gestureTarget = 0; return; }
+    if (!on) { this.gestureTarget = 0; this.emoteT = 0; return; }
     const clip = await loadMotion(name);
     if (!clip) return;
     const act = this.mixer.clipAction(clip);
-    if (this.gesture && this.gesture !== act) this.gesture.setEffectiveWeight(0);
+    if (this.gesture && this.gesture !== act) { this.gesture.setEffectiveWeight(0); act.time = 0; } // a new clip starts at its beginning
     act.play();
     this.gesture = act;
     this.gestureTarget = 1;
   }
 
+  // Plays a gesture clip for `secs` seconds, then blends back to idle/walk.
+  emote(name, secs) {
+    this.emoteT = secs;
+    return this.playGesture(name);
+  }
+
   tickGesture(dt) {
+    if (this.emoteT > 0 && (this.emoteT -= dt) <= 0) this.gestureTarget = 0;
     const t = this.gestureTarget || 0;
     this.gestureW += (t - this.gestureW) * (1 - Math.exp(-6 * dt));
   }

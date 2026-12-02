@@ -150,6 +150,29 @@ export function setupTestKeys(game) {
       }
       log('P people in a row on the sidewalk ahead');
     }
+    if (code === 'KeyK') {
+      // kerb-lane pass: in the parked car at rest in the kerbside lane of the long 2nd St straight, its right side
+      // 0.5 m off the kerb, and six people standing on the pavement beside the lane 25-60 m ahead, 0.3-2.4 m back
+      // from the kerb (positions only; hold W to drive past them)
+      const p = lanePoseToward(130, 38, 300, 210, 0, false);
+      const yaw = Math.atan2(p.fx, p.fz);
+      const n = net.nearestEdge(p.x, p.z, 40), half = n.e.half, c = net.sample(n.e, n.s, {});
+      const rx = -p.fz, rz = p.fx, latC = (p.x - c.x) * rx + (p.z - c.z) * rz; // lane centre, right of the street centre
+      const carOff = half - (game.parkedCar.tpl.size.x / 2 + 0.5);
+      putInCar(game.parkedCar, p.x + rx * (carOff - latC), p.z + rz * (carOff - latC), yaw);
+      game.rig.yaw = yaw;
+      const ped = game.peds.list.filter((q) => !q.reacting).slice(0, 6);
+      [[25, 0.3], [32, 0.6], [39, 1.0], [46, 1.5], [53, 1.9], [60, 2.4]].forEach(([a, back], i) => {
+        if (!ped[i]) return;
+        const x = c.x + p.fx * a + rx * (half + back), z = c.z + p.fz * a + rz * (half + back);
+        ped[i].loiter = true; ped[i].place({ x, z }); ped[i].yaw = yaw - Math.PI / 2;
+      });
+      const home = ped.map((q) => ({ x: q.cur.x, z: q.cur.z }));
+      for (const ms of [500, 20000]) setTimeout(() => {
+        const cp = game.parkedCar.curP, h = game.parkedCar.heading(), hx = Math.sin(h), hz = Math.cos(h);
+        console.error('KERBPASS ' + JSON.stringify({ car: [+cp.x.toFixed(1), +cp.z.toFixed(1)], carRc: +net.rowClearance(cp.x, cp.z).toFixed(2), half, people: ped.map((q, i) => ({ lon: +((q.cur.x - cp.x) * hx + (q.cur.z - cp.z) * hz).toFixed(1), lat: +((q.cur.x - cp.x) * -hz + (q.cur.z - cp.z) * hx).toFixed(2), rc: +net.rowClearance(q.cur.x, q.cur.z).toFixed(2), vis: q.group.visible && q.avatar.root.visible, moved: +Math.hypot(q.cur.x - home[i].x, q.cur.z - home[i].z).toFixed(2), reactions: q.reactions || 0, dodges: q.dodges || 0 })) }));
+      }, ms);
+    }
     if (code === 'KeyN') {
       // Ped NavMesh proof: the person nearest the founder walks to a mesh point 40-90 m away on the far side of a
       // street (so the path has to use a crossing), along a Yuka path; the path is drawn and checked point by point
