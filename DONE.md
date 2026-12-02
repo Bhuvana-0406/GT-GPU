@@ -711,6 +711,51 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
 - Load: site search is ~0.5-2 s CPU (measured under heavy machine load; grid of 3 m cells over the street extent).
 - Proof shots (debug-teleported founder, not committed): park pocket on the plaza at (-138, -153) reads as a park,
   shelter at (68, -48) and food cart at (40, -64) sit flush with the kerb. Self-test x3: no FAIL.
+## Micromobility: parked bikes, scooters and bike-share docks you can ride
+- **Assets:** the pack's unused usdcraft bicycle, electric scooter, kick scooter and bike-share dock. Baked at load
+  (src/world/micromobility.js) like vehicle.js does: vertex colours, no textures, the toon Lambert. Collision proxies
+  and spokes are dropped, tyres and rims become low-poly tori/discs, and every other part is decimated by vertex
+  clustering (cells about a third of the part's thickness, coarsened until the model fits its budget). Triangles:
+  bicycle 29,156 -> 1,764, e-scooter 21,348 -> 1,083, kick scooter 7,274 -> 786, dock 1,732 -> 432. Frames, decks and
+  dock posts take a per-instance livery (an `aPaint` attribute masks the instance colour).
+- **Placement:** 3,009 machines: bikes locked beside the existing bike racks, 96 bike-share stations (5 docks, bikes
+  angled 30 deg into them, one dock sometimes empty) against shop fronts, dockless scooters at the kerb (in the gaps
+  between meters and lamps, aligned with the street, a little askew) or dumped against a shop front. Clear of the
+  carriageway, buildings, every furniture placement and the mission spots. A station and an e-scooter are always in
+  the opening view. Parked machines have a PROP collider (people walk round them); cars knock them over as with other
+  street furniture.
+- **Drawing:** one BatchedMesh draws all four models (one draw call); a pool of 38 instances (bikes 10, e-scooters
+  10, kick scooters 6, docks 10, nearest first within 95 m) is re-pointed as the player moves, culled per instance.
+  Contact shadows use the shared blob pool.
+- **Riding (src/systems/ride.js):** F/Enter near a bike or scooter, when it is nearer than any car door, walks up to it
+  and gets on (prompt "F Ride the e-scooter"); W/S/A/D ride; F hops off to whichever side has room, and the machine
+  stays parked there. It is an arcade model on the founder's own character controller (no second vehicle physics):
+  speed and heading are integrated, the KCC moves the founder's capsule (walls, cars, furniture, kerbs, swept, so no
+  tunnelling), and a ray the machine's half-length ahead stops the front wheel at whatever is there. Street rules: top
+  speed on the carriageway (bike 8.5, e-scooter 7.2, kick scooter 4.8 m/s), walking pace on the sidewalk (3-3.2 m/s,
+  prompt says so); traffic brakes for the rider as for anyone in its lane. Riding into something faster than 6-9 m/s,
+  or being hit by a car, throws the rider off (the shared hit reaction) and the machine falls over. The founder sits
+  on the bike (Rocketbox seated-at-table clip, raised to the saddle) or stands on the deck, leaning into turns; the
+  chase camera settles behind as it does for a car. Cars stay the chase vehicles.
+- **Test key B** (?test=1, positions only): the nearest parked e-scooter is wheeled into the kerbside lane of the long
+  2nd St straight with the founder beside it on foot.
+- **Measured:** cold load (player page) shows the station and two scooters in view (tools/shots/cold.png). Ride proof
+  (B, F, W 15 s, S, F): `RIDE end escooter ... ridden 103.6 m in 20.2 s, max 7.2 m/s, carriageway 20.2 s, sidewalk
+  0.0 s` from Tehama to the Folsom junction; the founder ends on foot beside the parked scooter ("F Ride the
+  e-scooter"). Earlier runs rode into a lamp post, a trash can and a shop wall and stopped at each (no tunnelling).
+  Self-test: no failures (6 runs).
+- **Budget (spawn view, self-test key 0, vs main 9b58379):** the same frame drawn with and without the fleet's mesh
+  (test-mode `MICROCOST` line): **+1 draw call, +12,522 triangles (27 machines streamed), +0 asset textures**
+  (WEBGL_multi_draw present). Worst case with every pooled instance in view: ~37.5k triangles. Whole-frame
+  self-test totals, 3 runs each after a 20 s settle: main 263 / 291 / 293 calls, 627-660k triangles, 56 textures;
+  this branch 291 / 297 / 299 calls, 622-736k triangles, 56 textures (traffic and crowd make the totals swing by
+  ~30 calls and ~100k triangles run to run, hence the A/B line above).
+- Files: src/world/micromobility.js, src/systems/ride.js (new); src/main.js, src/systems/player.js (the F verb),
+  src/entities/founder.js (ride step hook, moveBy, riding pose), src/systems/selftest.js (walking monitor skips a
+  rider), src/systems/testkeys.js (key B).
+- Gaps: wheels don't spin and pedals don't turn (one static mesh per model); arms on the scooters hang at the sides;
+  no lane-keeping beyond the sidewalk speed limit; bikes don't go back into docks; peds walking into a parked machine
+  turn round as they do at other furniture; the HUD speedometer shows only for cars.
 
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on

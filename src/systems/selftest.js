@@ -14,7 +14,7 @@ export function installSelfTest(game) {
   // passive per-frame monitors
   const tick = () => {
     const f = game.founder;
-    if (f.enabled && f.speed > 0.9 && f.speed < 2.0 && f.grounded) {
+    if (f.enabled && !f.ride && f.speed > 0.9 && f.speed < 2.0 && f.grounded) { // walking (not riding a bike)
       mon.walkT += 1 / 60;
       if (mon.walkT > 3) {
         const gy = groundY(f.cur.x, f.cur.z, f.cur.y + 2, 4);
