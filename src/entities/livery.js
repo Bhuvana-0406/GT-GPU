@@ -95,11 +95,86 @@ export function liveryClasses(d, w, h) {
     const ny = Math.min(h, y + GR + 1) - Math.max(0, y - GR);
     for (let x = 0; x < w; x++) if (grown[y * w + x] && keep[y * w + x] === ny * (Math.min(w, x + GR + 1) - Math.max(0, x - GR))) cls[y * w + x] = LIV.GLASS;
   }
+  redrawMarkings(cls, w, h, scale);
   // one colour per class: the mean of the texels it covers that were that class to begin with (the photo's shading
   // averages out; the pink blur round the red doesn't wash out the red)
   const sum = Array.from({ length: 5 }, () => [0, 0, 0, 0]);
   for (let i = 0; i < n; i++) { if (raw[i] !== cls[i]) continue; const e = sum[cls[i]]; e[0] += lin(d[i * 4]); e[1] += lin(d[i * 4 + 1]); e[2] += lin(d[i * 4 + 2]); e[3]++; }
   return { w, h, cls, mean: sum.map((e) => (e[3] ? [e[0] / e[3], e[1] / e[3], e[2] / e[3]] : [1, 0, 1])) };
+}
+
+/**
+ * The red markings redrawn as clean shapes (in place, after the region passes). The photo's red cross is ~18 texels
+ * across with blurred, uneven arms, and at the mesh's 5 cm cut it came out as a lopsided dagger; its stripe edge
+ * wobbles by 2-4 texels, which the cut follows as notches. A red island shaped like a plus (squarish box, filled
+ * centre, empty corners) is replaced by an exact symmetric plus 1.35x its size, drawn only over white; a long island
+ * (the stripes) gets a 7x7 red/not-red majority, which straightens its edges without touching anything else. Other
+ * red (the "03" numbers) stays as it is.
+ *
+ * Args:
+ *   cls: class per texel (modified).
+ *   w, h: map size.
+ *   scale: texel count relative to a 512 x 512 map.
+ */
+function redrawMarkings(cls, w, h, scale) {
+  const n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n);
+  const isles = [];
+  for (let s = 0; s < n; s++) {
+    if (seen[s] || cls[s] !== LIV.RED) continue;
+    const members = [];
+    let top = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+    stack[top++] = s; seen[s] = 1;
+    while (top) {
+      const i = stack[--top], x = i % w, y = (i - x) / w;
+      members.push(i);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < n - w ? i + w : -1]) {
+        if (j >= 0 && !seen[j] && cls[j] === LIV.RED) { seen[j] = 1; stack[top++] = j; }
+      }
+    }
+    isles.push({ members, x0, x1, y0, y1 });
+  }
+  const redIn = (ax, ay, bx, by) => { // red share of the texel box [ax, bx) x [ay, by)
+    let r = 0, t = 0;
+    for (let y = Math.max(0, Math.floor(ay)); y < Math.min(h, Math.ceil(by)); y++) {
+      for (let x = Math.max(0, Math.floor(ax)); x < Math.min(w, Math.ceil(bx)); x++) { t++; if (cls[y * w + x] === LIV.RED) r++; }
+    }
+    return t ? r / t : 0;
+  };
+  for (const { members, x0, x1, y0, y1 } of isles) {
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, len = members.length;
+    if (len >= 1500 * scale) {
+      // stripe: 7x7 majority of red vs not red over its box; a texel turned away from red takes white
+      const MR = 3, ax = Math.max(0, x0 - MR), bx = Math.min(w - 1, x1 + MR), ay = Math.max(0, y0 - MR), by = Math.min(h - 1, y1 + MR);
+      const set = [];
+      for (let y = ay; y <= by; y++) {
+        for (let x = ax; x <= bx; x++) {
+          const c = cls[y * w + x];
+          if (c !== LIV.RED && c !== LIV.WHITE) continue;
+          const red = redIn(x - MR, y - MR, x + MR + 1, y + MR + 1) > 0.5;
+          if (red !== (c === LIV.RED)) set.push([y * w + x, red ? LIV.RED : LIV.WHITE]);
+        }
+      }
+      for (const [i, c] of set) cls[i] = c;
+      continue;
+    }
+    if (len < 60 * scale || bw / bh < 0.5 || bw / bh > 2) continue; // uv scale differs per panel: boxes are not square
+    const t3x = bw / 3, t3y = bh / 3;
+    const centre = redIn(x0 + t3x, y0 + t3y, x0 + 2 * t3x, y0 + 2 * t3y);
+    const corners = (redIn(x0, y0, x0 + t3x, y0 + t3y) + redIn(x0 + 2 * t3x, y0, x1 + 1, y0 + t3y)
+      + redIn(x0, y0 + 2 * t3y, x0 + t3x, y1 + 1) + redIn(x0 + 2 * t3x, y0 + 2 * t3y, x1 + 1, y1 + 1)) / 4;
+    if (centre < 0.7 || corners > 0.2) continue; // not a plus (digits have an open centre or filled corners)
+    for (const i of members) cls[i] = LIV.WHITE;
+    // the plus keeps its box's proportions (the panel's uv stretch), so it is square again on the van
+    const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2, Rx = (bw / 2) * 1.35, Ry = (bh / 2) * 1.35;
+    for (let y = Math.floor(cy - Ry); y < Math.ceil(cy + Ry); y++) {
+      for (let x = Math.floor(cx - Rx); x < Math.ceil(cx + Rx); x++) {
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const dx = Math.abs(x + 0.5 - cx) / Rx, dy = Math.abs(y + 0.5 - cy) / Ry;
+        if (((dx <= 1 / 3 && dy <= 1) || (dy <= 1 / 3 && dx <= 1)) && cls[y * w + x] === LIV.WHITE) cls[y * w + x] = LIV.RED;
+      }
+    }
+  }
 }
 
 // Distance (texels) from every texel to the nearest texel of class c, exact (two 1-D squared-distance passes,
@@ -141,14 +216,18 @@ function classDistance(m, c) {
  *   src: { P, N, C (per vertex, 3 floats), K (per vertex aKind), UV (per vertex, 2 floats), T (per triangle: index
  *     into maps, or -1 for untextured) } of a non-indexed triangle soup; normals already smoothed.
  *   maps: livery maps from liveryClasses, each with `uvm` (the texture's 3x3 uv transform, column-major elements).
- *   opts: { leafArea (m2, default 0.0016), cutArea (m2, 0.0025), minEdge (m, 0.15), markEdge (m, 0.05), kinds: aKinds
+ *   opts: { leafArea (m2, default 0.0016), cutArea (m2, 0.0025), markCut (m2, 0.0005: cutArea where the red or blue markings are
+ *     involved, so the cross keeps square inner corners instead of a star's diagonals), markLeaf (m2, 0.0002: leafArea
+ *     there), minEdge (m, 0.15), markEdge (m, 0.05), kinds: aKinds
  *     left whole (lights), default [3, 4, 5], glassMinY: below this height grey is body, not glass (a photo's shaded
- *     sills and arches) }.
+ *     sills and arches), tail: { z, x } red facing backward behind z and outside |x| becomes tail lamp (aKind 4), screen:
+ *     (centroid, unit normal) => true for a triangle that is windscreen whatever the photo shows there (the photo's
+ *     windscreen is a white sky reflection with a black wiper band) }.
  * Returns:
  *   { P, N, C, K } (Float32Arrays), `counts` (triangles per LIV class) and `perTri` (output triangles per input).
  */
 export function liveryDetail(src, maps, opts = {}) {
-  const leafArea = opts.leafArea ?? 0.0016, cutArea = opts.cutArea ?? 0.0025, minEdge = opts.minEdge ?? 0.15, markEdge = opts.markEdge ?? 0.05;
+  const leafArea = opts.leafArea ?? 0.0016, cutArea = opts.cutArea ?? 0.0025, markCut = opts.markCut ?? 0.0005, markLeaf = opts.markLeaf ?? 0.0002, minEdge = opts.minEdge ?? 0.15, markEdge = opts.markEdge ?? 0.05;
   const whole = new Set(opts.kinds ?? [3, 4, 5]), glassMinY = opts.glassMinY;
   const P = [], N = [], C = [], K = [], counts = [0, 0, 0, 0, 0];
   const cnt = new Int32Array(5);
@@ -160,8 +239,14 @@ export function liveryDetail(src, maps, opts = {}) {
     const n = [0, 1, 2].map((q) => a.n[q] + (b.n[q] - a.n[q]) * s), l = Math.hypot(...n) || 1;
     return { p: [0, 1, 2].map((q) => a.p[q] + (b.p[q] - a.p[q]) * s), n: n.map((x) => x / l), uv: [0, 1].map((q) => a.uv[q] + (b.uv[q] - a.uv[q]) * s) };
   };
+  const tail = opts.tail;
   const emit = (m, vs, c, k) => {
-    const col = m.mean[c], kk = c === LIV.GLASS ? 2 : k;
+    const col = m.mean[c];
+    let kk = c === LIV.GLASS ? 2 : k;
+    // tail lamps: the red that faces backward on the tail (the lamp strips), cut to their outline like any marking
+    // at the outer corners (the ambulance's "03" on the rear door is red too, and is not a lamp)
+    if (tail && c === LIV.RED && (vs[0].p[2] + vs[1].p[2] + vs[2].p[2]) / 3 < tail.z && Math.abs(vs[0].p[0] + vs[1].p[0] + vs[2].p[0]) / 3 > tail.x
+      && (vs[0].n[2] + vs[1].n[2] + vs[2].n[2]) / 3 < -0.35) kk = 4;
     for (const v of vs) { P.push(...v.p); N.push(...v.n); C.push(...col); K.push(kk); }
     counts[c]++;
   };
@@ -203,7 +288,7 @@ export function liveryDetail(src, maps, opts = {}) {
   };
   // the A/B cut of a triangle (fa: A's share of the two, ar: its area), or null if the border doesn't cross it or the
   // straight cut puts more than cutArea on the wrong side (the border bends inside it)
-  const cut = (m, vs, A, B, fa, ar) => {
+  const cut = (m, vs, A, B, fa, ar, any = false) => { // any: keep the straight cut whatever it misplaces
     const low = below((vs[0].p[1] + vs[1].p[1] + vs[2].p[1]) / 3);
     const set = (c) => (c === LIV.WHITE && low ? [LIV.WHITE, LIV.GLASS] : [c]);
     const sA = set(A), sB = set(B);
@@ -214,7 +299,8 @@ export function liveryDetail(src, maps, opts = {}) {
     const L = vs[lone], U = vs[(lone + 1) % 3], W = vs[(lone + 2) % 3];
     const sL = s[lone], tU = sL / (sL - s[(lone + 1) % 3]), tW = sL / (sL - s[(lone + 2) % 3]);
     const cL = pos[lone] ? A : B, cO = pos[lone] ? B : A;
-    if (Math.abs((cL === A ? tU * tW : 1 - tU * tW) - fa) * ar > cutArea) return null;
+    const isMark = (c) => c === LIV.RED || c === LIV.BLUE;
+    if (!any && Math.abs((cL === A ? tU * tW : 1 - tU * tW) - fa) * ar > (isMark(A) || isMark(B) ? markCut : cutArea)) return null;
     const LU = lerp(L, U, tU), LW = lerp(L, W, tW);
     return [[[L, LU, LW], cL], [[LU, U, W], cO], [[LU, W, LW], cO]];
   };
@@ -224,16 +310,20 @@ export function liveryDetail(src, maps, opts = {}) {
   };
   const split = (m, vs, k, depth) => {
     const { a, b, fa, fb } = tally(m, vs), ar = area(vs);
-    if ((1 - fa) * ar <= leafArea) { emit(m, vs, a, k); return; } // what the other regions cover is too small to see
+    const mark = a === LIV.RED || a === LIV.BLUE || b === LIV.RED || b === LIV.BLUE; // markings keep a finer outline
+    // what the other regions cover is too small to see (along a marking's edge a 16 cm2 sliver painted over is a
+    // visible tooth: the stripe came out saw-edged)
+    if ((1 - fa) * ar <= (mark ? markLeaf : leafArea)) { emit(m, vs, a, k); return; }
     const len = [0, 1, 2].map((q) => { const p = vs[q].p, r = vs[(q + 1) % 3].p; return Math.hypot(r[0] - p[0], r[1] - p[1], r[2] - p[2]); });
     const q = len.indexOf(Math.max(...len));
-    if (len[q] < markEdge) { emit(m, vs, a, k); return; } // a facet of a small detailed part (the roof lamp)
-    if ((1 - fa - fb) * ar <= leafArea) {
-      const parts = cut(m, vs, a, b, fa / (fa + fb), ar);
+    // a leaf (smallest size, or a facet of a small detailed part such as the roof lamp) still takes the straight cut
+    // when there is one: a leaf painted in its main region alone left a saw-tooth along the stripe and the cross
+    const leaf = len[q] < markEdge || len[q] < (mark ? markEdge : minEdge) || depth >= 16;
+    if (leaf || (1 - fa - fb) * ar <= leafArea) {
+      const parts = cut(m, vs, a, b, fa / (fa + fb), ar, leaf);
       if (parts) { for (const [t, c] of parts) emit(m, t, c, k); return; }
     }
-    const mark = a === LIV.RED || a === LIV.BLUE || b === LIV.RED || b === LIV.BLUE; // markings keep a finer outline
-    if (len[q] < (mark ? markEdge : minEdge) || depth >= 16) { emit(m, vs, a, k); return; }
+    if (leaf) { emit(m, vs, a, k); return; }
     const A = vs[q], B = vs[(q + 1) % 3], D = vs[(q + 2) % 3], ab = lerp(A, B, 0.5);
     split(m, [A, ab, D], k, depth + 1);
     split(m, [ab, B, D], k, depth + 1);
@@ -249,8 +339,12 @@ export function liveryDetail(src, maps, opts = {}) {
       }
       continue;
     }
-    const before = P.length;
-    split(maps[ti], [vtx(t * 3), vtx(t * 3 + 1), vtx(t * 3 + 2)], k, 0);
+    const before = P.length, vs = [vtx(t * 3), vtx(t * 3 + 1), vtx(t * 3 + 2)];
+    if (opts.screen) {
+      const c = [0, 1, 2].map((q) => (vs[0].p[q] + vs[1].p[q] + vs[2].p[q]) / 3), nn = [0, 1, 2].map((q) => vs[0].n[q] + vs[1].n[q] + vs[2].n[q]), l = Math.hypot(...nn) || 1;
+      if (opts.screen(c, nn.map((x) => x / l))) { emit(maps[ti], vs, LIV.GLASS, k); continue; }
+    }
+    split(maps[ti], vs, k, 0);
     perTri[t] = (P.length - before) / 9;
   }
   return { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), counts, perTri };

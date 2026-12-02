@@ -358,6 +358,25 @@ export function setupTestKeys(game) {
       game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(amb.curP.x, amb.curP.y + 1.1, amb.curP.z); cam.updateMatrixWorld(); };
       log(`] car row: ambulance from ${D} m, ${deg} deg off broadside (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
     }
+    if (code === 'Backquote' && game.carRow) { // ` : brake-light views of the ] car row (state and camera only)
+      // each press: the next car of the row from its rear quarter (7 m, 40 deg off its tail, street side), every car
+      // of the row with its brake lamps on (the brake uniform set after the cars' own render, as a braking car has)
+      const J = { x: 197.96, z: 103.34 }, n = net.nearestEdge(166, 72, 40), ax = n.dx, az = n.dz, yaw = Math.atan2(ax, az);
+      game.carRow.forEach((v, i) => v.teleport(J.x + ax * (i - 4) * 6.8, J.z + az * (i - 4) * 6.8, yaw));
+      const order = [5, 7, 3, 6, 2, 0, 1, 8, 4]; // taxi, cab first, then suv, van, compact, vintage, muscle, mini, ambulance
+      const car = game.carRow[order[(game.brakeShot = ((game.brakeShot ?? -1) + 1) % order.length)]];
+      let sx = -az, sz = ax;
+      if (net.rowClearance(J.x + sx * 20, J.z + sz * 20) > net.rowClearance(J.x - sx * 20, J.z - sz * 20)) { sx = -sx; sz = -sz; }
+      const a = (40 * Math.PI) / 180, dx = -ax * Math.cos(a) + sx * Math.sin(a), dz = -az * Math.cos(a) + sz * Math.sin(a);
+      const cx = car.curP.x + dx * 7, cz = car.curP.z + dz * 7, cy = (groundY(cx, cz, car.curP.y + 2, 4) ?? car.curP.y) + 1.3;
+      if (game.player.car) game.player.exitCar();
+      game.founder.teleport(cx + dx * 3, groundY(cx + dx * 3, cz + dz * 3) ?? cy - 1.3, cz + dz * 3, 0);
+      game.testCam = (cam) => {
+        for (const v of game.carRow) v.mat.userData.uBrake.value = 1;
+        cam.position.set(cx, cy, cz); cam.lookAt(car.curP.x, car.curP.y + 0.8, car.curP.z); cam.updateMatrixWorld();
+      };
+      log(`\` brake view: ${car.kind} rear quarter, 7 m`);
+    }
     // crowd on the NavMesh: ; prints the planner / walk-audit counters (logging only); ' sets every storefront
     // loiterer walking too (state only), so all 28 people are mesh walkers for a frame-time measurement
     if (code === 'Semicolon') { // ; (G is the loose-props car test)

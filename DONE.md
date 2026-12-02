@@ -1290,6 +1290,51 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
   Self-test: 5 of 6 PASS; one `traffic_side` -0.06 m (a snapshot of one car just left of its lane centre, not repeated
   in the next 3 runs; main's 3 runs had one `ped_sole` fail of the same snapshot kind).
 - Files: src/entities/vehicle.js, src/systems/traffic.js, src/systems/heat.js, src/systems/testkeys.js.
+## Brake lights on the lamps only; the ambulance's cross, stripe, windscreen and lamps
+- **Cab brake slab, cause:** a car with no light material (cab, ambulance, vintage) finds tail lamps painted in its
+  texture: a red face on the tail. "Red" was r > 2.2 g, r > 2.2 b in linear, and the cab's orange-yellow paint is
+  r 0.6, g 0.19 in linear, so 79 tail faces (0.80 m2: bumper, boot, panel) were aKind 4 and lit as one slab.
+  **Fix:** lamp red is g < 0.2 r and b < 0.3 r (r > 0.03; the cab's lamps are dark red, r 0.04-0.16, g ~0): now 12
+  faces, 0.069 m2, the two lamp patches. The quaternius `taxi` (robotaxi) has a TailLights material (6 faces,
+  0.078 m2) and was already right; it is unchanged, as are suv/van/compact/mini (named light materials, a path the
+  colour test never touches). muscle and vintage had no tail lamps before and still have none (gap).
+- **Ambulance, what was still wrong** (the livery pass above kept lamp faces whole): its lamps came from the same
+  face rules, so the white nose (23 faces, 0.89 m2) was a "headlamp" block and the red stripe ends and the rear
+  door's "03" were big pink tail-lamp triangles (the gemstones); the cross was a ~0.35 m lopsided dagger, the stripe
+  edge saw-toothed, the windscreen a white photo reflection with a black wiper wedge.
+  **Fix (src/entities/livery.js, vehicle.js; same bake, same material, no texture):** a livery model skips the face
+  lamp rules. Tail lamps are emitted by the livery cut: red that faces backward (n.z < -0.35) in the last 8 % of
+  the length and the outer 30 % of each side, so they are the lamp strips' own outlines and the "03" stays plain
+  red. Headlamps: two 0.30 x 0.14 m patches (4 triangles, aKind 3) laid on the nose by raycasting each corner onto
+  the body, merged into the body geometry. In the class map, a red island shaped like a plus (filled centre, empty
+  corners) is redrawn as an exact plus 1.35x its box, keeping the box's proportions (the panel's uv stretch); the
+  stripes (red islands > 1,500 texels) get a 7x7 red/not-red majority. Along markings the cut is finer (straight
+  cut kept under 5 cm2 misplaced, slivers under 2 cm2 painted over, were 25 / 16 cm2) and a leaf triangle keeps its
+  straight cut instead of taking its majority colour, which is what made the saw teeth. Triangles raked forward and
+  up (n.z > 0.55, n.y > 0.2) above the bonnet in the front 35 % are windscreen glass whatever the photo shows.
+- **Measured:** ambulance per car (test key ] `CARTRIS`) 7,719 -> 8,607 triangles (body 3,383 -> 4,271: +888, the
+  finer marking cut and the 4 headlamp triangles); every other kind unchanged (cab 1,692, taxi 3,758). 0 draw
+  calls (lamps are in the body mesh), 0 textures.
+- **Spawn view (self-test key 0, cold load, fully streamed, 3 runs, temporary console.error, reverted):** base
+  6d5281e: draws 279 / 277 / 277, triangles 640k / 629k / 618k, asset textures 56 / 56 / 56 (one `ped_sole` -0.030
+  m flake); this branch: draws 274 / 280 / 290, triangles 611k / 661k / 636k, textures 56 / 56 / 56, no FAIL.
+  Nothing new is drawn; the spread is traffic and crowd run to run.
+- **Seen (test keys ] and the new `` ` ``, ?test=1; shots in tools/shots/):** ambulance 15 m broadside: one
+  straight red band, a square red cross, dark windows (b_amb15 -> a_amb15); 25 m: reads as a white ambulance with
+  band and cross (a_amb25); 8 m front three-quarter: windscreen dark glass, headlamp patch, black grille (a_amb8;
+  at night a_amb8_night: two lit headlamps, no glowing nose); rear quarter braking: two small lamps at the corners,
+  "03" unlit (b_ambrear -> k_ambulance). Cab braking: before the whole tail pink, after only the two lamps
+  (b_cab -> k_cab, side by side in cab_taxi_ba.png); robotaxi, suv, van, compact, mini braking: small lamp patches as
+  before (k_sheet.png).
+- **Test key `` ` `` (Backquote, needs the ] row loaded):** each press puts the row back in its slots and frames the
+  next kind (taxi, cab, suv, van, compact, vintage, muscle, mini, ambulance) from its rear quarter, 7 m, 40 deg off
+  its tail on the street side, with every row car's brake uniform set to 1 after the cars' own render (state only).
+- Checks: `npm run build` ok; `node tools/check` ok (75 asset refs); self-test no FAIL in 4 runs on this branch.
+- Files: src/entities/vehicle.js, src/entities/livery.js, src/systems/testkeys.js.
+- Gaps: the cab's body is still per-face texture colour (dark facets on its boot and C-pillar), only the lamp
+  tagging changed; muscle and vintage have no tail lamps; the ambulance cross is upright but its lower arm reads a
+  little long on the near side (the photo's uv stretch on that panel is not uniform); the ] rear-quarter shot is
+  behind a street tree.
 
 ## Known gaps
 - Police: the roof bar of a parked or patrolling police car doesn't glow (vertex colour only); the door lettering
