@@ -19,6 +19,7 @@ import { Vehicle, SUN_VIEW, syncWheels } from './entities/vehicle.js';
 import { syncContactShadows } from './entities/shadowblob.js';
 import { setupTestKeys } from './systems/testkeys.js';
 import { buildProps } from './world/props.js';
+import { installLooseTestKeys } from './world/looseprops.js';
 import { FootGraph, Peds } from './systems/peds.js';
 import { buildPedNavMesh } from './world/pednav.js';
 import { HUD } from './ui/hud.js';
@@ -157,7 +158,7 @@ setTimeout(() => loadJSON('/assets/nav/ped-navmesh.json').then((d) => {
 }).catch((err) => console.warn('ped navmesh unavailable, walk graph only', err)), 1500);
 wireFeedback(game);
 game.pause = new PauseMenu(game);
-if (TEST_MODE) setupTestKeys(game);
+if (TEST_MODE) { setupTestKeys(game); installLooseTestKeys(game, props, input, groundY); }
 installSelfTest(game);
 if (TEST_MODE) { game.telemetry = new Telemetry(game); game.chaseBot = new ChaseBot(game); }
 
@@ -168,6 +169,23 @@ input.onKey((code) => {
   if (code === 'KeyQ' && game.player.car) { const n = game.audio.setRadio(game.audio.station + 1); if (n) game.hud.radio('RADIO · ' + n); }
 });
 window.addEventListener('pointerdown', () => { game.audio.unlock(); game.hud.hideTitle(); });
+
+// people on foot (and the founder riding) push light street furniture about (world/looseprops.js). The founder's
+// intended velocity counts while walking, so a can the capsule is pressed against still gets shoved.
+const pushers = [];
+function pushProps(h) {
+  pushers.length = 0;
+  const f = founder;
+  if (!game.player.car && f.enabled && !f.reacting && game.mode !== 'talk') {
+    const walk = !f.ride && f.wantSpd > 0.1;
+    pushers.push({ p: f.cur, vx: walk ? f.vel.x : (f.cur.x - f.prev.x) / h, vz: walk ? f.vel.y : (f.cur.z - f.prev.z) / h, who: 'founder' });
+  }
+  for (const q of game.peds.list) {
+    if (!q.group.visible || q.reacting) continue;
+    pushers.push({ p: q.cur, vx: (q.cur.x - q.prev.x) / h, vz: (q.cur.z - q.prev.z) / h, who: 'ped' });
+  }
+  props.pushCheck(h, pushers);
+}
 
 const sunV = new THREE.Vector3();
 const ld = document.getElementById('loading'); if (ld) { ld.style.opacity = '0'; setTimeout(() => ld.remove(), 700); }
@@ -202,7 +220,8 @@ renderer.setAnimationLoop(() => {
       if (v.chase) game.heat.drive(v, h); else if (v.ai) game.traffic.drive(v, h, game.vehicles, fp);
       v.fixedUpdate(h);
     }
-  }, () => { for (const v of game.vehicles) v.postStep(); game.feedback.step(); micro.knockCheck(game.vehicles); });
+  }, (h) => { for (const v of game.vehicles) v.postStep(); game.feedback.step(); micro.knockCheck(game.vehicles); pushProps(h); });
+  props.flush();
   founder.render(phys.alpha, dt);
   game.ride.render(dt);
   game.peds.render(phys.alpha, dt, focus);

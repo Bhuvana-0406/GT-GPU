@@ -10,6 +10,7 @@ import { CURB, WALK_W } from './roadnet.js';
 import { hash01, seeded, floatGeometry } from '../utils/math.js';
 import { SIGN_NAMES, makeSignLayer, billboardSpots } from './signs.js';
 import { findParkSites } from './parks.js';
+import { makeLooseProps, LIGHT } from './looseprops.js';
 
 const RADIUS = 190;
 const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
@@ -324,17 +325,22 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         const list = knockGrid.get((Math.floor(p.x / 20) + dx) + ':' + (Math.floor(p.z / 20) + dz));
         if (!list) continue;
         for (const it of list) {
-          if (it.knocked) continue;
+          const light = LIGHT.has(it.kind);
+          if (it.knocked && !light) continue;
           const rx = it.x - p.x, rz = it.z - p.z;
           const lon = rx * fx + rz * fz, lat = rx * -fz + rz * fx, r = KR[it.kind] || 0.3;
           if (Math.abs(lon) < hl + r && Math.abs(lat) < hw + r && Math.abs(it.y - p.y) < 2) {
+            // light furniture tumbles away and skids to the kerb (looseprops.js); a can already down is kicked on
+            if (light) { if (loose.carHit(v, it, sp) && onKnock) onKnock(v, it, sp); continue; }
             it.knocked = true;
             if (it.collider) { phys.world.removeCollider(it.collider, false); it.collider = null; }
             // topple away from the car, in its direction of travel
             const lv = v.body.linvel(), l = Math.hypot(lv.x, lv.z) || 1;
             const axis = new THREE.Vector3(lv.z / l, 0, -lv.x / l);
             it.tilt = new THREE.Quaternion().setFromAxisAngle(axis, 1.45);
-            it.x += (lv.x / l) * 0.8; it.z += (lv.z / l) * 0.8;
+            // shoved 0.8 m along, but never out onto the carriageway (it falls where it stood instead)
+            const nx = it.x + (lv.x / l) * 0.8, nz = it.z + (lv.z / l) * 0.8;
+            if (net.rowClearance(nx, nz) > CURB + 0.25 && !net.insideBuilding(nx, nz, 0.3)) { it.x = nx; it.z = nz; }
             onKnock && onKnock(v, it, sp);
             lastC = null; // restream with the toppled pose
           }
@@ -342,6 +348,25 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       }
     }
   }
+
+  // light furniture people and cars can move (trash cans, news boxes, cones): its own slot in the shared
+  // InstancedMesh is rewritten as it slides and tips
+  const dirty = new Set();
+  const place = (it) => {
+    const m = meshes[it.kind];
+    if (!m || it._ii === undefined || it._ii < 0) return;
+    _q.setFromAxisAngle(UP, it.yaw);
+    if (it.tilt) _q.premultiply(it.tilt);
+    _s.setScalar(it.s);
+    _p.set(it.x, it.y, it.z);
+    m.im.setMatrixAt(it._ii, _m.compose(_p, _q, _s));
+    dirty.add(m.im);
+  };
+  const loose = makeLooseProps({ net, groundY, phys, grid: knockGrid, place, onEvent: null });
+  // fixed step: people on foot (and riders) push light props; `people` = [{ p, vx, vz, who }]
+  function pushCheck(dt, people) { loose.step(dt, people); }
+  // render: upload the instance slots the step rewrote
+  function flush() { for (const im of dirty) im.instanceMatrix.needsUpdate = true; dirty.clear(); }
 
   // signs: fascias, blades and rooftop billboards, one merged mesh + one atlas rebuilt per stream (signs.js)
   const signLayer = await makeSignLayer(scene, signs); // also thins out signs that would overlap
@@ -356,8 +381,12 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     for (const [k, { im, list }] of Object.entries(meshes)) {
       let n = 0;
       const rad = RADIUS * (KIND_R[k] || 1);
-      const items = list.filter((it) => Math.hypot(it.x - center.x, it.z - center.z) < rad)
-        .sort((a, b) => Math.hypot(a.x - center.x, a.z - center.z) - Math.hypot(b.x - center.x, b.z - center.z));
+      const items = list.filter((it) => {
+        it._ii = -1;
+        const near = Math.hypot(it.x - center.x, it.z - center.z) < rad;
+        if (!near && it.lp) loose.tidy(it, (q) => propCollider(q.kind, q)); // moved, now well out of sight: put back
+        return near;
+      }).sort((a, b) => Math.hypot(a.x - center.x, a.z - center.z) - Math.hypot(b.x - center.x, b.z - center.z));
       for (const it of items) {
         if (n >= im.instanceMatrix.count) break;
         _q.setFromAxisAngle(UP, it.yaw);
@@ -366,6 +395,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         _p.set(it.x, it.y, it.z);
         _m.compose(_p, _q, _s);
         im.setMatrixAt(n, _m);
+        it._ii = n;
         _c.set(it.col || 0xffffff);
         if (k === 'awning' || it.col) im.setColorAt(n, _c);
         n++;
@@ -410,5 +440,5 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     signLayer.build(near);
     visible.counts.signs = near.length;
   }
-  return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck };
+  return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck, pushCheck, flush, loose };
 }
