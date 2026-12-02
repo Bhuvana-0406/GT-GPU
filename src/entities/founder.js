@@ -155,9 +155,19 @@ export class Founder {
     this.speed = Math.hypot(m.x, m.z) / dt;
     this.slideAng = 0;
     this.hitGroups = 0; // collision-group member bits touched this step (as fixedUpdate; ride proof lines read it)
+    // faceGroups: the groups of near-vertical faces touched (not the ground under the wheels); kerbPress: the
+    // direction toward such a face, oriented with the move (as Ped.fixedUpdate, for the kerb step's "felt" test)
+    this.faceGroups = 0; this.kerbPress = null;
     for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
       const c = this.kcc.computedCollision(i);
-      if (c && c.collider) this.hitGroups |= c.collider.collisionGroups() >>> 16;
+      if (!c || !c.collider) continue;
+      const member = c.collider.collisionGroups() >>> 16;
+      this.hitGroups |= member;
+      if (Math.abs(c.normal1.y) >= 0.9) continue;
+      this.faceGroups |= member;
+      let nx = c.normal1.x, nz = c.normal1.z; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+      if (nx * desired.x + nz * desired.z < 0) { nx = -nx; nz = -nz; }
+      if (member & G.WALK) this.kerbPress = { x: nx, z: nz };
     }
     return m;
   }
@@ -178,6 +188,14 @@ export class Founder {
 
   render(alpha, dt) {
     this.group.position.lerpVectors(this.prev, this.cur, alpha);
+    // riding: the kerb step lifts the capsule onto the kerb top in one move and snap-to-ground drops it off one;
+    // the drawn rider and machine follow at <= 3 m/s (0.05 s for a 0.15 m kerb), so the lip reads as a bump, not a pop
+    if (this.ride) {
+      const y = this.group.position.y;
+      if (this.visY === undefined || Math.abs(y - this.visY) > 0.5) this.visY = y;
+      else this.visY += Math.max(-3 * dt, Math.min(3 * dt, y - this.visY));
+      this.group.position.y = this.visY;
+    } else this.visY = undefined;
     this.group.rotation.y = this.yaw;
     // knocked down: pitch the body only (the contact shadow in the group stays flat on the ground)
     this.avatar.root.rotation.x = this.reacting ? this.reacting.pitch() : 0;

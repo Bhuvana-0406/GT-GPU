@@ -35,6 +35,7 @@ import { buildLandmarks } from './world/landmarks.js';
 import { installSelfTest } from './systems/selftest.js';
 import { Telemetry } from './systems/telemetry.js';
 import { ChaseBot } from './systems/chasebot.js';
+import { KerbRide } from './systems/kerbride.js';
 import { wireFeedback } from './systems/feedback.js';
 import { buildCableCar } from './world/cablecar.js';
 import { buildMicromobility } from './world/micromobility.js';
@@ -176,7 +177,7 @@ wireFeedback(game);
 game.pause = new PauseMenu(game);
 if (TEST_MODE) { setupTestKeys(game); installLooseTestKeys(game, props, input, groundY); installFrontageKeys(game, input); }
 installSelfTest(game);
-if (TEST_MODE) { game.telemetry = new Telemetry(game); game.chaseBot = new ChaseBot(game); }
+if (TEST_MODE) { game.telemetry = new Telemetry(game); game.chaseBot = new ChaseBot(game); game.kerbRide = new KerbRide(game); game.events.on('rideCrash', (sp) => game.kerbRide.onCrash(sp)); }
 
 input.onKey((code) => {
   game.audio.unlock();
@@ -256,6 +257,7 @@ renderer.setAnimationLoop(() => {
   game.heat.update(gdt);
   game.telemetry?.update(dt);
   game.chaseBot?.update(dt);
+  game.kerbRide?.update(dt); // test only: the Alt+B rider kerb sweep
   const talkNpc = game.missions.dialog ? game.missions.dialog.npc.pos : null;
   rig.exclude = car ? car.collider : null;
   // riding a bike/scooter: the chase cam settles behind it as it does behind a car

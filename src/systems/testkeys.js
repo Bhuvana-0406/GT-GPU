@@ -267,6 +267,36 @@ export function setupTestKeys(game) {
       log(`N ped navmesh A->B: from ${p.cur.x.toFixed(1)},${p.cur.z.toFixed(1)} to ${dest.x.toFixed(1)},${dest.z.toFixed(1)} straight ${straight.toFixed(1)} m, path ${path.len.toFixed(1)} m, ${path.pts.length} corners, ${path.ms.toFixed(1)} ms; samples ${n}: off mesh ${off}, on carriageway ${road} (crossing), inside building ${bld}`);
       console.error(`NAVPROOF ${JSON.stringify({ from: [+p.cur.x.toFixed(1), +p.cur.z.toFixed(1)], to: [+dest.x.toFixed(1), +dest.z.toFixed(1)], straight: +straight.toFixed(1), len: +path.len.toFixed(1), corners: path.pts.length, ms: +path.ms.toFixed(1), samples: n, offMesh: off, onRoad: road, inBuilding: bld, regions: nav.regions.length, buildMs: game.pedNavMs })}`);
     }
+    if (code === 'KeyB' && game.micro && game.kerbRide && (input.down('AltLeft') || input.down('AltRight'))) {
+      // Alt+B: the rider kerb sweep (kerbride.js): every rideable up and down the 2nd St kerb at several speeds and
+      // angles, then a parked car, a post and a shop wall that must still stop it (KERBRIDE lines)
+      game.kerbRide.start();
+      return;
+    }
+    if (code === 'KeyB' && game.micro && (input.down('ControlLeft') || input.down('ControlRight'))) {
+      // Ctrl+B: kerb approach (positions only): on a bike at rest in the kerbside lane of 2nd St, 2.6 m out from the
+      // kerb and angled 35 deg toward it, a clear stretch of sidewalk beyond — hold W to ride up onto it
+      const kr = game.kerbRide;
+      kr.edge = net.nearestEdge(130, 38, 40).e;
+      const p0 = net.sample(kr.edge, net.nearestEdge(130, 38, 40).s, {});
+      kr.dirSign = (300 - 130) * p0.dx + (210 - 38) * p0.dz >= 0 ? 1 : -1;
+      kr.s = 30;
+      const a = (35 * Math.PI) / 180, lead = 2.6 / Math.sin(a);
+      let K = kr.kerbAt(kr.s);
+      K = kr.findSpot({ dir: 'up' }, lead, 4, K.fx * Math.cos(a) + K.rx * Math.sin(a), K.fz * Math.cos(a) + K.rz * Math.sin(a));
+      if (!K) { log('Ctrl+B no clear kerb'); return; }
+      const hx = K.fx * Math.cos(a) + K.rx * Math.sin(a), hz = K.fz * Math.cos(a) + K.rz * Math.sin(a), yaw = Math.atan2(hx, hz);
+      const sx = K.kx - hx * lead, sz = K.kz - hz * lead;
+      if (game.player.car) game.player.exitCar();
+      if (game.ride.item) { const it0 = game.ride.item; game.ride.release(); game.micro.park(it0); }
+      const it = game.micro.items.filter((q) => !q.ridden && q.kind === 'bike' && !q.dockRef).sort((p, q) => Math.hypot(p.x - sx, p.z - sz) - Math.hypot(q.x - sx, q.z - sz))[0];
+      game.micro.relocate(it, sx, sz, yaw);
+      game.ride.mount(it);
+      game.rig.yaw = yaw;
+      game.micro.stream(game.founder.cur, true);
+      console.error(`KERBAPPROACH bike at ${sx.toFixed(1)},${sz.toFixed(1)}, kerb ${K.kx.toFixed(1)},${K.kz.toFixed(1)} rise ${(K.slab - K.road).toFixed(2)} m, 35 deg`);
+      return;
+    }
     if (code === 'KeyB' && game.micro) {
       // micromobility: the nearest parked e-scooter (Shift+B: kick scooter) is wheeled into the kerbside lane of the long 2nd St straight
       // (Tehama -> Folsom, a full block ahead) and the founder stands beside it on foot, facing along the lane

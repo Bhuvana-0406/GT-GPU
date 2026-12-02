@@ -2,12 +2,15 @@
 // An arcade model on the founder's own character controller — no second vehicle physics: speed and heading are
 // integrated here, the Rapier KCC moves the founder's capsule (walls, cars, street furniture and kerbs as on foot,
 // swept, so nothing tunnels), and a ray the machine's half-length ahead stops its front wheel at whatever is there.
+// Kerbs (0.05-0.35 m) are rolled up with the pedestrians' kerb step (kerbstep.js) on the same controller, and off by
+// the controller's snap-to-ground.
 // Street rules: full speed on the carriageway, walking pace on the sidewalk; traffic brakes for the rider as it does
 // for anyone in its lane. A car striking the rider throws them off (the founder's hit reaction) and the machine falls.
 import * as THREE from 'three';
 import { input } from '../core/input.js';
 import { rayToi, G, groundY } from '../core/physics.js';
 import { HitReaction } from '../entities/hitreaction.js';
+import { kerbStepMove, STEP } from './kerbstep.js';
 
 // max/walkMax m/s (carriageway / sidewalk; Shift: sprintMax / walkBoost), accel/brake m/s^2, turnR: turn radius at
 // walking pace (m), seat: how far the rider's feet sit above the ground (saddle / deck), back: rider offset behind
@@ -58,6 +61,7 @@ export class Ride {
     this.m.take(it);
     const gy = groundY(it.x, it.z, it.y + 2, 6) ?? it.y;
     f.teleport(it.x, gy, it.z, it.yaw); // the capsule takes the machine's spot (its collider is gone)
+    f.kerbPress = null; f.kstep = null; f.rideT = 0; f.visY = undefined;
     this.item = it; this.yaw = it.yaw; this.speed = 0; this.steer = 0; this.lean = 0; this.armW = 0; this.dockTarget = null;
     this.trip = { dist: 0, t: 0, vmax: 0, road: 0, walk: 0, sprint: 0, thr: 0, blocked: 0, stuck: 0, stuckBy: 0 };
     f.ride = this;
@@ -130,6 +134,9 @@ export class Ride {
   release() {
     const f = this.g.founder;
     f.ride = null;
+    // off mid-kerb-step: back to gravity and the walking snap-to-ground
+    f.kstep = null; f.rideT = 0;
+    if (this.snapOff) { this.snapOff = false; f.kcc.enableSnapToGround(0.45); }
     if (this.spec.pose) f.avatar.playGesture(null, false);
     f.vel.set(0, 0);
     this.item = null; this.speed = 0; this.lean = 0;
@@ -168,20 +175,36 @@ export class Ride {
       this.trip.blocked += dt;
     }
     if (thr) this.trip.thr += dt;
+    // Kerbs: the walkers' step-up (kerbstep.js) on this same controller. A 0.05-0.35 m abrupt rise seen ahead (or
+    // a kerb face pressed against) lifts the capsule to the kerb top in one move and holds it there, gravity and
+    // snap-to-ground off, while the ride carries it over the edge; it is set down on the slab once its centre is
+    // over it. Without it the capsule's round foot met the kerb corner 0.26 m short of the face, and the head-on
+    // rule below stopped the rider dead there or, above the crash speed, threw them off.
+    const wasStep = !!f.kstep;
+    // (rolling off a kerb at a shallow angle the capsule rides its corner for a moment: that is the way down, not a
+    // kerb to step back up onto)
+    const ks = kerbStepMove(f, f.cur.x, f.cur.z, fx * v * dt, fz * v * dt, dt, groundY, -0.05);
+    if (!!f.kstep !== !!this.snapOff) { this.snapOff = !!f.kstep; this.snapOff ? f.kcc.disableSnapToGround() : f.kcc.enableSnapToGround(0.45); }
+    // the bump of rolling up a kerb costs speed: onto the slab at no more than a brisk walking pace (the sidewalk
+    // rule then eases it to walking pace)
+    if (f.kstep && !wasStep) { v = Math.sign(v) * Math.min(Math.abs(v), sp.walkBoost + 1); this.trip.kerbs = (this.trip.kerbs || 0) + 1; }
     this.speed = v;
-    f.vy = f.grounded ? -1 : f.vy - 9.81 * dt;
-    _desired.x = fx * v * dt; _desired.y = f.vy * dt; _desired.z = fz * v * dt;
+    if (ks) { _desired.x = ks.mx; _desired.y = ks.y; _desired.z = ks.mz; }
+    else { f.vy = f.grounded ? -1 : f.vy - 9.81 * dt; _desired.x = fx * v * dt; _desired.y = f.vy * dt; _desired.z = fz * v * dt; }
     const m = f.moveBy(_desired, dt);
     // brushing a wall or car at an angle: the controller slides along it; keep only the speed actually made good
     const want = av * dt;
     if (want > 1e-4) {
       const made = (m.x * fx + m.z * fz) * dir;
-      if (made < want * 0.5 && av > sp.crash) return this.crash(f, fx * dir, fz * dir, av);
+      // pressed on nothing but a kerb face low enough to step (WALK: kerb faces and slab edges): not a crash and not
+      // a dead stop; next step's kerb test (felt) lifts the capsule onto it
+      if (made < want * 0.5 && f.kerbPress && !(f.faceGroups & ~G.WALK) && this.kerbClimbable(f)) { this.speed *= 0.9; this.trip.kerbPress = (this.trip.kerbPress || 0) + dt; }
+      else if (made < want * 0.5 && av > sp.crash) return this.crash(f, fx * dir, fz * dir, av);
       // head-on (most of the step lost): down to what was made; a glancing slide along a kerb or wall only scrubs
       // Only above a crawl: pulling away from a standstill the first steps ask the controller for under a millimetre,
       // which it returns as no movement at all against the ground, and cutting speed to "made" then held the
       // rider at 0 for the whole ride (measured: throttle 4.4 s, 0.0 m, the only contact the road below).
-      if (made < want * 0.5 && av > 0.3) { this.speed = dir * Math.max(0, made / dt); this.trip.stuck += dt; this.trip.stuckBy |= f.hitGroups; }
+      else if (made < want * 0.5 && av > 0.3) { this.speed = dir * Math.max(0, made / dt); this.trip.stuck += dt; this.trip.stuckBy |= f.hitGroups; }
       else if (made < want * 0.9) this.speed *= 0.985;
     }
     const tr = this.trip;
@@ -190,6 +213,12 @@ export class Ride {
     if (this.onWalk) tr.walk += dt; else tr.road += dt;
     f.yaw = this.yaw;
     f.vel.set(fx * this.speed, fz * this.speed); // people part for the rider as for someone walking (Peds.crowd)
+  }
+
+  // the kerb face the capsule pressed this step (Founder.moveBy's kerbPress) has a top a step can reach
+  kerbClimbable(f) {
+    const k = f.kerbPress, a = groundY(f.cur.x + k.x * 0.5, f.cur.z + k.z * 0.5, f.cur.y + 1, 2);
+    return a !== null && a - f.cur.y > STEP.min && a - f.cur.y <= STEP.max;
   }
 
   crash(f, fx, fz, sp) {
