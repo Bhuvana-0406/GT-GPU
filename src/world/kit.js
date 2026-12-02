@@ -70,7 +70,7 @@ export function buildKit() {
     part(box(1.4, 0.9, 0.8), 0xF7F3E8, 0, 0.75, 0),
     part(box(1.42, 0.2, 0.82), 0xE0524F, 0, 1.1, 0),
     part(cyl(0.03, 0.03, 1.4, 5), POLE, 0, 1.6, 0),
-    part(new THREE.ConeGeometry(1.1, 0.45, 8, 1, true), 0xF2C14E, 0, 2.35, 0, 0, 0, 0, 0.6),
+    part(new THREE.ConeGeometry(1.1, 0.45, 8, 1, true), 0xF2C14E, 0, 2.35, 0), // fixed umbrella: no wind wobble
     part(cyl(0.22, 0.22, 0.08, 8), DARK, -0.5, 0.22, 0.38, Math.PI / 2), part(cyl(0.22, 0.22, 0.08, 8), DARK, 0.5, 0.22, 0.38, Math.PI / 2),
   ]);
   K.vent = merge([
@@ -97,16 +97,17 @@ export function buildKit() {
   ]);
   K.bollard = merge([part(cyl(0.11, 0.13, 0.95, 8), 0x3C3A4E, 0, 0.47, 0), part(cyl(0.12, 0.12, 0.1, 8), 0xF2C14E, 0, 0.82, 0)]);
   K.cone = merge([part(new THREE.ConeGeometry(0.17, 0.6, 8), 0xF27A3A, 0, 0.32, 0), part(box(0.36, 0.04, 0.36), 0xF27A3A, 0, 0.02, 0)]);
-  // awning: sloped striped canopy (stripes baked as alternating colours), front valance flaps in the wind
+  // awning: sloped striped canopy (stripes baked as alternating colours). A fixed canopy on a steel frame: no wind
+  // sway at all (the valance used to flap at full strength and the whole canopy wobbled with it).
   {
     const parts = [];
     const N = 8;
     for (let i = 0; i < N; i++) {
       const w = 1 / N;
       const g = new THREE.PlaneGeometry(w, 1.2, 1, 1);
-      parts.push(part(g, i % 2 ? 0xF7F3E8 : 0xFFFFFF, -0.5 + w * (i + 0.5), 0, 0.6, -Math.PI / 2 + 0.42, 0, 0, 0.05));
+      parts.push(part(g, i % 2 ? 0xF7F3E8 : 0xFFFFFF, -0.5 + w * (i + 0.5), 0, 0.6, -Math.PI / 2 + 0.42));
       const v = new THREE.PlaneGeometry(w, 0.28, 1, 1);
-      parts.push(part(v, i % 2 ? 0xF7F3E8 : 0xFFFFFF, -0.5 + w * (i + 0.5), -0.37, 1.1, 0, 0, 0, 1));
+      parts.push(part(v, i % 2 ? 0xF7F3E8 : 0xFFFFFF, -0.5 + w * (i + 0.5), -0.37, 1.1));
     }
     K.awning = merge(parts);
   }

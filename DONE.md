@@ -484,6 +484,14 @@ player had to guess which corner breaks line of sight.
   clothing recolour (shader tint, no textures; never the founder's lime). 28 people show 21-25 distinct looks (was
   5). Eleven is the texture budget: 24 bodies measured 75-91 textures against the self-test's 60.
 
+## Street furniture square to the kerb; awnings hold still
+- Shelters, food carts, news boxes, bike racks and benches take the street's own along/across directions
+  (props.js `SQUARE`): no more random +-17 deg skew, and bike racks now run along the kerb instead of standing
+  across the sidewalk. Trees, hydrants and vents (round) keep their random turn. Measured over all 2,760 placed
+  pieces: 12 sit > 3 deg off the *nearest* street, all at junction corners where the cross street is nearer.
+- Awnings (canopy and valance) and the food-cart umbrella have no wind sway at all; trees and planters still sway.
+- Budget: geometry and draws unchanged (same kit pieces, same instance counts). Self-test x3: no FAIL.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).

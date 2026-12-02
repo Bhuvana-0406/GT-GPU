@@ -13,6 +13,8 @@ import { SIGN_NAMES, makeSignAtlas } from './signs.js';
 const RADIUS = 190;
 const KIND_R = { tree: 0.68, palm: 0.68, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
 const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 90, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 140, palm: 14 };
+// kit pieces with a front / long axis: local x runs along the street, local -z faces the road at yaw = faceRoad
+const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'bikerack', 'bench']);
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
 async function treeGeometry(url, leaf, trunk, height) {
@@ -85,7 +87,10 @@ export async function buildProps(net, scene, avoid = []) {
           else if (k % 4 === 2) {
             let type = h < 0.38 ? 'tree' : h < 0.5 ? 'hydrant' : h < 0.62 ? 'bikerack' : h < 0.7 ? 'newsA' : h < 0.76 ? 'newsB' : h < 0.81 ? 'newsC' : h < 0.86 ? 'cart' : h < 0.9 ? 'vent' : h < 0.95 ? 'shelter' : 'palm';
             if ((type === 'tree' || type === 'palm') && avoided(curbX, curbZ)) type = h < 0.2 ? 'newsA' : 'bikerack';
-            const yawJ = faceRoad + (type === 'bikerack' || type === 'bench' ? Math.PI / 2 : (h - 0.5) * 0.6);
+            // Furniture with a front or a long axis sits square to the kerb: shelters, carts, news boxes and bike
+            // racks run along the street (they used to take up to +-17 deg of random skew, and bike racks stood
+            // across the sidewalk). Only round things (trees, hydrants, vents) keep a random turn.
+            const yawJ = faceRoad + (SQUARE.has(type) ? 0 : (h - 0.5) * 0.6);
             const x = type === 'shelter' || type === 'cart' ? p.x + rx * (e.half + 1.4) : curbX;
             const z = type === 'shelter' || type === 'cart' ? p.z + rz * (e.half + 1.4) : curbZ;
             if (okSpot(x, z, type === 'shelter' ? 0.8 : 0.4)) P[type].push({ x, z, yaw: yawJ + (type === 'shelter' ? Math.PI : 0), s: 0.85 + h * 0.3 });
