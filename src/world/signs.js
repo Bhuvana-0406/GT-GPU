@@ -348,7 +348,7 @@ function vistaSpot(net, v) {
         }
         if (seen < 9) continue;
         const score = (w / d) * facing / (1 + (lift - 1.4) * 0.1);
-        if (!best || score > best.score) best = { score, f, x: ox, z: oz, y: f.top, nx: bx, nz: bz, w, lift, d, facing };
+        if (!best || score > best.score) best = { score, x: ox, z: oz, y: f.top, nx: bx, nz: bz, w, lift };
         break;
       }
     }
@@ -367,7 +367,7 @@ export function billboardSpots(net, views = []) {
   for (const v of views) {
     const s = v && vistaSpot(net, v);
     if (!s) continue;
-    out.push({ x: s.x, z: s.z, y: s.y, nx: s.nx, nz: s.nz, w: s.w, lift: s.lift, id: out.length, type: 'board', vista: { d: Math.round(s.d), facing: +s.facing.toFixed(2) } });
+    out.push({ x: s.x, z: s.z, y: s.y, nx: s.nx, nz: s.nz, w: s.w, lift: s.lift, id: out.length, type: 'board' });
   }
   for (const f of net.footprints) {
     if (f.h < 9 || f.h > 32) continue;
