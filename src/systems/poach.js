@@ -14,7 +14,7 @@ const RIVALS = [
   { name: 'ClosedAI', perk: 'free kombucha and a closed-source hug', color: 0xFF5A5F, paint: 0xF7F3E8 },
   { name: 'MisAnthropic', perk: 'a nap pod and a constitution to read in it', color: 0xF2C14E, paint: 0xE3A9A0 },
   { name: 'ShallowBrain', perk: 'a Go board and unlimited reinforcement', color: 0x3EE6FF, paint: 0xA9C4D9 },
-  { name: 'Ask Jeeves', perk: 'a butler. An actual butler', color: 0x9B6BFF, paint: 0x3A3A55 },
+  { name: 'Hallucinity', perk: 'a butler who answers before you ask. Confidently', color: 0x9B6BFF, paint: 0x3A3A55 },
 ];
 
 export const BOX_TIME = 2.5;    // seconds the van must be held stopped by your car

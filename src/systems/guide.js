@@ -4,7 +4,8 @@
 //
 // Routes use the existing graphs only, so they never cut through a building:
 //   - at the wheel: A* over the street graph (RoadNet edges), from where the car is along its street to where the
-//     target sits along its street (no snap to a junction behind you);
+//     target sits along its street (no snap to a junction behind you), driving one-way streets only along their
+//     arrows (the shortest legal route; the old one-ways-ignored route only when no legal one exists);
 //   - on foot: the pedestrian NavMesh (game.pedNav: sidewalks, plazas, crossings) once it has loaded, the street
 //     graph until then.
 // Re-planned a few times a second from the player's current position, so wandering off always re-routes.
@@ -28,19 +29,44 @@ function edgeSpan(net, e, s0, s1) {
 
 /**
  * Shortest street-graph route between two points: from the projection of (x0, z0) on its nearest street, along the
- * streets, to the projection of (x1, z1) on its nearest street. Both directions of the start street are tried, so
- * the route never begins by driving back to a junction behind you. One-way rules are ignored (it is a guide, not
- * traffic law). Returns [{x, z}] starting at (x0, z0) and ending at (x1, z1), or null.
+ * streets, to the projection of (x1, z1) on its nearest street, so it never cuts through a building and never begins
+ * by snapping to a junction behind you.
+ *
+ * `legal` (at the wheel): one-way streets are only driven from -> to, which applies to the street you are on (on a
+ * one-way you leave by the junction ahead), every street in between, and the target's street (a one-way is entered
+ * at its from end; a target behind you on your own one-way goes round the block). That is the shortest legal route.
+ * If no legal route exists (the target is on a one-way stub only reachable against the arrows, or the graph is cut),
+ * it falls back to the shortest route ignoring one-ways, as before, rather than showing nothing. On foot (`legal`
+ * false) one-ways don't apply. Returns [{x, z}] starting at (x0, z0) and ending at (x1, z1), or null; `out.legal`
+ * says which rule produced it.
  */
-function streetRoute(net, x0, z0, x1, z1) {
+function streetRoute(net, x0, z0, x1, z1, legal = false, out = {}) {
   const a = net.nearestEdge(x0, z0, 80), b = net.nearestEdge(x1, z1, 80);
   if (!a || !b) return null;
+  if (legal) {
+    const p = streetSearch(net, a, b, x0, z0, x1, z1, true);
+    if (p) { out.legal = true; return p; }
+  }
+  out.legal = false;
+  return streetSearch(net, a, b, x0, z0, x1, z1, false);
+}
+
+function streetSearch(net, a, b, x0, z0, x1, z1, legal) {
   const head = [{ x: x0, z: z0 }], tail = [{ x: x1, z: z1 }];
-  if (a.e === b.e) return [...head, ...edgeSpan(net, a.e, a.s, b.s), ...tail];
+  const ok = (e, n) => !legal || !e.oneway || e.from === n; // may e be driven leaving node n?
+  // same street: straight along it, if that direction is allowed
+  if (a.e === b.e && (!legal || !a.e.oneway || b.s >= a.s)) return [...head, ...edgeSpan(net, a.e, a.s, b.s), ...tail];
   const g = new Map(), came = new Map(), open = new MinHeap();
   const h = (n) => { const p = net.nodes.get(n); return p ? Math.hypot(p[0] - x1, p[2] - z1) : 0; };
-  for (const [n, c] of [[a.e.from, a.s], [a.e.to, a.e.len - a.s]]) if (c < (g.get(n) ?? Infinity)) { g.set(n, c); came.set(n, null); open.push(n, c + h(n)); }
-  const goal = new Map([[b.e.from, b.s], [b.e.to, b.e.len - b.s]]);
+  // leave the start street by either end (a one-way: only its to end, the junction ahead along the arrows)
+  for (const [n, c] of [[a.e.from, a.s], [a.e.to, a.e.len - a.s]]) {
+    if (legal && a.e.oneway && n !== a.e.to) continue;
+    if (c < (g.get(n) ?? Infinity)) { g.set(n, c); came.set(n, null); open.push(c + h(n), n); }
+  }
+  // enter the goal street at either end (a one-way: only at its from end)
+  const goal = new Map();
+  if (!legal || !b.e.oneway) goal.set(b.e.to, b.e.len - b.s);
+  goal.set(b.e.from, b.s);
   let best = null, bestCost = Infinity, it = 0;
   while (open.size && it++ < 20000) {
     const cur = open.pop()[1];
@@ -48,10 +74,10 @@ function streetRoute(net, x0, z0, x1, z1) {
     if (gc + h(cur) >= bestCost) break;
     if (goal.has(cur) && gc + goal.get(cur) < bestCost) { bestCost = gc + goal.get(cur); best = cur; }
     for (const e of net.adj.get(cur) || []) {
-      if (e === b.e) continue; // the goal street is entered from its end node, handled above
+      if (e === b.e || !ok(e, cur)) continue; // the goal street is entered from its end node, handled above
       const nb = e.from === cur ? e.to : e.from;
       const ng = gc + e.len;
-      if (ng < (g.get(nb) ?? Infinity)) { g.set(nb, ng); came.set(nb, { n: cur, e }); open.push(nb, ng + h(nb)); }
+      if (ng < (g.get(nb) ?? Infinity)) { g.set(nb, ng); came.set(nb, { n: cur, e }); open.push(ng + h(nb), nb); }
     }
   }
   if (best === null) return null;
@@ -67,6 +93,33 @@ function streetRoute(net, x0, z0, x1, z1) {
   const first = edgeSpan(net, a.e, a.s, n === a.e.from ? 0 : a.e.len);
   const last = edgeSpan(net, b.e, best === b.e.from ? 0 : b.e.len, b.s);
   return [...head, ...first, ...mid, ...last, ...tail];
+}
+
+/**
+ * Test-mode measurement: a route sampled every 2 m (first/last 3 m skipped: the player and the target), each sample
+ * checked against the street it runs along (nearestEdge within the carriageway): `wrong` counts samples on a one-way
+ * street heading against its from -> to direction (cos < -0.7, so a crossing street at a junction never counts).
+ */
+function routeAudit(net, path) {
+  const r = { samples: 0, oneway: 0, wrong: 0, inBuilding: 0, len: 0 };
+  if (!path) return r;
+  const cum = [0];
+  for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z));
+  r.len = cum[cum.length - 1];
+  let i = 1;
+  for (let s = 3; s < r.len - 3; s += 2) {
+    while (i < cum.length - 1 && cum[i] < s) i++;
+    const p = path[i - 1], q = path[i], L = cum[i] - cum[i - 1];
+    if (L < 1e-6) continue;
+    const t = (s - cum[i - 1]) / L, x = p.x + (q.x - p.x) * t, z = p.z + (q.z - p.z) * t, ux = (q.x - p.x) / L, uz = (q.z - p.z) / L;
+    r.samples++;
+    if (net.insideBuilding(x, z)) r.inBuilding++;
+    const n = net.nearestEdge(x, z, 20);
+    if (!n || n.d > n.e.half || !n.e.oneway) continue;
+    r.oneway++;
+    if (ux * n.dx + uz * n.dz < -0.7) r.wrong++;
+  }
+  return r;
 }
 
 // nearest point on the pedestrian mesh within ~10 m (the player may be standing on a carriageway)
@@ -110,6 +163,38 @@ export class Guide {
     this.yCache = new Map();
     this.buildExplore();
     this.buildChevrons();
+    if (TEST_MODE) this.proveOneways();
+  }
+
+  // Test mode only (measurement, no state): driving routes between 60 seeded street spots, planned the old way
+  // (one-ways ignored) and the new way, each audited against the one-way direction of the streets it runs along.
+  // Logs one GUIDEPROOF line: totals (legalWrong must be 0; fallback routes, where no legal route exists, may still
+  // run against the arrows), and the first route that used to run the wrong way down a one-way.
+  proveOneways() {
+    const net = this.g.net;
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const tot = { routes: 0, oldWrongRoutes: 0, oldWrong: 0, newWrongRoutes: 0, newWrong: 0, legalWrong: 0, fallback: 0, fallbackWrong: 0, newInBuilding: 0, oldM: 0, newM: 0, ms: 0 };
+    let example = null;
+    const r1 = (v) => Math.round(v * 10) / 10;
+    for (let k = 0; k < 60; k++) {
+      const A = net.randomLaneSpot(rnd), B = net.randomLaneSpot(rnd);
+      if (!A || !B) continue;
+      const a = net.sample(A.e, A.s, {}), b = net.sample(B.e, B.s, {});
+      const t0 = performance.now(), info = {};
+      const pNew = streetRoute(net, a.x, a.z, b.x, b.z, true, info);
+      tot.ms = Math.max(tot.ms, performance.now() - t0);
+      const pOld = streetRoute(net, a.x, a.z, b.x, b.z, false);
+      if (!pNew || !pOld) continue;
+      const o = routeAudit(net, pOld), n = routeAudit(net, pNew);
+      tot.routes++; tot.oldM += o.len; tot.newM += n.len; tot.newInBuilding += n.inBuilding;
+      if (!info.legal) tot.fallback++;
+      if (o.wrong) { tot.oldWrongRoutes++; tot.oldWrong += o.wrong; }
+      if (n.wrong) { tot.newWrongRoutes++; tot.newWrong += n.wrong; if (info.legal) tot.legalWrong += n.wrong; else tot.fallbackWrong += n.wrong; }
+      if (!example && o.wrong && info.legal) example = { from: [r1(a.x), r1(a.z)], to: [r1(b.x), r1(b.z)], fromStreet: A.e.name, toStreet: B.e.name, old: { m: r1(o.len), samples: o.samples, onOneway: o.oneway, wrongWay: o.wrong }, now: { m: r1(n.len), samples: n.samples, onOneway: n.oneway, wrongWay: n.wrong, inBuilding: n.inBuilding } };
+    }
+    tot.oldM = Math.round(tot.oldM); tot.newM = Math.round(tot.newM); tot.ms = r1(tot.ms);
+    console.error('GUIDEPROOF ' + JSON.stringify({ ...tot, example }));
   }
 
   // Playable cells: every 25 m cell a street or its sidewalks touch. Explored = cells seen / playable cells.
@@ -147,7 +232,9 @@ export class Guide {
     const g = this.g, t0 = performance.now();
     let p = null, mode = 'street';
     if (!driving && g.pedNav) { p = walkRoute(g.pedNav, here.x, here.z, t.x, t.z); if (p) mode = 'walk'; }
-    if (!p) p = streetRoute(g.net, here.x, here.z, t.x, t.z);
+    const info = {};
+    if (!p) p = streetRoute(g.net, here.x, here.z, t.x, t.z, driving, info);
+    this.legal = mode === 'street' ? !!info.legal : null;
     this.ms = performance.now() - t0;
     this.mode = mode;
     this.setPath(p);
@@ -216,7 +303,9 @@ export class Guide {
       // route samples every metre that fall inside a building footprint (the first/last 3 m are the player/target)
       let inBuilding = 0, samples = 0;
       if (this.path) for (let s = 3; s < this.routeLen - 3; s += 1) { const q = this.at(s, {}); samples++; if (g.net.insideBuilding(q.x, q.z)) inBuilding++; }
-      console.error('GUIDE ' + JSON.stringify({ mode: this.mode, routeM: r(this.routeLen), pts: this.path ? this.path.length : 0, samples, inBuilding, lastMs: r(this.ms), maxMs: r(this.maxMs || 0), plans: this.plans || 0,
+      // at the wheel: samples of the live route running the wrong way down a one-way (0 unless legal is false)
+      const wrongWay = this.path && this.mode === 'street' ? routeAudit(g.net, this.path).wrong : null;
+      console.error('GUIDE ' + JSON.stringify({ mode: this.mode, legal: this.legal, wrongWay, routeM: r(this.routeLen), pts: this.path ? this.path.length : 0, samples, inBuilding, lastMs: r(this.ms), maxMs: r(this.maxMs || 0), plans: this.plans || 0,
         chevrons: this.chev.count, street: this.street, heading: this.heading, footM: r(this.footM), driveM: r(this.driveM), explored: +(this.explored() * 100).toFixed(2), cells: this.cells.size, drift: this.drift.on ? Math.round(this.drift.ft) : null, pos: [r(here.x), r(here.z)] }));
     }
     // route to the objective

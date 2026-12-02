@@ -360,7 +360,7 @@ export class Missions {
         ['Dr. Ada Doom', 'Let me guess. You want to "move fast". Everyone wants to move fast. Nobody wants to move <i>carefully</i>.'],
         ['You', 'We\'ll have an off switch. A big red one. Possibly two.'],
         ['Dr. Ada Doom', '…Fine. But first we need compute. That rack inside has a spare card. Grab it and I\'ll write the safety memo.'],
-        ['Dr. Ada Doom', 'Oh no. ClosedAI just texted. MisAnthropic, ShallowBrain and Ask Jeeves are on hold. Their van is <i>here</i>.'],
+        ['Dr. Ada Doom', 'Oh no. ClosedAI just texted. MisAnthropic, ShallowBrain and Hallucinity are on hold. Their van is <i>here</i>.'],
         ['Dr. Ada Doom', 'I\'m weak. If they offer kombucha, I\'m getting in. Box that van in before it reaches their signing.', 'not on my cap table'],
       ], async () => {
         this.crew.push('Ada');
