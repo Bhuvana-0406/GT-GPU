@@ -258,7 +258,7 @@ renderer.setAnimationLoop(() => {
   const ride = game.ride.item && game.mode !== 'talk' ? game.ride : null;
   rig.update(dt, focus, { mode: ride ? 'drive' : game.mode, heading: car ? car.heading() : ride ? ride.yaw : 0, speed: car ? Math.abs(car.speed) : ride ? Math.abs(ride.speed) : 0, other: talkNpc });
   game.chaseBot?.watchCam(camera); // test only: a fixed camera over the junction (keys H / U)
-  game.testCam?.(camera); // test only: car close-up camera (key V)
+  game.testCam?.(camera); // test only: car close-up camera (key ])
   camera.updateMatrixWorld();
   projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   frustum.setFromProjectionMatrix(projM);
