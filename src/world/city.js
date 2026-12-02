@@ -1,11 +1,14 @@
-// Load sf-city.glb: terrain/roads/water become toon surfaces + static colliders;
-// GLB walls/roofs become colliders only and leave the scene graph. Facades come from buildings.json.
+// Load sf-city.glb: terrain/roads/water become toon surfaces + static colliders; GLB walls/roofs are discarded.
+// Buildings come from buildings.json: RoadNet sets their footprints back behind the sidewalk band (setback.js), then
+// finishCity extrudes the trimmed footprints into facades and uses that same geometry as the building colliders.
 import * as THREE from 'three';
 import { loadGLTF, loadJSON, loadTex } from '../core/assets.js';
 import { addTrimesh, G } from '../core/physics.js';
 import { toonMat } from '../core/toon.js';
 import { PAL } from '../core/config.js';
 import { buildFacades } from './facades.js';
+import { footprintsFrom } from './setback.js';
+import { hash01 } from '../utils/math.js';
 
 function worldArrays(mesh) {
   mesh.updateWorldMatrix(true, false);
@@ -49,7 +52,7 @@ export async function buildCity(scene) {
   const out = { meshes, bounds: null };
 
   for (const [name, m] of Object.entries(meshes)) {
-    if (name === 'water') continue;
+    if (name === 'water' || name.startsWith('walls_') || name.startsWith('roofs_')) continue;
     const { pos, idx } = worldArrays(m);
     addTrimesh(pos, idx, G.STATIC, name === 'roads' ? 1.0 : 0.9);
   }
@@ -109,9 +112,19 @@ export async function buildCity(scene) {
     }
   }
   scene.add(terrain, roads, water);
-  const fac = buildFacades(buildings, scene);
-  out.footprints = fac.footprints;
+  out.footprints = footprintsFrom(buildings, hash01); // RoadNet trims these in place, then finishCity builds them
   out.buildings = buildings;
-  out.facadeMats = fac.mats;
   return out;
+}
+
+// After `new RoadNet(streets, city.footprints)`: the kept, set-back footprints become facades and colliders (the
+// collider is the facade mesh itself, so a wall you see is the wall you hit — the GLB walls stood in the street).
+export function finishCity(city, net, scene) {
+  city.footprints = net.footprints;
+  const fac = buildFacades(city.footprints, scene);
+  city.facadeMats = fac.mats;
+  for (const m of fac.group.children) {
+    const g = m.geometry;
+    addTrimesh(new Float32Array(g.attributes.position.array), new Uint32Array(g.index.array), G.STATIC, 0.9);
+  }
 }

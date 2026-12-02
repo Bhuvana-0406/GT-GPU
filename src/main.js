@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { createRenderer } from './core/renderer.js';
 import { initPhysics, groundY, stepPhysics, phys } from './core/physics.js';
-import { buildCity } from './world/city.js';
+import { buildCity, finishCity } from './world/city.js';
 import { createSky } from './world/sky.js';
 import { TOON } from './core/toon.js';
 import { TEST_MODE } from './core/config.js';
@@ -42,6 +42,7 @@ const sky = createSky(scene);
 const city = await buildCity(scene);
 const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.json'), loadJSON('sf-city/paths.json')]);
 const net = new RoadNet(streetsData, city.footprints);
+finishCity(city, net, scene); // facades + building colliders from the set-back footprints
 buildStreets(net, scene);
 buildCrossings(pathsData, net, scene);
 await document.fonts.load('64px "Bebas Neue"').catch(() => {});

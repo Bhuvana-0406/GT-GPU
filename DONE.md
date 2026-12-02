@@ -585,6 +585,34 @@ player had to guess which corner breaks line of sight.
   foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
   Right behind the van, the chase camera can sit inside its body (no occluder fade for vehicles). "Ask Jeeves" is
   the user's requested rival name; it was a real brand, so swap it if the no-real-companies rule is applied strictly.
+## Buildings behind the curb, parallax shop interiors, designed signage
+- **Setbacks (L5 closed).** RoadNet trims every footprint after fitting street widths (`src/world/setback.js`): walls
+  near a street are densified to 2 m, each vertex is pushed straight away from its nearest carriageway until it
+  clears the carriageway plus the 3.6 m sidewalk band (`rowClearance >= WALK_W`), then straight runs are re-merged.
+  Footprints that would fold, keep < 1/3 of their area or still have a street through them are dropped. Facades are
+  built after the RoadNet from the trimmed footprints and their mesh is the building collider (GLB walls dropped).
+  tools/check and tools/navmesh.mjs share the pipeline (`footprintsFrom`); the ped navmesh is regenerated.
+  Measured on 2,108 footprints: wall on a carriageway 554 m in 18 buildings -> **0**; wall inside the sidewalk band
+  27.2 km in 1,008 buildings -> 0.97 km in 101 (all >= 2.81 m out, simplification slack); 1,012 trimmed, 16 dropped
+  (4 spanning a street, 6 folded, 6 shrunk). tools/check fails on any wall sample on a carriageway or > 0.1 % within
+  3 m. Drive of ~3 blocks (key 1, F, W): every frontage sits behind the sidewalk.
+- **Interior mapping** in the facade toon shader: one ray-box test per pane. Shops (9.6 x 3.3 x 4.5 m) show shelves of
+  goods on the back wall, a tiled floor, a counter and ceiling lamp pads; upper windows a 2.8 m room with a desk and a
+  monitor. Flat toon steps per face. The room is emitted (dim by day, warm at night) so sun and shade show the same room.
+- **Signage**: one 2048 atlas (Anton / Bebas Neue / Rajdhani / Share Tech Mono via FontFace) + one merged mesh.
+  32 parody shops with name > kicker > tagline in five layouts (accent bar, boxed + pill, monogram roundel, bulb
+  marquee, terminal prompt); fascias are 0.2 m deep boxes with painted returns (some rounded, some on a backer),
+  blades are lettered discs on an iron arm, ~144 rooftop billboards (four ads) stand on legs with a catwalk. Night
+  glow only on lettered faces. Overlapping wall signs are thinned.
+- **Budget, spawn view (self-test key 0, 3 runs each)**: main 9b58379 draw 279 / 281 / 302 (one FAIL 302),
+  tris 583k / 661k / 677k, asset textures 56; this branch draw 221 / 268 / 229, tris 478k / 643k / 522k, asset
+  textures 56. Delta: signage still 1 draw + 1 texture, interiors add no textures or draws; no increase measured (the
+  run-to-run spread from crowd loading is larger than any delta). No SELFTEST FAIL in 3 branch runs; 59.9 fps.
+
+## Known gaps
+- The 101 buildings left 2.8-3.6 m off the carriageway, and the 16 dropped footprints leave open lots.
+- Billboards sit on 9-32 m roofs, so the downtown canyon at spawn hides them; they read best on lower SoMa blocks.
+>>>>>>> worktree-agent-af38456e5ec125d76
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
 - Cable car shuttle is wired (`src/world/cablecar.js`); older notes saying it was not built are stale.
