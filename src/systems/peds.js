@@ -550,7 +550,9 @@ export class Peds {
         // the car's travel direction (reversing cars hit with their rear)
         const ahead = lon * (v.speed >= 0 ? 1 : -1);
         if (Math.abs(lon) < hl && Math.abs(lat) < hw) {
-          if (sp >= 4) {
+          // the cable car's long flank brushes people off sideways (knock / shove) instead of launching them along it,
+          // through its own body; only its ends strike
+          if (sp >= 4 && !(v.isTram && ahead < hl - 1.2)) {
             const lvec = launchVelocity(lv.x, lv.z, sp);
             // face back toward the car, so the fall reads as being knocked backwards
             ped.react(new HitReaction(lvec, lvec.spin, 1.6), Math.atan2(-lv.x, -lv.z));

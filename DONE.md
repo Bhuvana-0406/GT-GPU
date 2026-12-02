@@ -484,6 +484,19 @@ player had to guess which corner breaks line of sight.
   clothing recolour (shader tint, no textures; never the founder's lime). 28 people show 21-25 distinct looks (was
   5). Eleven is the texture budget: 24 bodies measured 75-91 textures against the self-test's 60.
 
+## Cable car: no more riding its bumper on ice
+- The cable car is a kinematic box in the CAR group, but it was never in Peds.hitCheck, so the founder's character
+  controller just slid along it as it pushed into them. Measured on 9b58379: standing 0.9 m in front of it, carried
+  34.6 m in 6.4 s at 5.5 m/s pinned to the bumper; walking into its nose, carried 11+ m; walking into its flank,
+  dragged 4.6 m along the side.
+- Now (src/world/cablecar.js, src/systems/feedback.js, one line in Peds.hitCheck): it brakes for people in its lane
+  ahead, founder included (traffic cars already did); it is in hitCheck with its 2.9 x 8.8 m footprint, so contact
+  with its ends is a car strike (>= 4 m/s: knocked flying; slower: knock aside); its long flank knocks you clear
+  sideways instead of launching you along it through its own body. Same three cases after: in front, struck once,
+  thrown 6.2 m and the tram stops 7.7 m short of where you land; walking into the nose, the tram brakes from 5.5 to
+  1.8 m/s, you are knocked 1.65 m out to its side and it stops; walking into the flank, knocked 0.8 m outward, 1.4 m
+  along (was 4.6 m along, pinned).
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
