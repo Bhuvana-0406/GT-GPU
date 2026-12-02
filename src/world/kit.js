@@ -95,6 +95,42 @@ export function buildKit() {
     part(new THREE.IcosahedronGeometry(0.85, 0), 0x6E8F5E, -0.5, 3.9, -0.35, 0.2, 1.1, 0, 0.7),
     part(cyl(0.5, 0.5, 0.12, 8), 0x5B4E44, 0, 0.06, 0),
   ]);
+  // park pocket pieces (parks.js sites). Lawn: a raised bed of radius 1 (scaled x/z by the site radius), stone
+  // edging, mown stripes as alternating wedge greens, a skirt that runs down into sloping ground.
+  {
+    const parts = [], N = 14, rim = 0.93, top = 0.16;
+    const rr = (i) => 1 + 0.06 * Math.sin(i * 2.3) * Math.cos(i * 1.1); // a little irregular, not a perfect disc
+    for (let i = 0; i < N; i++) {
+      const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2, r0 = rr(i), r1 = rr((i + 1) % N);
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const tri = (pts, col, sway = 0) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.computeVertexNormals(); parts.push(part(g, col, 0, 0, 0, 0, 0, 0, sway)); };
+      tri([0, top + 0.02, 0, c1 * r1 * rim, top, s1 * r1 * rim, c0 * r0 * rim, top, s0 * r0 * rim], i % 2 ? 0x6FA05A : 0x7DAE62);
+      // edging stone: flat top ring + outer face down below grade
+      tri([c0 * r0 * rim, top + 0.06, s0 * r0 * rim, c1 * r1 * rim, top + 0.06, s1 * r1 * rim, c1 * r1, top + 0.06, s1 * r1], 0xC9BFB2);
+      tri([c0 * r0 * rim, top + 0.06, s0 * r0 * rim, c1 * r1, top + 0.06, s1 * r1, c0 * r0, top + 0.06, s0 * r0], 0xC9BFB2);
+      tri([c0 * r0, top + 0.06, s0 * r0, c1 * r1, top + 0.06, s1 * r1, c1 * r1, -0.6, s1 * r1], 0xA99E92);
+      tri([c0 * r0, top + 0.06, s0 * r0, c1 * r1, -0.6, s1 * r1, c0 * r0, -0.6, s0 * r0], 0xA99E92);
+      // inner lip so the grass sits a step below the edging
+      tri([c0 * r0 * rim, top + 0.06, s0 * r0 * rim, c0 * r0 * rim, top, s0 * r0 * rim, c1 * r1 * rim, top, s1 * r1 * rim], 0x8F857A);
+      tri([c0 * r0 * rim, top + 0.06, s0 * r0 * rim, c1 * r1 * rim, top, s1 * r1 * rim, c1 * r1 * rim, top + 0.06, s1 * r1 * rim], 0x8F857A);
+    }
+    K.lawn = merge(parts);
+  }
+  // shrub: three faceted clumps; flowers: a low bed of coloured blooms on a dark-green mound (sit on a lawn)
+  K.bush = merge([
+    part(new THREE.IcosahedronGeometry(0.75, 0), 0x557A4A, 0, 0.55, 0, 0, 0, 0, 0.15),
+    part(new THREE.IcosahedronGeometry(0.6, 0), 0x6A8F55, 0.6, 0.45, 0.25, 0.4, 0.3, 0, 0.15),
+    part(new THREE.IcosahedronGeometry(0.55, 0), 0x4E7044, -0.5, 0.4, -0.3, 0.2, 1.0, 0, 0.15),
+  ]);
+  {
+    const parts = [part(new THREE.CylinderGeometry(0.9, 1.05, 0.22, 9), 0x4A6E3E, 0, 0.11, 0)];
+    const BLOOM = [0xF06C8A, 0xF2C14E, 0xFFF3E0, 0xB07CF0, 0xFF8A4C];
+    for (let i = 0; i < 11; i++) {
+      const a = i * 2.39996, r = 0.25 + 0.6 * Math.sqrt((i + 0.5) / 11);
+      parts.push(part(new THREE.OctahedronGeometry(0.13, 0), BLOOM[i % BLOOM.length], Math.cos(a) * r, 0.3 + (i % 3) * 0.04, Math.sin(a) * r, 0, a, 0, 0.12));
+    }
+    K.flowers = merge(parts);
+  }
   K.bollard = merge([part(cyl(0.11, 0.13, 0.95, 8), 0x3C3A4E, 0, 0.47, 0), part(cyl(0.12, 0.12, 0.1, 8), 0xF2C14E, 0, 0.82, 0)]);
   K.cone = merge([part(new THREE.ConeGeometry(0.17, 0.6, 8), 0xF27A3A, 0, 0.32, 0), part(box(0.36, 0.04, 0.36), 0xF27A3A, 0, 0.02, 0)]);
   // awning: sloped striped canopy (stripes baked as alternating colours). A fixed canopy on a steel frame: no wind
@@ -115,14 +151,19 @@ export function buildKit() {
 }
 
 // Shared toon material for kit instances: vertex colours x instance colour; one wind field for everything.
+// Works for InstancedMesh and for the trees' BatchedMesh (per-instance wind phase and occluder fade from
+// batchingMatrix, which batching_vertex declares before begin_vertex).
 export const WIND_VERT = {
   vertPars: 'attribute float aSway;' + OCCLUDER_FADE.vertPars,
-  vertWorld: OCCLUDER_FADE.vertWorld,
+  vertWorld: OCCLUDER_FADE.vertWorld.replace('#ifdef USE_INSTANCING',
+    '#if defined(USE_BATCHING)\n      vec3 oc = (modelMatrix * batchingMatrix * vec4(0.0, 1.0, 0.0, 1.0)).xyz;\n    #elif defined(USE_INSTANCING)'),
   fragPars: OCCLUDER_FADE.fragPars,
   afterColor: OCCLUDER_FADE.afterColor,
   tail: OCCLUDER_FADE.tail,
   vertBegin: `{
-    #ifdef USE_INSTANCING
+    #if defined(USE_BATCHING)
+      vec3 ip = batchingMatrix[3].xyz;
+    #elif defined(USE_INSTANCING)
       vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
     #else
       vec3 ip = vec3(0.0);

@@ -9,47 +9,111 @@ import { loadGLTF } from '../core/assets.js';
 import { CURB, WALK_W } from './roadnet.js';
 import { hash01, seeded, floatGeometry } from '../utils/math.js';
 import { SIGN_NAMES, makeSignAtlas } from './signs.js';
+import { findParkSites } from './parks.js';
 
 const RADIUS = 190;
-const KIND_R = { tree: 0.68, palm: 0.68, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
-const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 90, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 140, palm: 14 };
+const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
+const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 0, palm: 0, bush: 0, flowers: 0, lawn: 0 };
+// drawn by the one greenery BatchedMesh (all tree species, lawn beds, shrubs, flower beds), not an InstancedMesh each
+const GREEN = new Set(['tree', 'palm', 'lawn', 'bush', 'flowers']);
 // kit pieces with a front / long axis: local x runs along the street, local -z faces the road at yaw = faceRoad
 const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'bikerack', 'bench']);
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
-async function treeGeometry(url, leaf, trunk, height) {
+// Tree species from the Google Poly pack (real-world heights baked into each file). Each one's palette texture is
+// sampled once per triangle into flat vertex colours (bark brown, leaf greens, frond highlights) and then dropped:
+// no texture reaches the GPU. Before, every tree was painted one solid green because the material colour is a
+// neutral 0.5 grey and the leaf test (`g > r * 0.9`) matched every triangle.
+const TREE_GLB = {
+  oak: 'trees-google-poly/objects/oak-tree-0dtszfstwza/oak-tree-0dtszfstwza.glb',
+  sycamore: 'trees-google-poly/objects/sycamore-tree-2s3-h6xexyc/sycamore-tree-2s3-h6xexyc.glb',
+  elm: 'trees-google-poly/objects/elm-tree-68ool4zl6co/elm-tree-68ool4zl6co.glb',
+  date: 'trees-google-poly/objects/date-palm-tree-f9hq8fjxn-o/date-palm-tree-f9hq8fjxn-o.glb',
+  fan: 'trees-google-poly/objects/palm-tree-0wynxxlgrpx/palm-tree-0wynxxlgrpx.glb',
+  queen: 'trees-google-poly/objects/queen-palm-tree-ficlbijglik/queen-palm-tree-ficlbijglik.glb',
+  royal: 'trees-google-poly/objects/royal-palm-tree-7b7jn9ax3qs/royal-palm-tree-7b7jn9ax3qs.glb',
+  lady: 'trees-google-poly/objects/lady-palm-tree-e0abya90ux5/lady-palm-tree-e0abya90ux5.glb',
+};
+const DECIDUOUS = new Set(['oak', 'sycamore', 'elm']);
+const LOD_D = 60; // past this a broadleaf tree is drawn as the kit's 3-clump tree (~120 tris instead of 470-2250)
+const TREE_CAP = 460; // BatchedMesh instances: street trees + palms + park trees, shrubs and flower beds near the player
+const _src = new THREE.Color(), _leaf = new THREE.Color(0x6E9A58), _bark = new THREE.Color(0x7A6150), _sun = new THREE.Color(0xB8CC6A), _cool = new THREE.Color(0x2F5A4A);
+
+async function treeGeometry(url) {
   const g = await loadGLTF(url);
   const parts = [];
   g.scene.updateMatrixWorld(true);
   g.scene.traverse((o) => {
     if (!o.isMesh) return;
-    const geo = floatGeometry(o.geometry).applyMatrix4(o.matrixWorld);
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
-    const c = m.color || new THREE.Color(1, 1, 1);
-    const isLeaf = c.g > c.r * 0.9 || /leaf|leaves|foliage|palm|green/i.test(m.name || '');
-    const col = new THREE.Color(isLeaf ? leaf : trunk);
-    const n = geo.attributes.position.count;
-    const ca = new Float32Array(n * 3), sw = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const y = geo.attributes.position.getY(i);
-      const shade = isLeaf ? 0.85 + 0.3 * (y / height) : 1;
-      ca[i * 3] = col.r * shade; ca[i * 3 + 1] = col.g * shade; ca[i * 3 + 2] = col.b * shade;
-      sw[i] = isLeaf ? Math.max(0, y / height) * 1.4 : Math.max(0, (y - 2) / height) * 0.3;
+    // palette texture, read back at 64 px: the downscale averages away the painted noise, which reads as flat toon
+    // colour fields per triangle instead of speckle
+    let px = null, S = 64;
+    if (m.map && m.map.image) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = S;
+      const cx = cv.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(m.map.image, 0, 0, S, S);
+      px = cx.getImageData(0, 0, S, S).data;
+      m.map.dispose();
+    }
+    const geo = floatGeometry(o.geometry).applyMatrix4(o.matrixWorld);
+    const uv = geo.attributes.uv, pos = geo.attributes.position, n = pos.count;
+    const ca = new Float32Array(n * 3), leafy = new Uint8Array(n);
+    const sample = (u, v, acc) => {
+      const i = ((Math.floor((u - Math.floor(u)) * S) % S) + Math.floor((v - Math.floor(v)) * S) % S * S) * 4;
+      acc[0] += px[i]; acc[1] += px[i + 1]; acc[2] += px[i + 2];
+    };
+    for (let t = 0; t < n; t += 3) {
+      const acc = [0, 0, 0];
+      if (px && uv) {
+        let cu = 0, cvv = 0;
+        for (let k = 0; k < 3; k++) { const u = uv.getX(t + k), v = uv.getY(t + k); cu += u / 3; cvv += v / 3; sample(u, v, acc); }
+        sample(cu, cvv, acc); sample(cu, cvv, acc); // centroid weighted double
+        _src.setRGB(acc[0] / 1275, acc[1] / 1275, acc[2] / 1275, THREE.SRGBColorSpace);
+      } else _src.set(0x6E9A58);
+      const isLeaf = _src.g > _src.r * 1.05 && _src.g >= _src.b;
+      // grade toward the city palette: Poly lime greens are pulled toward the kit's sage, bark toward warm brown
+      _src.lerp(isLeaf ? _leaf : _bark, 0.35);
+      for (let k = 0; k < 3; k++) { ca[(t + k) * 3] = _src.r; ca[(t + k) * 3 + 1] = _src.g; ca[(t + k) * 3 + 2] = _src.b; leafy[t + k] = isLeaf ? 1 : 0; }
     }
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal'].includes(k)) geo.deleteAttribute(k);
     if (!geo.attributes.normal) geo.computeVertexNormals();
     geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
-    geo.setAttribute('aSway', new THREE.BufferAttribute(sw, 1));
+    geo.userData.leafy = leafy;
     parts.push(geo);
   });
   const merged = mergeGeometries(parts, false);
+  merged.computeBoundingBox();
+  const bb = merged.boundingBox, H = bb.max.y - bb.min.y;
+  merged.translate(0, -bb.min.y, 0);
+  // canopy shading darker underneath, and wind weight rising with height (leaves only; trunks barely move)
+  const pos = merged.attributes.position, col = merged.attributes.color, nrm = merged.attributes.normal, n = pos.count;
+  const leafy = new Uint8Array(n); let o = 0; for (const p of parts) { leafy.set(p.userData.leafy, o); o += p.attributes.position.count; }
+  const sw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const h = pos.getY(i) / H;
+    if (leafy[i]) {
+      // two-tone canopy that reads even in shade: faces turned up to the sky go sunlit yellow-green, faces turned
+      // down go cool and dark, plus a small per-face jitter so a crown isn't one flat colour
+      const ny = nrm.getY(i), f = Math.floor(i / 3);
+      _src.setRGB(col.getX(i), col.getY(i), col.getZ(i));
+      if (ny > 0) _src.lerp(_sun, 0.4 * ny); else _src.lerp(_cool, -0.35 * ny);
+      const sh = (0.8 + 0.3 * h) * (0.92 + 0.16 * hash01(f * 1.37 + H));
+      col.setXYZ(i, _src.r * sh, _src.g * sh, _src.b * sh);
+    }
+    sw[i] = leafy[i] ? h * h * 1.2 : h * 0.15;
+  }
+  merged.setAttribute('aSway', new THREE.BufferAttribute(sw, 1));
   merged.computeBoundingSphere();
+  merged.userData.H = H; merged.userData.W = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
   return merged;
 }
 
-export async function buildProps(net, scene, avoid = []) {
+export async function buildProps(net, scene, avoid = [], mapData = null) {
   const kit = buildKit();
-  kit.palm = await treeGeometry('trees-google-poly/objects/date-palm-tree-f9hq8fjxn-o/date-palm-tree-f9hq8fjxn-o.glb', 0x5E8A62, 0x8A7560, 10).catch(() => null);
+  const species = Object.keys(TREE_GLB);
+  const treeGeos = Object.fromEntries((await Promise.all(species.map((k) => treeGeometry(TREE_GLB[k]).catch((err) => { console.warn('tree', k, err); return null; }))))
+    .map((g, i) => [species[i], g]).filter(([, g]) => g));
   const mat = toonMat({ vertexColors: true, side: THREE.DoubleSide }, { key: 'kit', hooks: WIND_VERT });
 
   // ---- placements ----
@@ -128,11 +192,58 @@ export async function buildProps(net, scene, avoid = []) {
   }
   // street lamps from pois are already covered by the ~14 m infill along each street (k % 4)
 
+  // street trees: a mix of broadleaf species at 7-9 m, palms at 6-8 m (the files are 9-15 m, real-world size)
+  for (const it of P.tree) {
+    const h = hash01(it.x * 0.37 + it.z * 1.91);
+    it.g = h < 0.5 ? 'oak' : 'sycamore'; // the light ones (470 / 650 tris); elm (2,250) is kept for parks
+    it.s = 0.58 + 0.14 * hash01(h * 71);
+    it.crown = 5.5; // m: a sidewalk tree is pruned to the width of the pavement, not left 10-15 m wide
+  }
+  for (const it of P.palm) {
+    const h = hash01(it.x * 0.53 + it.z * 1.37);
+    it.g = h < 0.55 ? 'date' : 'fan'; // queen / royal (3,100-3,900 tris) only in parks
+    it.s = 0.62 + 0.16 * hash01(h * 53);
+  }
+
+  // Park pockets: open paving well back from the carriageway (plazas, wide setbacks) gets a raised lawn bed with a
+  // cluster of trees, shrubs and flower beds, and a bench facing out from the bed.
+  const parkSites = mapData ? findParkSites(net, mapData, avoid) : [];
+  let nParks = 0;
+  for (const site of parkSites) {
+    const y0 = groundY(site.x, site.z, 200);
+    if (y0 === null || y0 < 1.6) continue; // no ground, or the shoreline
+    let lo = y0, hi = y0;
+    for (let a = 0; a < 8; a++) { const y = groundY(site.x + Math.cos(a * 0.785) * site.r, site.z + Math.sin(a * 0.785) * site.r, 200); if (y === null) { hi = 1e9; break; } lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    if (hi - lo > 0.5) continue; // too steep for a flat bed
+    nParks++;
+    const r = site.r, h = site.h, top = y0 + 0.16, rot = h * Math.PI * 2;
+    const at = (ang, d) => ({ x: site.x + Math.cos(rot + ang) * d * r, z: site.z + Math.sin(rot + ang) * d * r });
+    P.lawn.push({ x: site.x, z: site.z, y: y0, yaw: rot, s: r });
+    const palmy = hash01(h * 997) < 0.3;
+    const pick = (i) => { const q = hash01(h * 131 + i * 17); return palmy ? (q < 0.45 ? 'queen' : q < 0.8 || r < 6 ? 'fan' : 'royal') : (q < 0.4 ? 'oak' : q < 0.72 ? 'sycamore' : 'elm'); };
+    const nTrees = r >= 6.5 ? 3 : r >= 5 ? 2 : 1;
+    for (let i = 0; i < nTrees; i++) {
+      const p = nTrees === 1 ? at(0, 0.1) : at((i / nTrees) * Math.PI * 2, 0.45);
+      const g = pick(i);
+      (DECIDUOUS.has(g) ? P.tree : P.palm).push({ ...p, y: top, yaw: hash01(h * 7 + i) * 6.28, s: (DECIDUOUS.has(g) ? 0.66 : 0.7) + 0.2 * hash01(h * 19 + i), crown: 2 * r * 0.75, g });
+    }
+    for (let i = 0; i < 3; i++) {
+      const ang = ((i + 0.5) / 3) * Math.PI * 2 + 0.4;
+      if (i === 2 && r >= 5) P.palm.push({ ...at(ang, 0.72), y: top, yaw: ang * 3, s: 0.9 + 0.3 * hash01(h * 3 + i), g: 'lady' });
+      else P.bush.push({ ...at(ang, 0.72), y: top, yaw: ang * 5, s: 0.7 + 0.35 * hash01(h * 5 + i) });
+      P.flowers.push({ ...at(ang + 0.9, 0.68), y: top, yaw: ang * 2, s: 0.8 + 0.4 * hash01(h * 11 + i) });
+    }
+    // a bench just outside the bed, its back to the planting, looking out over the plaza
+    const bp = at(0.5, 1 + 0.75 / r), out = Math.atan2(bp.x - site.x, bp.z - site.z);
+    if (okSpot(bp.x, bp.z, 2) && !net.insideBuilding(bp.x, bp.z, 1)) P.bench.push({ ...bp, yaw: out, s: 1 });
+  }
+  console.info(`[props] ${nParks} park pockets of ${parkSites.length} open sites; ${P.tree.length} broadleaf trees, ${P.palm.length} palms`);
+
   // ---- instanced meshes, streamed by distance ----
   const meshes = {};
   for (const [k, list] of Object.entries(P)) {
-    if (!kit[k] || !list.length) continue;
     for (const it of list) if (it.y === undefined) it.y = groundY(it.x, it.z, 200) ?? 0;
+    if (!kit[k] || !list.length || GREEN.has(k)) continue;
     const im = new THREE.InstancedMesh(kit[k], mat, Math.min(MAX[k], list.length));
     im.castShadow = ['lamp', 'tree', 'palm', 'shelter', 'signal', 'cart'].includes(k);
     im.receiveShadow = true;
@@ -141,9 +252,31 @@ export async function buildProps(net, scene, avoid = []) {
     scene.add(im);
     meshes[k] = { im, list };
   }
+  // All greenery in one BatchedMesh: eight tree species, the far-LOD tree, lawn beds, shrubs and flower beds are one
+  // draw call (plus one in the shadow pass), where the old tree + palm InstancedMeshes cost four and one per species
+  // would cost two each. Instances are culled one by one against the camera and the shadow camera.
+  const batchGeos = { ...treeGeos, lod: kit.tree, lawn: kit.lawn, bush: kit.bush, flowers: kit.flowers };
+  let nVerts = 0; for (const g of Object.values(batchGeos)) nVerts += g.attributes.position.count;
+  const trees = new THREE.BatchedMesh(TREE_CAP, nVerts, 0, mat);
+  const geoId = {}; for (const [k, g] of Object.entries(batchGeos)) geoId[k] = trees.addGeometry(g);
+  kit.tree.computeBoundingBox();
+  const lodH = kit.tree.boundingBox.max.y, lodW = kit.tree.boundingBox.max.x - kit.tree.boundingBox.min.x;
+  // per-instance scale: height from it.s, crown width capped at it.crown metres (x/z squeezed, never stretched)
+  const treeScale = (it, far) => {
+    if (it.g === 'lawn') return _s.set(it.s, 1, it.s); // bed radius on x/z only
+    const g = batchGeos[it.g], H = g.userData.H, W = g.userData.W;
+    const sxz = W && it.crown ? Math.min(it.s, it.crown / W) : it.s;
+    if (far) return _s.set(sxz * W / lodW, it.s * H / lodH, sxz * W / lodW);
+    return _s.set(sxz, it.s, sxz);
+  };
+  trees.castShadow = true; trees.receiveShadow = true; trees.frustumCulled = false;
+  scene.add(trees);
+  const greens = [];
+  for (const k of GREEN) for (const it of P[k]) { if (!it.g) it.g = k; if (batchGeos[it.g]) greens.push(it); }
+  let treesUsed = 0;
   // Street furniture blocks people but not cars: a car that clips a lamp, hydrant or meter knocks it over
   // (sparks + clang + a speed toll) instead of stopping dead on an invisible post.
-  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart'];
+  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'bush', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart'];
   const knockGrid = new Map();
   const cellKey = (x, z) => Math.floor(x / 20) + ':' + Math.floor(z / 20);
   {
@@ -180,7 +313,7 @@ export async function buildProps(net, scene, avoid = []) {
       .setTranslation(it.x + cx * c + cz * sn, it.y + b.min.y * s + hy, it.z - cx * sn + cz * c)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCollisionGroups(grp));
   }
-  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8 };
+  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, bush: 0.6, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8 };
   function knockCheck(vehicles, onKnock) {
     for (const v of vehicles) {
       const sp = Math.abs(v.speed);
@@ -239,7 +372,7 @@ export async function buildProps(net, scene, avoid = []) {
         if (n >= im.instanceMatrix.count) break;
         _q.setFromAxisAngle(UP, it.yaw);
         if (it.tilt) _q.premultiply(it.tilt);
-        if (k === 'awning') _s.set(it.s, 1, 1); else _s.setScalar(it.s * (k === 'palm' ? 0.6 : 1));
+        if (k === 'awning') _s.set(it.s, 1, 1); else _s.setScalar(it.s);
         _p.set(it.x, it.y, it.z);
         _m.compose(_p, _q, _s);
         im.setMatrixAt(n, _m);
@@ -252,6 +385,34 @@ export async function buildProps(net, scene, avoid = []) {
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.computeBoundingSphere();
       visible.counts[k] = n;
+    }
+    {
+      const tr = RADIUS * KIND_R.tree, sr = RADIUS * KIND_R.bush, lr = RADIUS * KIND_R.lawn;
+      const items = [];
+      for (const it of greens) {
+        const d = Math.hypot(it.x - center.x, it.z - center.z);
+        if (d < (it.g === 'lawn' ? lr : it.g === 'bush' || it.g === 'flowers' || it.g === 'lady' ? sr : tr)) { it._d = d; items.push(it); }
+      }
+      items.sort((a, b) => a._d - b._d);
+      let n = 0, tris = 0;
+      for (const it of items) {
+        if (n >= TREE_CAP) break;
+        const far = it._d > LOD_D && DECIDUOUS.has(it.g);
+        const g = far ? 'lod' : it.g;
+        if (n < treesUsed) trees.setGeometryIdAt(n, geoId[g]); else { trees.addInstance(geoId[g]); treesUsed++; }
+        _q.setFromAxisAngle(UP, it.yaw);
+        if (it.tilt) _q.premultiply(it.tilt);
+        treeScale(it, far);
+        _p.set(it.x, it.y, it.z);
+        trees.setMatrixAt(n, _m.compose(_p, _q, _s));
+        const v = 0.9 + 0.2 * hash01(it.x * 3.1 + it.z * 0.7); // a little per-tree light/dark variety
+        trees.setColorAt(n, _c.setRGB(v, v * (0.97 + 0.06 * hash01(it.z * 1.7)), v * 0.96));
+        trees.setVisibleAt(n, true);
+        tris += batchGeos[g].attributes.position.count / 3;
+        n++;
+      }
+      for (let i = n; i < treesUsed; i++) trees.setVisibleAt(i, false);
+      visible.counts.trees = n; visible.counts.treeTris = tris;
     }
     // rebuild signs near the player
     const near = signs.filter((s) => Math.hypot(s.x - center.x, s.z - center.z) < RADIUS * 0.8);
