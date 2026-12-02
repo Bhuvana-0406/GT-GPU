@@ -24,7 +24,7 @@ foggy at night. You are a founder in a lime shirt with an idea and no compute.
 `9` telemetry: press to start recording a row every 0.2 s (speed, steer, yaw rate, heading vs street, offset past the
 carriageway edge, per-wheel contact/suspension, kerb state, heat/gauge, each cruiser's distance/sight/state); press again to
 flush all rows as one `TELEMETRY [...]` console.error line (the screenshot harness keeps only the first 10 console lines).
-`\` (backslash) kerb views on curved blocks (each press: next spot, car at rest in the kerbside lane, founder on the pavement).
+`\` (backslash) kerb views on curved blocks, the two band views (2nd/Natoma corner, a 2nd St segment joint) and the divided streets (Drumm, Folsom), each press: next spot, car at rest in the kerbside lane, founder on the pavement.
 `-` kerb step view: a pedestrian 2.5 m out on the nearest crossing walks up the kerb toward the founder (KERBSTEP height trace).
 Setup keys only place position/state; they never touch tuning, assists or pursuer pace. Key 9 only logs.
 
@@ -1252,6 +1252,54 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
   ±0.03 limit, a walker on a plain sidewalk); a later 3-run set had one `ped_sole` 0.373 m at (-24.8, -127.9), a
   0.26 m kerb where a walker rides the edge (see gaps).
 - Files: src/systems/kerbstep.js (new), src/systems/peds.js, src/systems/selftest.js, src/systems/testkeys.js.
+
+## One street band: paint, kerbs, joints, medians, furniture and junction throats from RoadNet
+
+Everything that lines a street now takes its XZ layout from the RoadNet carriageway (half-width, lanePose, rowClearance)
+and the WALK_W band beyond it, through one new pure module, `src/world/band.js` (`ZONE`, `laneLines`, `acrossStreet`,
+`dualInner` / `isInner` / `medianStrips`); Y still comes from `groundY`. `tools/band-audit.mjs` (Node, read-only) measures
+each layer against the band: `surface` (asphalt / raised slab / bare hex by zone, from the real sf-city.glb roads mesh),
+`corners`, `paint`, `walk`, `dual`. `tools/check` now enforces each rule below.
+
+| module | what it used | disagreement before -> after |
+|---|---|---|
+| streetmesh.js lane paint | its own 3.3 m lane width and `half / per` | 1,644 dividers; max offset from the lane centres traffic drives 0.35 m; 243 under a car, 222 of them by > 20 cm; car clearance p10 -0.31 m -> **0 off, 0 under a car** (p10 -0.09 m on 243 lane pairs narrower than a 2.1 m car + 0.12 m line, geometry, not paint) |
+| streetmesh.js edge line | `inner - 0.41 .. -0.29` | now `ZONE.edgeLine`; no edge line along a dual carriageway's median (1,948 m dropped) |
+| corners.js sidewalk ends | every node clipped 1 m short; kerb face across the pavement | 686 degree-2 joints (one street continues as another OSM way): half band hex in them **6,882 -> 863 m2**, slab **341,074 -> 350,079 m2**, joints closed 2,289 / 2,392 |
+| corners.js junction crescent | city roads stop at the carriageway edge, corner kerb is a bezier inside it | hex at road level within 1 m of a lane edge at junctions **3,240 -> 507 m2** (band hex at junctions 5,164 -> 1,324); 216 median quads + corner fills appended to the city's own roads mesh (same material, draw call) |
+| props.js | lamps/meters 0.8, shelters/carts 1.4, benches/planters/trash 2.2, signals 0.6 | `ZONE.kerb` 0.6, `furniture` 0.8, `wide` 1.4, `frontage` 3.05; BANDPROPS: bench/planter/trash p50 rowClearance 2.2 -> 3.05 m (they stood in the walking line); 0 props on a carriageway before and after (35020 placed) |
+| micromobility.js | kerb scooters 0.7, wall search from 1.8 | `ZONE.furniture` 0.8, wall search from the walk line; BANDMICRO logs the same distribution |
+| footgraph.js / signs.js / main.js spawn / missions.js / poach.js / parks.js | 1.7, 1.9, 2.2 and hand-doubled half-widths | `ZONE.walk` / `ZONE.frontage` / `acrossStreet`; kerbside walk lines and the spawn share the 1.9 m walk line; no kerbside walk line or furniture on a dual's median side |
+| dual carriageways (band.js dualInner) | both sides of both halves lined | 124 same-name edges run abreast < 2 x WALK_W apart (Drumm, 4th, 3rd, Market, Mission, Washington, forks): inner slab **153 pieces / 1,643 m2 -> 0**, inner edge line **1,948 m -> 0**, median hex **3,596 -> 0 m2**, median asphalt 5,687 m2 in 491 quads (facing kerb 5,984 m over 124 edges); tools/check fails on any slab in a median or any median fill on a lane |
+| junction throats (roadnet.js) | turn from a narrow lane cut the corner kerb | laneOffset's kerbside clamp now wins on narrowed streets (was `max(lw/2, half-1.7)`: a 2.1 m car's right wheels past the kerb on a half-1.8 one-lane ramp); `turnClear` samples every lane-to-lane join (traffic's own curve, wheel track) and `exits` withholds **46 of 1,614** legal turns whose join would ride the band (63 of 3,168 ordered edge pairs have at least one such lane join); tools/check re-samples every offered turn against the built slab polygons: **0 bad**; a street meeting itself no longer gets a corner kerb (1,134 -> 952 pieces) |
+- **Budget (spawn view, key 0, three fully streamed runs):** draws 274 / 280 / 284, triangles 617,904 / 618,771 /
+  649,303, asset textures 56 (main's known spread on this machine is 263-299 draws, 622-736 k triangles, 56
+  textures: flat). Geometry added city-wide, in existing meshes with no new materials or maps: 4,075 corner-fill
+  triangles + 982 median triangles in the city's roads mesh (same draw call); sidewalk slab 341,074 -> 346,774 m2
+  (+2,167 pieces, ~+4.3 k triangles) after the degree-2 joints and the medians; 182 fewer corner pieces
+  (-~1.5 k triangles). No new textures. Ped navmesh regenerated (committed): 86,634 regions, walk-graph coverage 99.2 %.
+- **Proofs:** selftest PASS x3 (no FAIL; the budget lines above are those runs). GUIDEPROOF legalWrong 0 (2
+  fallback routes, 429 samples, as before). NAVPROOF 0 off-mesh / 0 in buildings. Idle traffic audit, key 9, 60 s
+  (AUDIT line): **0 crashes, 0 wrongSide, 0 againstOneway, 0 aiOnPavement** of 5,853 AI samples, 37 spawns, largest
+  spawn drop 0.01 m (one 18 s run had a single traffic-vs-traffic contact at the Mission / New Montgomery junction,
+  both cars on their own side, not a kerb event). Ride proof B, F, W: rode the e-scooter 97.9 m in 16.5 s at 7.2 m/s, 0.0 s sidewalk, 0.0 s front wheel blocked, then the designed hit reaction at the end of the 15 s throttle (RIDE crash 7.1 m/s).
+- **Screens (scratchpad, not committed):** dual carriageways before/after at Drumm St (test key backslash, spot 7)
+  and the Folsom St 4 m median (spot 8); 2nd/Natoma corner and the 2nd St segment joint before/after (spots 5, 6);
+  the spawn view after the furniture band (benches and planters off the walking line).
+- **Remaining gaps:** 507 m2 of hex ground still within 1 m of a lane edge at junctions (short connector edges with
+  no slab of their own: the crescent beside a 10-13 m edge whose slab span is null); map edge and dead ends keep
+  bare carriageway (RoadNet round end caps the city mesh does not paint); divided-road detection is geometric (no
+  divider tag in the data), so a same-name pair 7.2 m or more apart (a real boulevard median, parts of The
+  Embarcadero and King St) keeps its inner sidewalks on the median's edge rather than outside only; 18 lane pairs
+  are narrower than a car + line, so a painted divider is inside the car body by up to 9 cm (street width data);
+  46 of 1,614 legal junction turns are withheld as undrivable (a node keeps the only way on when every exit would
+  cut the band). Read-only findings for the other agents: src/entities/vehicle.js, src/systems/traffic.js, heat.js,
+  ride.js and kerbstep.js were not edited. The lane-offset clamp change moves AI lane centres on streets narrowed
+  below half 3.4 by up to 0.8 m toward the centreline (Mission, 3rd, Drumm, the 1.75-1.8 half ramps); selftest's
+  traffic `sideWorst` stays 1.46-1.50 m. traffic.js's `nl = min(lane, ...)` still maps a turn by lane index, not by
+  lateral position, at a fork where a wide way splits into narrow ones - the exit filter above keeps those turns
+  from being offered, but the lane choice itself is traffic's to fix. ride.js's sidewalk speed rule uses
+  rowClearance, unaffected.
 
 ## Known gaps
 - Kerbs: walkers still ride a kerb corner 1.4 % of walking time (was 2.9 %), mostly at 0.2-0.3 m kerbs near spawn
