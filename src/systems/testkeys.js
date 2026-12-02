@@ -279,6 +279,7 @@ export function setupTestKeys(game) {
       game.micro.stream(game.founder.cur, true);
       log(`B behind the parked ${it.kind} at ${it.x.toFixed(1)},${it.z.toFixed(1)}`);
     }
+    if (code === 'KeyQ' && game.guide) game.guide.proveOneways(); // wayfinding one-way audit (GUIDEPROOF line)
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
   });

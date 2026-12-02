@@ -163,7 +163,8 @@ export class Guide {
     this.yCache = new Map();
     this.buildExplore();
     this.buildChevrons();
-    if (TEST_MODE) this.proveOneways();
+    // test mode: the one-way audit (GUIDEPROOF) runs on test key Q, not at every load — it is 60 route plans, and
+    // its log line crowded the self-test out of the screenshot tool's 10-line console window
   }
 
   // Test mode only (measurement, no state): driving routes between 60 seeded street spots, planned the old way
@@ -296,8 +297,9 @@ export class Guide {
     }
     this.heading = cardinal(car ? car.heading() : f.yaw);
     this.updateDrift(dt, car);
-    // test mode: a periodic log line for tools/screenshot (measurement only)
-    if (TEST_MODE && (this.logT = (this.logT ?? 3) - dt) < 0) {
+    // test mode: a periodic log line for tools/screenshot (measurement only), while telemetry is recording (key 9):
+    // logged every 4 s unconditionally it filled the screenshot tool's 10-line console window and hid the self-test
+    if (TEST_MODE && this.g.telemetry && this.g.telemetry.on && (this.logT = (this.logT ?? 3) - dt) < 0) {
       this.logT = 4;
       const r = (v) => Math.round(v * 10) / 10;
       // route samples every metre that fall inside a building footprint (the first/last 3 m are the player/target)
