@@ -90,12 +90,20 @@ export class Heat {
       if (d < 60 || d > 140) continue;
       // never appear in plain view (in frame and not behind a building): a responder arrives round a corner
       if (g.traffic.seen(p.x, p.z) && !(close && k > 35)) continue;
-      const v = await Vehicle.create(g.scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x2E2A44, role: 'pursuer', y: p.y });
+      const look = this.nextLook();
+      const v = await Vehicle.create(g.scene, look.kind, p.x, p.z, Math.atan2(p.fx, p.fz), { paint: look.paint, role: 'pursuer', y: p.y });
       if (close) this.closeDispatch--;
       this.adopt(v);
       return v;
     }
     return null;
+  }
+
+  // A responder's look, chosen at spawn only (behaviour, pace and routing are the same for both): every other one is
+  // a black-and-white police sedan, the rest the dark lab-security SUV, so a chase always shows a mix.
+  nextLook() {
+    this.looks = (this.looks || 0) + 1;
+    return this.looks % 2 ? { kind: 'police', paint: 0x2E2A44 } : { kind: 'suv', paint: 0x2E2A44 };
   }
 
   // turn a vehicle into a pursuer (light bar + chase state); pace scales with heat

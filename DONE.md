@@ -1253,7 +1253,49 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
   0.26 m kerb where a walker rides the edge (see gaps).
 - Files: src/systems/kerbstep.js (new), src/systems/peds.js, src/systems/selftest.js, src/systems/testkeys.js.
 
+## Police cars: a patrol car in traffic, police sedans among the responders
+- **Cause**: the asset pack's police sedan (`vehicles-objaverse/objects/police-sedan-692c68c4`) was never loaded;
+  every heat responder was the SUV painted dark (0x2E2A44), so a chase was all purple SUVs.
+- **Vehicle kind** `police` (vehicle.js `CAR_MODELS`): the cab's sister model (same Sketchfab rig: one mesh, one
+  1024 atlas + normal map, 1,660 triangles), set up like `cab`: `paint: null` (authored black-and-white kept),
+  `wheel: 'auto'`. The usual bake reads the atlas into per-face vertex colours (black body, white doors and roof,
+  dark glass, red/blue roof bar, painted head/tail lights found by `shadeBody`), drawn by the shared car toon
+  material, so the GLB's two textures are never uploaded. No decimation needed: body 1,412 triangles, wheel 94
+  (`COPCAR` line). `livery: true` was tried (ambulance path) and rejected: it kept the "POLICE" lettering as a black
+  blob on the door. New `wheelsLike: 'cab'`: its wheel matches the cab's (94 triangles each, radius 0.359 vs
+  0.354 m, width 0.230 vs 0.226 m), so police and cab share one wheel pool (one wheel draw for both, not two). The
+  roof bar is a vertex colour (no glow); responders keep the existing strobing light bar on top of it.
+- **Traffic** (traffic.js): a car spawned out of sight (`spawnOne` with `visibleOk` false, `spawnAhead`) is a police
+  car 1 time in 10, only while no traffic police car is already in the ring; the start-up `fill`/`fillHero` never
+  makes one. Fleet size is unchanged (16): it replaces the kind drawn, nothing is added. It is ordinary traffic:
+  `LaneAI`, normal paint pool ignored by its `paint: null` livery, no siren, no pursuit role.
+- **Pursuit** (heat.js): `Heat.nextLook()` picks the look at spawn, alternating police sedan / SUV (both 0x2E2A44
+  paint; the police livery ignores it). `spawnPursuer` and key 2's `startChase` use it, so key 2 now starts with a
+  police sedan 30 m back and the SUV 45 m back. Same `adopt`, same heat, pace, routeLegs/routePath driving.
+- **Test key `=`** (?test=1, positions and a test camera only; Shift+= back to the player's camera): during a chase,
+  a camera riding 9 m ahead of the nearest police responder looking back (`COPVIEW police responder ...`); otherwise
+  presses alternate between a police car parked on 2nd St near Folsom seen from 9 m off its front three-quarter
+  (`COPCAR` template line on first use) and a camera behind the traffic patrol car while its lane AI drives
+  (`COPVIEW traffic patrol car on <street>, <speed> under lane AI`).
+- **Seen**: police patrol car driving on Folsom St under lane AI (`=` twice, after 20 s); key 2 + `=`: the police
+  sedan pursuer with the strobing bar and the SUV behind it, "GETTING CAUGHT" gauge filling; `=` close-up of the
+  parked car (black body, white doors and roof, roof bar).
+- **Idle traffic audit** (key 9, 55 s): crashes 0, wrongSide 0, aiOnPavement 0 (baseline 0/0/0); 46 spawns,
+  spawnedInView 0.
+- **Budget** (self-test key 0 at 14 s, fully streamed; draws / triangles / asset textures):
+  main 284 / 682k / 56, 278 / 632k / 56, 283 / 650k / 56; this branch (a police car in the ring in all six runs)
+  284 / 664k / 56, 274 / 653k / 56, 289 / 651k / 56, 276 / 648k / 56, 274 / 667k / 56, 285 / 644k / 56.
+  Delta: textures 0 (56 both), draw calls and triangles within main's run-to-run spread (traffic is random). A
+  police car costs what any car does (one body draw, ~1.4k triangles); its wheels add no draw where a cab is on screen.
+  Self-test: 5 of 6 PASS; one `traffic_side` -0.06 m (a snapshot of one car just left of its lane centre, not repeated
+  in the next 3 runs; main's 3 runs had one `ped_sole` fail of the same snapshot kind).
+- Files: src/entities/vehicle.js, src/systems/traffic.js, src/systems/heat.js, src/systems/testkeys.js.
+
 ## Known gaps
+- Police: the roof bar of a parked or patrolling police car doesn't glow (vertex colour only); the door lettering
+  averages into a black band across the white door; responders still wear the cyan/purple lab light bar, not red/blue.
+  Key 2 / chase-driver (J/K/L/H/U) runs now have a police sedan as the near pursuer (slightly different size and
+  wheel radius from the SUV), so chase-driver numbers are not directly comparable with older runs.
 - Kerbs: walkers still ride a kerb corner 1.4 % of walking time (was 2.9 %), mostly at 0.2-0.3 m kerbs near spawn
   ((-25, -128), (-32, -121)) and after stepping down beside the face; there the body is up to 0.37 m over the road
   and ped_sole can fail. Down events: 6.9 % still show an up-down-up of >= 2 cm and 14 a drop; 'stuck' down events

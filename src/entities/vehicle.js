@@ -23,6 +23,10 @@ const CAR_MODELS = {
   vintage: { url: 'vehicles-objaverse/objects/fancy-car-780c75b7/fancy-car-780c75b7.glb', paint: 'auto', wheel: 'auto' },
   cab: { url: 'vehicles-objaverse/objects/taxi-sedan-210f95a0/taxi-sedan-210f95a0.glb', paint: null, wheel: 'auto' },
   ambulance: { url: 'vehicles-objaverse/objects/ambulance-van-f3daf79e/ambulance-van-f3daf79e.glb', paint: null, wheel: 'auto', mass: 1.4, livery: true },
+  // police: the cab's sister model (same rig, 1,660 triangles, one atlas): black-and-white livery kept as authored.
+  // wheelsLike: its wheel is the cab's (94 triangles both, radius 0.359 vs 0.354 m), so it rides in the cab's wheel
+  // pool: police and cabs on screen together draw their wheels in one call, not two.
+  police: { url: 'vehicles-objaverse/objects/police-sedan-692c68c4/police-sedan-692c68c4.glb', paint: null, wheel: 'auto', wheelsLike: 'cab' },
 };
 
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
@@ -591,8 +595,9 @@ export function syncWheels(scene, vehicles, frustum = null, camPos = null) {
   farPool.n = 0;
   for (const p of wheelPools.values()) p.n = 0;
   for (const v of vehicles) {
-    let p = wheelPools.get(v.kind);
-    if (!p) { p = wheelPool(v.tpl.wheelGeo, 160); scene.add(p.im); wheelPools.set(v.kind, p); }
+    const wk = CAR_MODELS[v.kind].wheelsLike || v.kind;
+    let p = wheelPools.get(wk);
+    if (!p) { p = wheelPool(v.tpl.wheelGeo, 160); scene.add(p.im); wheelPools.set(wk, p); }
     if (!v.group.visible) continue;
     v.group.updateWorldMatrix(true, false);
     if (frustum) {

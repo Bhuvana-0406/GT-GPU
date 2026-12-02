@@ -51,7 +51,8 @@ export function setupTestKeys(game) {
       game.heat.heat = heat; game.heat.unseenT = 0;
       for (const back of [30, 45]) {
         const q = { x: p.x - p.fx * back, z: p.z - p.fz * back };
-        const v = await Vehicle.create(game.scene, 'suv', q.x, q.z, yaw, { paint: 0x2E2A44, role: 'pursuer' });
+        const look = game.heat.nextLook(); // a police sedan and a security SUV, as a live dispatch mixes them
+        const v = await Vehicle.create(game.scene, look.kind, q.x, q.z, yaw, { paint: look.paint, role: 'pursuer' });
         game.heat.adopt(v);
         roll(v, 9);
       }
@@ -412,6 +413,51 @@ export function setupTestKeys(game) {
       let n = 0;
       for (const p of game.peds.list) if (p.loiter && !p.reacting) { p.rejoin = true; p.restYaw = undefined; n++; } // onto the nearest sidewalk line, walking
       log(`' ${n} loiterers walking`);
+    }
+    if (code === 'Equal') { // = : police car close-up (positions and a test camera only); Shift+= back to the player's camera
+      if (input.down('ShiftLeft') || input.down('ShiftRight')) { game.testCam = null; return; }
+      // during a chase (e.g. after key 2): a camera riding 9 m ahead of and beside the nearest police responder,
+      // looking back at it (the chase cam only ever looks forward, away from the pursuers)
+      // Otherwise presses alternate: the parked close-up below, then the traffic patrol car (if one is out) seen the
+      // same way while its lane AI drives it
+      const ride = (car, ahead) => (cam) => {
+        const h = car.heading(), fx = Math.sin(h), fz = Math.cos(h), p = car.group.position;
+        cam.position.set(p.x + fx * ahead + fz * 3.5, p.y + 2.4, p.z + fz * ahead - fx * 3.5);
+        cam.lookAt(p.x, p.y + 0.9, p.z); cam.updateMatrixWorld();
+      };
+      const chaser = game.heat.pursuers.find((v) => v.kind === 'police');
+      if (chaser) {
+        game.testCam = ride(chaser, 9);
+        console.error(`COPVIEW police responder in view; pursuers: ${game.heat.pursuers.map((v) => v.kind).join(', ')}`);
+        return;
+      }
+      const patrol = game.vehicles.find((v) => v.kind === 'police' && v.role === 'traffic' && v.ai);
+      game.copShot = (game.copShot || 0) + 1;
+      if (patrol && game.copShot % 2 === 0) {
+        game.testCam = ride(patrol, -10); // behind it, looking down the street it drives
+        console.error(`COPVIEW traffic patrol car on ${patrol.ai.e.name || 'edge ' + patrol.ai.e.id}, ${patrol.speed.toFixed(1)} m/s under lane AI`);
+        return;
+      }
+      const J = { x: 197.96, z: 103.34 }, n = net.nearestEdge(166, 72, 40);
+      const ax = n.dx, az = n.dz, yaw = Math.atan2(ax, az);
+      if (!game.copCar) {
+        game.copCar = await Vehicle.create(game.scene, 'police', J.x - ax * 20, J.z - az * 20, yaw, { role: 'test' });
+        game.vehicles.push(game.copCar);
+        // logging only: the police template's triangles and wheel fit
+        const t = game.copCar.tpl, b = new THREE.Box3().setFromBufferAttribute(t.wheelGeo.attributes.position);
+        console.error('COPCAR ' + JSON.stringify({ body: t.bodyGeo.attributes.position.count / 3, wheel: t.wheelGeo.attributes.position.count / 3, r: +t.r.toFixed(3), halfTrack: +t.halfTrack.toFixed(3), frontZ: +t.frontZ.toFixed(3), rearZ: +t.rearZ.toFixed(3), size: t.size.toArray().map((x) => +x.toFixed(2)), wheelBox: [...b.min.toArray(), ...b.max.toArray()].map((x) => +x.toFixed(3)) }));
+      }
+      const cop = game.copCar;
+      cop.teleport(J.x - ax * 20, J.z - az * 20, yaw);
+      // 9 m off its front three-quarter, on the carriageway side (not a facade), eye height
+      let sx = -az, sz = ax;
+      if (net.rowClearance(cop.curP.x + sx * 12, cop.curP.z + sz * 12) > net.rowClearance(cop.curP.x - sx * 12, cop.curP.z - sz * 12)) { sx = -sx; sz = -sz; }
+      const a = (40 * Math.PI) / 180, dx = sx * Math.cos(a) + ax * Math.sin(a), dz = sz * Math.cos(a) + az * Math.sin(a);
+      const cx = cop.curP.x + dx * 9, cz = cop.curP.z + dz * 9, cy = (groundY(cx, cz, cop.curP.y + 2, 4) ?? cop.curP.y) + 1.7;
+      if (game.player.car) game.player.exitCar();
+      game.founder.teleport(cx + dx * 3, groundY(cx + dx * 3, cz + dz * 3) ?? cy - 1.7, cz + dz * 3, 0); // streams the area, out of shot
+      game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(cop.curP.x, cop.curP.y + 0.8, cop.curP.z); cam.updateMatrixWorld(); };
+      log(`= police car close-up (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
     }
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
