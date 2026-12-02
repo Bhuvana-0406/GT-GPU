@@ -338,6 +338,52 @@ function liveryGeo(g, S, tris, opts) {
 }
 
 /**
+ * Two headlamp patches laid onto a livery body's nose (aKind 3, 4 triangles in the same geometry: no draw call).
+ * The ambulance photo's lamps are small grey smudges no colour rule can tell from the white panel round them, and
+ * the face rule (a bright pale face on the nose) lit the whole white front, 23 faces, 0.9 m2, as a glowing block.
+ * Each patch corner is found by a ray from in front of the car straight back onto the body, so the patch follows
+ * the curved nose; it sits 6 mm proud of the surface.
+ *
+ * Args:
+ *   g: body geometry (ground at y = 0, nose toward +z); disposed when replaced.
+ *   y: lamp centre height.
+ *   half: half the body width.
+ * Returns:
+ *   the geometry with the patches appended (g itself if a ray missed).
+ */
+function withHeadlamps(g, y, half) {
+  g.computeBoundingBox();
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const rc = new THREE.Raycaster(), dir = new THREE.Vector3(0, 0, -1), z0 = g.boundingBox.max.z + 1;
+  const W = 0.15, Hh = 0.07, P = [], N = [];
+  for (const sx of [-1, 1]) {
+    const cx = sx * half * 0.68, q = [];
+    for (const [dx, dy] of [[-W, -Hh], [W, -Hh], [W, Hh], [-W, Hh]]) {
+      rc.set(new THREE.Vector3(cx + dx, y + dy, z0), dir);
+      const hit = rc.intersectObject(mesh, false)[0];
+      if (!hit) { mesh.material.dispose(); return g; }
+      const n = hit.face.normal.clone();
+      if (n.z < 0) n.negate();
+      q.push({ p: hit.point.clone().addScaledVector(n, 0.006), n });
+    }
+    // two triangles facing +z (counter-clockwise seen from the front)
+    for (const i of [0, 1, 2, 0, 2, 3]) { P.push(q[i].p.x, q[i].p.y, q[i].p.z); N.push(q[i].n.x, q[i].n.y, q[i].n.z); }
+  }
+  mesh.material.dispose();
+  const a = g.attributes, n0 = a.position.count, n1 = P.length / 3;
+  const cat = (src, add, k) => { const o = new Float32Array((n0 + n1) * k); o.set(src.array); o.set(add, n0 * k); return new THREE.BufferAttribute(o, k); };
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', cat(a.position, P, 3));
+  out.setAttribute('normal', cat(a.normal, N, 3));
+  out.setAttribute('color', cat(a.color, new Array(n1 * 3).fill(1), 3));
+  out.setAttribute('aKind', cat(a.aKind, new Array(n1).fill(3), 1));
+  out.computeBoundingSphere();
+  out.userData = g.userData;
+  g.dispose();
+  return out;
+}
+
+/**
  * Paint, lights and two-tone shading on the body triangles (model space, ground at groundLine).
  * Paint (aKind 1) stores a brightness ratio in its colour instead of a colour: the shader multiplies the car's paint
  * by it, so a texture's panel shading survives the repaint, and the lower body is up to 18 % darker than the
@@ -383,12 +429,15 @@ function shadeBody(S, tris, def, box) {
       if (d < 0.1) setK(t, (k = 1));
     }
     if (k >= 3) setK(t, (k = cz > (box.min.z + box.max.z) / 2 ? 3 : 4));
-    else if (k === 0 && !hasLights) {
-      // lights painted into a texture: a bright pale face on the nose, a red one on the tail
+    else if (k === 0 && !hasLights && !def.livery) {
+      // lights painted into a texture: a bright pale face on the nose, a red one on the tail. Red means lamp red
+      // (green and blue under a fifth of red, in linear): the cab's orange-yellow paint is r 0.6, g 0.19 in linear,
+      // which passed the old r > 2.2 g test, so its whole tail (79 faces, 0.8 m2) lit up as one brake-light slab.
+      // A livery model (the ambulance) finds its lamps in the livery cut instead (liveryGeo).
       const nz = S.N[t * 9 + 2] + S.N[t * 9 + 5] + S.N[t * 9 + 8], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
       const midH = cy > box.min.y + H * 0.2 && cy < box.min.y + H * 0.75;
       if (midH && cz > box.max.z - L * 0.08 && nz > 1.5 && l > 0.5 && mn > mx * 0.6) setK(t, (k = 3));
-      else if (midH && cz < box.min.z + L * 0.08 && nz < -1.5 && r > 0.12 && r > 2.2 * g && r > 2.2 * b) setK(t, (k = 4));
+      else if (midH && cz < box.min.z + L * 0.08 && nz < -1.5 && r > 0.03 && g < 0.2 * r && b < 0.3 * r) setK(t, (k = 4));
     }
     if (k === 1) {
       for (let c = 0; c < 3; c++) {
@@ -504,7 +553,16 @@ async function loadTemplate(kind) {
     // body: shifted so the wheels' ground line is y = 0; wheel: centred on its own axle centre
     let bodyGeo = buildGeo(S, bodyTris, 0, groundLine, 0);
     // livery glass only above the lower 45 % of the body: windows sit on the upper half of every van and car
-    if (def.livery) bodyGeo = liveryGeo(bodyGeo, S, bodyTris, { glassMinY: (bodyBox.max.y - groundLine) * 0.45 });
+    if (def.livery) {
+      const top = bodyBox.max.y - groundLine, glassMinY = top * 0.45, L = size.z;
+      bodyGeo = liveryGeo(bodyGeo, S, bodyTris, {
+        glassMinY,
+        tail: { z: bodyBox.min.z + L * 0.08, x: size.x * 0.35 },
+        // windscreen: raked forward and up, above the bonnet, in the front third (bonnet: mostly up; nose: upright)
+        screen: (c, n) => n[2] > 0.55 && n[1] > 0.2 && c[1] > glassMinY * 1.1 && c[2] > bodyBox.max.z - L * 0.35,
+      });
+      bodyGeo = withHeadlamps(bodyGeo, top * 0.37, size.x / 2);
+    }
     const wheelGeo = shadeWheel(buildGeo(S, pick.tris, wC.x, wC.y, wC.z), r);
     return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
   })();
