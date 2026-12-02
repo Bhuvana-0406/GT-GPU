@@ -65,6 +65,9 @@ class TypeDeck {
 // Capsule 1.8 m tall. Radius 0.3 matches the avatars' shoulders (it was 0.2: people visibly walked through each
 // other and the founder while their capsules never touched).
 const RADIUS = 0.3, HALF = 0.6, OFF = 0.02;
+// Past this many metres from the camera a crowd body (~100 px tall) is drawn with its decimated body and head
+// (Avatar.setFar: 40 % of the triangles, same textures, skin weights and UVs).
+const PED_FAR_D = 22;
 
 const _t = {};
 // The crowd walks the NavMesh (false: everyone stays on the FootGraph, the pre-rollout behaviour, for comparison)
@@ -110,7 +113,7 @@ export class Ped {
     p.type = type;
     const tint = crowdTint();
     p.look = `${type}:${tint ? tint.to : 'own'}`; // body + clothing colour: what a player reads as "someone else"
-    p.avatar = await Avatar.create(type, { castShadow: false, tint });
+    p.avatar = await Avatar.create(type, { castShadow: false, tint, crowd: true });
     p.sex = sexOf(type);
     await p.avatar.setIdle(IDLES[p.sex]);
     p.group = new THREE.Group();
@@ -553,7 +556,7 @@ export class Peds {
     const type = this.deck.next(near);
     try {
       const tint = crowdTint();
-      const av = await Avatar.create(type, { castShadow: false, tint });
+      const av = await Avatar.create(type, { castShadow: false, tint, crowd: true });
       await av.setIdle(IDLES[sexOf(type)]);
       if (Math.hypot(p.cur.x - center.x, p.cur.z - center.z) < 50 && this.g.isVisible(p.cur.x, p.cur.z)) { av.dispose(); return; }
       p.group.remove(p.avatar.root); p.avatar.dispose();
@@ -935,11 +938,17 @@ export class Peds {
       this.planCrowd(dt, center);
       if (this.st) this.st.frameMs = Math.max(this.st.frameMs, performance.now() - t0);
     }
+    const cam = this.g.camera.position;
     for (const p of this.list) {
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
       const show = d < 50;
       if (p.avatar.root.visible !== show) p.avatar.root.visible = show;
-      if (show) p.render(alpha, dt); else { p.group.position.copy(p.cur); }
+      if (show) {
+        p.render(alpha, dt);
+        // far body past PED_FAR_D from the camera (2 m of hysteresis so nobody flickers between the two)
+        const dc = p.group.position.distanceTo(cam);
+        p.avatar.setFar(p.avatar.far ? dc > PED_FAR_D - 2 : dc > PED_FAR_D);
+      } else { p.group.position.copy(p.cur); }
     }
     this.timer -= dt;
     if (this.timer > 0) return;
