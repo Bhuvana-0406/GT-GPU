@@ -63,7 +63,8 @@ const along = (a, lat) => ({ x: spawn.x + spawn.fx * a + spawn.rx * lat, z: spaw
 const gpuSpot = along(21, -(spawn.half * 2 + 3.9)), vcSpot = along(15, 1.3);
 const props = await buildProps(net, scene, [{ x: spawn.x + spawn.fx * 10, z: spawn.z + spawn.fz * 10, r: 13 },
   { ...gpuSpot, r: 5, all: true }, { ...vcSpot, r: 2.5, all: true },
-  { ...along(21, -(spawn.half + 0.8)), r: 4, all: true }]); // and the kerb you cross to reach the pallet
+  { ...along(21, -(spawn.half + 0.8)), r: 4, all: true }, // and the kerb you cross to reach the pallet
+  { ...Missions.prototype.pickHQ.call({ g: { net }, spawn }), r: 8 }], { paths: pathsData, streets: streetsData }); // HQ zone + its NPCs: no park bed
 const bounds = buildBounds(scene, city.bounds);
 buildLandmarks(scene);
 phys.world.step();

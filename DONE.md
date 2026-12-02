@@ -679,6 +679,38 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
 - Spawn view (cold load, self-test key 0), vs 9b58379 measured the same way: draw calls 262-276 (was 281-302),
   triangles 623-646k (was 674-677k), asset textures 56 (was 56). Self-test passes 3/3; tools/check ok (60 asset refs).
   One 9-kind fleet census: suv 3, van 2, compact 5, muscle 3, mini 4, taxi 3, vintage 2, cab 1.
+## Street furniture square to the kerb; awnings hold still
+- Shelters, food carts, news boxes, bike racks and benches take the street's own along/across directions
+  (props.js `SQUARE`): no more random +-17 deg skew, and bike racks now run along the kerb instead of standing
+  across the sidewalk. Trees, hydrants and vents (round) keep their random turn. Measured over all 2,760 placed
+  pieces: 12 sit > 3 deg off the *nearest* street, all at junction corners where the cross street is nearer.
+- Awnings (canopy and valance) and the food-cart umbrella have no wind sway at all; trees and planters still sway.
+- Budget: geometry and draws unchanged (same kit pieces, same instance counts). Self-test x3: no FAIL.
+
+## Tree species, real tree colours, and park pockets on open paving
+- All eight trees in the Poly pack load (oak, sycamore, elm; date, fan, queen, royal and potted lady palms). Each
+  file's palette texture is sampled per triangle into vertex colours at load (64 px read-back, graded toward the
+  kit's greens/browns, sky-facing leaf faces warmer, down-facing cooler), then disposed: brown trunks, green
+  fronds, coconuts, two-tone crowns, and no texture on the GPU. The old loader painted every triangle one green
+  (the 0.5-grey material colour passed its leaf test).
+- Street trees: oak/sycamore at 7-9 m with crowns capped at 5.5 m wide (the files are 12-15 m wide); street palms
+  date/fan. Heavier elm/queen/royal only in parks. Broadleaf trees past 60 m draw as the kit's 3-clump tree (LOD).
+- Park pockets (src/world/parks.js, pure, Node-testable): a 3 m grid of ground >= 5.95 m past the kerb and <= 32 m
+  back, 1.6 m off footprints, 3.5 m off mapped crossings, 1.8 m off footways/paths/steps, half-width + 2.5 m off
+  every streets.json roadway (service lanes, busways, ramps the city mesh paints as asphalt), and off the mission
+  avoid zones (+6 m; the HQ zone is now in that list). A site needs a whole disc of r 6.5/5/4 m, sites >= 17 m
+  apart; beds on slopes > 0.5 m or the shoreline are skipped. 554 sites, 381 built: raised lawn bed with stone
+  edging, 1-3 trees (30 % palm groves), shrubs, flower beds, a lady palm, and a bench outside facing out.
+- Draws: one BatchedMesh holds every species, the LOD tree, lawns, shrubs and flowers (1 draw + 1 shadow), replacing
+  the tree and palm InstancedMeshes (2 + 2): -2 draws nominal, no new materials, 0 new textures (the kit material
+  gained a USE_BATCHING branch for wind phase and occluder fade).
+- Spawn view, cold load, self-test key 0 (this build is noisy: traffic and people vary per run):
+  main 9b58379, 6 runs: draws 269-287 (one 302, the known flake), tris 583k-669k, textures 56.
+  this branch, 6 runs: draws 272-288, tris 605k-668k, textures 53-56. Greenery streamed at spawn: 59 instances,
+  26k triangles before culling (was ~14 date palms at 1,120 + ~100-tri kit trees).
+- Load: site search is ~0.5-2 s CPU (measured under heavy machine load; grid of 3 m cells over the street extent).
+- Proof shots (debug-teleported founder, not committed): park pocket on the plaza at (-138, -153) reads as a park,
+  shelter at (68, -48) and food cart at (40, -64) sit flush with the kerb. Self-test x3: no FAIL.
 
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
