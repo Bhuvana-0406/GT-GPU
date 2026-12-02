@@ -11,7 +11,7 @@ import { angDiff } from '../utils/math.js';
 import { HitReaction, launchVelocity } from '../entities/hitreaction.js';
 import { FootGraph } from '../world/footgraph.js';
 import { findPedPath, snapToPedMesh, pedRegionAt, pedRegionNear, relaxPath } from '../world/pednav.js';
-import { kerbWatch, kerbVisWatch, kerbSummary, KERB_STATS_EMPTY } from './kerbstep.js';
+import { kerbStepMove, kerbEdgeHold, kerbVisY, kerbWatch, kerbVisWatch, kerbSummary, KERB_STATS_EMPTY } from './kerbstep.js';
 
 export { FootGraph };
 
@@ -151,7 +151,8 @@ export class Ped {
       this.body.setTranslation({ x: pt.x, y: gy + HALF + RADIUS + OFF + 0.03, z: pt.z }, true);
     }
     this.cur = new THREE.Vector3(pt.x, gy, pt.z); this.prev = this.cur.clone();
-    this.vy = 0; this.blockT = 0;
+    this.vy = 0; this.blockT = 0; this.visY = undefined;
+    if (this.kstep) { this.kstep = null; this.snapOff = false; this.kcc.enableSnapToGround(0.4); }
     // a teleport: any mesh path they were on starts somewhere else now (the crowd planner gives them a new one)
     this.nav = null; this.waitPlan = false;
   }
@@ -276,6 +277,7 @@ export class Ped {
     // waitPlan: at the end of a mesh walk with the next one not planned yet (the crowd planner does one search per
     // frame, most urgent first, so this is a frame or two): stand
     if (this.loiter || paused || this.waitPlan) {
+      if (this.kstep) { this.kstep = null; this.vy = 0; this.snapOff = false; this.kcc.enableSnapToGround(0.4); } // stopped mid-step: back down under gravity
       const t = this.body.translation();
       this.vy = this.grounded ? -1 : this.vy - 9.81 * dt;
       this.kcc.computeColliderMovement(this.collider, { x: px, y: this.vy * dt, z: pz }, undefined, filter);
@@ -369,23 +371,18 @@ export class Ped {
     const want = Math.atan2(dx, dz);
     this.yaw += Math.max(-6 * dt, Math.min(6 * dt, angDiff(this.yaw, want)));
     const sp = this.speed * (this.avoidT > 0 ? 0.85 : 1);
-    const mx = Math.sin(this.yaw) * sp * dt + px, mz = Math.cos(this.yaw) * sp * dt + pz;
-    this.vy = this.grounded ? -1 : this.vy - 9.81 * dt;
-    // Kerb step-up. Rapier's autostep doesn't climb at walking pace: in an isolated Rapier test with the game's kerb
-    // geometry, a capsule at 0.9-1.1 m/s never got up a 0.15 m kerb with this controller's or the founder's
-    // settings, while at 3.6 m/s it always did, so people walking off a crossing stood pressed against the kerb.
-    // Pressed on a near-vertical face last step and the ground 0.5 m toward it is a step a person takes
-    // (0.05-0.35 m up): lift over it in this move. Measured in the same test: climbs at every walking speed
-    // from straight on to 60 deg off the kerb line.
-    let lift = 0;
-    if (this.kerbPress && this.grounded) {
-      const ahead = groundY(t.x + this.kerbPress.x * 0.5, t.z + this.kerbPress.z * 0.5, this.cur.y + 1, 2);
-      if (ahead !== null && ahead - this.cur.y > 0.05 && ahead - this.cur.y <= 0.35) lift = ahead - this.cur.y + 0.03;
-    }
-    this.kcc.computeColliderMovement(this.collider, { x: mx, y: lift || this.vy * dt, z: mz }, undefined, filter);
+    let mx = Math.sin(this.yaw) * sp * dt + px, mz = Math.cos(this.yaw) * sp * dt + pz;
+    // Kerb step-up (kerbstep.js). Rapier's autostep doesn't climb at walking pace (an isolated Rapier test with the
+    // game's kerb geometry: a capsule at 0.9-1.1 m/s never got up a 0.15 m kerb, at 3.6 m/s it always did). A kerb
+    // seen ahead or pressed against: up to its top in one move, held there (gravity and snap-to-ground off) until
+    // the body is over the slab, then set down on it.
+    const step = kerbStepMove(this, t.x, t.z, mx, mz, dt, groundY);
+    let vyMove;
+    if (step) { vyMove = step.y; mx = step.mx; mz = step.mz; } else { this.vy = this.grounded ? -1 : this.vy - 9.81 * dt; vyMove = this.vy * dt; }
+    if (!!this.kstep !== !!this.snapOff) { this.snapOff = !!this.kstep; this.snapOff ? this.kcc.disableSnapToGround() : this.kcc.enableSnapToGround(0.4); }
+    this.kcc.computeColliderMovement(this.collider, { x: mx, y: vyMove, z: mz }, undefined, filter);
     const m = this.kcc.computedMovement();
     this.grounded = this.kcc.computedGrounded();
-    if (lift) this.vy = 0;
     // a near-vertical face touched this step (not the ground under the feet): the direction toward it, oriented
     // with the walk, for next step's kerb test
     this.kerbPress = null;
@@ -396,6 +393,8 @@ export class Ped {
       if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
       this.kerbPress = { x: nx, z: nz };
     }
+    // along a kerb's edge, not off it at a glancing angle (kerbstep.js): the capsule would ride the kerb corner
+    if (!(this.push && this.pushFree)) kerbEdgeHold(this, t.x, t.z, m, groundY);
     // A mesh walker on the mesh never walks off it: a step that would leave it slides along the border (the regions
     // are axis-aligned rectangles, so along x or z) or is dropped. Steering alone let them out (the controller slid
     // people round kerbside furniture into the kerb lane), and so did the stumble of a bump (a crowd brushing past
@@ -453,12 +452,10 @@ export class Ped {
     // pitch only the body: the contact shadow (also in the group) must stay flat on the ground
     this.group.rotation.y = this.yaw;
     this.avatar.root.rotation.x = pitch;
-    if (r) { this.avatar.root.rotation.z = 0; this.avatar.updateLoco(0, dt); return; }
-    // feet follow the surface under the body centre when the capsule rests on a kerb edge (visual only)
-    if (this.grounded) {
-      const gy = groundY(this.group.position.x, this.group.position.z, this.group.position.y + 1, 2);
-      if (gy !== null && Math.abs(gy - this.group.position.y) < 0.2) { this.visY = this.visY === undefined ? gy : this.visY + (gy - this.visY) * Math.min(1, dt * 30); this.group.position.y = this.visY; }
-    }
+    if (r) { this.avatar.root.rotation.z = 0; this.avatar.updateLoco(0, dt); this.visY = undefined; return; }
+    // visual feet: on the surface under the body centre when grounded (a capsule resting on a kerb edge), climbing
+    // and stepping down kerbs at walking-step speed rather than in one frame (kerbVisY)
+    this.group.position.y = kerbVisY(this, this.group.position.y, dt, groundY);
     this.group.rotation.y = this.yaw;
     // stagger lean: in over 0.1 s, springs back over ~0.5 s
     if (this.lean) {
@@ -756,8 +753,9 @@ export class Peds {
         if ((inB || onRoad) && st.trace.log.length < 8) st.trace.log.push({ at: [Math.round(x * 10) / 10, Math.round(z * 10) / 10], what: inB ? 'bld' : 'road', mode: p.nav ? 'mesh' : 'graph', crossingEdge: !p.nav && !!(p.edge && p.edge.crossing), rc: Math.round(net.rowClearance(x, z) * 100) / 100, leg: p.nav ? `${p.nav.i}/${p.nav.pts.length}` : null, t: p.nav ? Math.round(p.nav.t * 10) / 10 : null, prop: p.nav ? p.nav.dodgedProps || 0 : null });
       }
       // no-progress: positions at 0.5 s ticks, counted only while they were walking the whole 3 s
-      // sole vs the ground under the body, as the self-test's ped_sole check, on every grounded walker (KERB line)
-      if (p.grounded && p.avatar.root.visible) {
+      // sole vs the ground under the body, as the self-test's ped_sole check, on every grounded walker not mid-step
+      // (KERB line)
+      if (p.grounded && p.avatar.root.visible && !p.kstep && !(p.visLag > 0.01)) {
         const gy = groundY(x, z, p.cur.y + 2, 4);
         if (gy !== null) { const e = p.avatar.soleWorldY() - gy, S = kerbStats().sole; S.n++; if (Math.abs(e) > 0.03) S.bad++; if (Math.abs(e) > Math.abs(S.worst)) S.worst = e; }
       }
