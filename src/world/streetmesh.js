@@ -73,6 +73,7 @@ export function buildStreets(net, scene) {
   let walkCut = 0;
   const { corners, skipped: cornersSkipped } = cornerKerbs(net);
   const cornered = new Set(corners.flatMap((c) => c.keys));
+  const endLips = []; // slab ends with no corner: a car-only kerb across each (buildCurbLips)
 
   for (const e of net.edges) {
     const span = slabSpan(net, e);
@@ -127,16 +128,17 @@ export function buildStreets(net, scene) {
         ae[1] = groundAt(ae[0], ae[2], ya) + 0.01; be[1] = groundAt(be[0], be[2], yb) + 0.01;
         if ((Math.abs(ae[1] - ao[1]) > 0.03 || Math.abs(be[1] - bo[1]) > 0.03) && !quadOnRoad(net, ao, bo, be, ae)) walk.quad(ao, bo, be, ae, walkCol);
       }
-      // the slab's two open ends ramp down to the ground (no step to beach on), unless a raised corner slab
-      // continues the sidewalk round the junction there
-      for (const [k, sgn] of [[0, -1], [pts.length - 1, 1]]) {
+      // Where no raised corner continues the sidewalk, the slab's open end closes with a kerb face: a visible
+      // step a car cannot ride up, instead of the old 1.4 m ramp its wheels could climb from the junction mouth.
+      for (const k of [0, pts.length - 1]) {
         if (cornered.has(endKey(e, k === 0, side))) continue;
         const a = pts[k], ra = [-a.dz * side, a.dx * side], ya = ys[k];
         const i0 = [a.x + ra[0] * inner, ya + CURB, a.z + ra[1] * inner], o0 = [a.x + ra[0] * outer, ya + CURB, a.z + ra[1] * outer];
-        const tx = a.dx * sgn * 1.4, tz = a.dz * sgn * 1.4;
-        const i1 = [i0[0] + tx, 0, i0[2] + tz], o1 = [o0[0] + tx, 0, o0[2] + tz];
-        i1[1] = groundAt(i1[0], i1[2], ya) + 0.01; o1[1] = groundAt(o1[0], o1[2], ya) + 0.01;
-        if (!quadOnRoad(net, i0, o0, o1, i1)) walk.quad(i0, o0, o1, i1, walkCol);
+        const iB = [i0[0], groundAt(i0[0], i0[2], ya) - 0.05, i0[2]], oB = [o0[0], groundAt(o0[0], o0[2], ya) - 0.05, o0[2]];
+        if (quadOnRoad(net, i0, o0, oB, iB)) continue;
+        walk.quad(i0, o0, oB, iB, curbCol, false);
+        // car-only wall on the same line (buildCurbLips), so what stops a car is the kerb it can see
+        endLips.push({ ax: i0[0], az: i0[2], ay: i0[1], bx: o0[0], bz: o0[2], by: o0[1] });
       }
     }
   }
@@ -179,8 +181,8 @@ export function buildStreets(net, scene) {
       (G.PED | G.PLAYER | G.STATIC | G.WALK | G.PROP | G.BOUNDARY),
     );
   }
-  // Hard kerb lips along every edge and every raised corner (car-only).
-  const lips = buildCurbLips(net, corners);
+  // Hard kerb lips along every edge, every raised corner and every uncornered slab end (car-only).
+  const lips = buildCurbLips(net, corners, endLips);
   console.info(`[streets] curb lips: ${lips.edge} edge segs (${lips.edgeCut} cut inside other streets), ${corners.length} raised corners (${cornersSkipped} skipped) → ${lips.colliders} tiles (car-only); sidewalks on WALK, ${walkCut} slab quads cut off other carriageways`);
   return { markings: mkMeshes, sidewalks: walkMeshes, curbLips: lips, corners: corners.length };
 }
@@ -192,11 +194,12 @@ export function buildStreets(net, scene) {
  * Args:
  *   net: RoadNet with edges, nodeR, and node positions
  *   corners: the cornerKerbs() list the raised corner slabs were built from
+ *   endLips: slab ends with no corner to continue onto (see buildStreets), as {ax, az, ay, bx, bz, by}
  *
  * Returns:
  *   { edge, edgeCut, junction, colliders } segment and collider counts
  */
-function buildCurbLips(net, corners) {
+function buildCurbLips(net, corners, endLips) {
   const lips = new TiledStrip();
   const col = new THREE.Color(PAL.curb);
   let edgeSegs = 0, edgeCut = 0, junctionSegs = 0;
@@ -238,6 +241,9 @@ function buildCurbLips(net, corners) {
       prev = cur;
     }
   }
+  // Uncornered slab ends: the end kerb face (see buildStreets) carries a car-only wall too, so a car cannot drive
+  // up the end of the pavement where a corner was clipped away or skipped.
+  for (const l of endLips) { wallQuad(l.ax, l.az, l.ay, l.bx, l.bz, l.by); junctionSegs++; }
 
   // Invisible collision only — the visual kerb is the 0.15 m sidewalk face. Each lip carries the contact-filter
   // hook that makes it one-way (see phys.hooks): it ignores cars already on the pavement.

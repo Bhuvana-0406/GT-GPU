@@ -111,7 +111,9 @@ for (const c of corners) for (let k = 0; k < c.kerb.length - 1; k++) for (let a 
   if (r < -0.3) { cornerBad++; cornerWorst = Math.min(cornerWorst, r); }
 }
 if (cornerBad) fail(`${cornerBad} corner-slab sample points on a carriageway (worst ${cornerWorst.toFixed(2)} m)`);
-if (corners.length < 600) fail(`only ${corners.length} kerbed corners (expected ~890): corner geometry regressed`);
+// cornerKerbs clips a corner that runs onto another street's lanes and keeps the rest, so the count is pieces:
+// 884 whole corners plus 239 clipped ones (1123) — a regression to all-or-nothing skipping drops it back under 900
+if (corners.length < 1000) fail(`only ${corners.length} kerbed corner pieces (expected ~1120): corner geometry regressed`);
 // ...and no sidewalk slab quad either: rebuild them as buildStreets does (4 m steps over each slab span, both
 // sides), keep what quadOnRoad keeps, and sample each kept quad on the 4 x 4 grid that sits between quadOnRoad's
 // own 5 x 5 samples (what the build-time test could miss)

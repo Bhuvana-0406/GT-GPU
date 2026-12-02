@@ -397,7 +397,23 @@ player had to guess which corner breaks line of sight.
   a road (some span it). L9: rhythmic halo flicker unverified. L8: a car as occluder not staged.
 - S1 nav-graph compliance; L1 wheels, L2 variety/recycle, L3/L4 car bake and paint, L7 palms: untouched.
 - Cruisers can still hold sight at 80–85 m on a long straight after a kerb strike costs the player speed.
-- Junction aprons raised and kerbed but bare (P1); 370 corners skipped (open paving); P1 look, P2 re-measure, P3 audio.
+- Junction aprons raised and kerbed but bare (P1); 167 corners still unkerbed where the corner area itself is a
+  carriageway in the road model; P1 look, P2 re-measure, P3 audio.
+
+## Junction runoff: corner kerbs are clipped to fit, not dropped whole
+- A corner whose raised slab or car-only lip ran onto another street's lanes (skewed junctions, merges, short
+  connectors) used to be dropped whole: no lip, no slab, open paving a car could cut across. `cornerKerbs` now
+  tests each ~1.5 m cell of the corner and keeps the stretches that fit, stopping where a cell would reach a
+  carriageway: 884 whole corners become **1,123 pieces** (+239), with 202 corners that had nothing now running on
+  from at least one sidewalk end. A mid-corner island that joins neither sidewalk is still dropped; 167 corners
+  where every cell is on a carriageway are still skipped (the 2nd/Folsom X, where the two street bands nearly
+  touch, is one of them).
+- Sidewalk slab ends with no corner used to ramp down 1.4 m to the ground, and a car could ride up that ramp onto
+  the pavement past the kerb lips (2,667 of them; only 20 at junctions). Each such end now closes with a visible
+  kerb face at slab height plus a car-only lip on the same line (2,699 ends), so the climbable on-ramp is gone.
+- Measured: `tools/check` passes with 1,123 kerbed corner pieces and 24,728 sidewalk quads off every carriageway;
+  a 90 s idle audit shows 3 traffic crashes, 4 wrong-side samples of 1,791, 0 sky spawns, 0 stuck people; a ~50 s
+  drive of the key-1 route 1 crash, 4 of 2,373; self-test no failures; 59.9 fps.
 
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
