@@ -1,13 +1,14 @@
-// Pedestrian kerb telemetry (test mode): every kerb a walker meets, up or down, as one event, measured on the
-// controller's own fixed steps. Pure (no three.js / Rapier imports; ground ray passed in) so the isolated Rapier
-// harness runs the same code.
+// Pedestrian kerb telemetry (test mode, kerbWatch). Pure (no three.js / Rapier imports; the ground ray is passed
+// in) so the isolated Rapier harness runs the same code.
 //
+// Every kerb a walker meets, up or down, as one event, measured on the controller's own fixed steps.
 // An event starts when the ground 0.45 m ahead along the walk is 0.08-0.35 m above (up) or below (down) the ground
 // under the body centre, and ends:
 //   ok    — standing grounded on the other level (ground under the centre >= 5 cm above / below the start, feet
 //           within 3 cm of it), 0.5 s later; the time is first-ahead -> standing.
 //   stuck — not there after 4 s (pressed on the face, or sitting on the edge).
-//   away  — turned away: back on the first level with no step ahead for 0.5 s (a path that ran along the kerb).
+//   away  — passed by: grounded on the ground under the centre with no step ahead for 0.5 s, without reaching the
+//           other level (a path along the kerb, or a slab that slopes up).
 // Per event: the largest feet move in one fixed step, turning points of the feet height (2 cm hysteresis) before
 // standing + 0.5 s (flicker: up-down-up), steps not grounded, steps pressed on a near-vertical face, and a drop —
 // feet more than 4 cm off the ground under the centre after standing on the other level, while still over it.
@@ -15,7 +16,7 @@
 export const KERB_STATS_EMPTY = () => ({
   up: { n: 0, ok: 0, stuck: 0, away: 0, flicker: 0, drop: 0, pop5: 0, t: [], air: 0, pressT: 0, log: [] },
   down: { n: 0, ok: 0, stuck: 0, away: 0, flicker: 0, drop: 0, pop5: 0, t: [], air: 0, pressT: 0, log: [] },
-  vis: { frames: 0, pop5: 0, log: [] }, sole: { n: 0, bad: 0, worst: 0 },
+  vis: { frames: 0, pop5: 0, log: [] }, sole: { n: 0, bad: 0, worst: 0 }, ride: { steps: 0, on: 0 },
 });
 
 /**
@@ -25,6 +26,9 @@ export const KERB_STATS_EMPTY = () => ({
 export function kerbWatch(p, dt, groundY, S) {
   const x = p.cur.x, z = p.cur.z, feet = p.cur.y, fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
   const gc = groundY(x, z, feet + 0.5, 1);
+  // riding a kerb edge: grounded with the body held up by the kerb corner, the centre over the road
+  S.ride.steps++;
+  if (p.grounded && gc !== null && feet - gc > 0.05) S.ride.on++;
   const ga = groundY(x + fx * 0.45, z + fz * 0.45, feet + 0.5, 1);
   let e = p._ke;
   if (!e) {
@@ -54,8 +58,10 @@ export function kerbWatch(p, dt, groundY, S) {
   if (e.reachT !== null) { if (e.t - e.reachT >= 0.5) end = 'ok'; }
   else if (e.t > 4) end = 'stuck';
   else {
-    const back = gc !== null && Math.abs(gc - e.base) < 0.03 && (ga === null || Math.abs(ga - gc) < 0.08);
-    e.awayT = back ? e.awayT + dt : 0;
+    // walking on, grounded on whatever is under them (a slab or road that slopes away from where they started),
+    // with no step ahead any more: the kerb was passed by, not met
+    const clear = p.grounded && gc !== null && Math.abs(feet - gc) < 0.03 && (ga === null || Math.abs(ga - gc) < 0.08);
+    e.awayT = clear ? e.awayT + dt : 0;
     if (e.awayT >= 0.5) end = 'away';
   }
   if (!end) return;
@@ -89,6 +95,6 @@ export function kerbSummary(S) {
     out[k] = { n: K.n, ok: K.ok, stuck: K.stuck, away: K.away, flicker: K.flicker, drop: K.drop, pop5: K.pop5, air: K.air, pressS: +K.pressT.toFixed(1),
       t: { p50: q(t, 0.5), p90: q(t, 0.9), max: t.length ? t[t.length - 1] : null }, log: K.log };
   }
-  out.vis = S.vis; out.sole = { ...S.sole, worst: +S.sole.worst.toFixed(3) };
+  out.vis = S.vis; out.sole = { ...S.sole, worst: +S.sole.worst.toFixed(3) }; out.ride = S.ride;
   return out;
 }
