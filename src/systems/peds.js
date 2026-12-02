@@ -1,14 +1,16 @@
-// Sidewalk pedestrians on paths.json footways (skipping footways through buildings): Rocketbox avatars with
-// real gravity via Rapier character controllers that ignore each other; progress advances by distance walked.
+// Street pedestrians: Rocketbox avatars with real gravity via Rapier character controllers that ignore each other.
+// They wander the Yuka pedestrian NavMesh (world/pednav.js: sidewalks, plazas, crossings; never carriageways or
+// buildings), one path after another; the FootGraph (paths.json footways) is what they walk until the mesh has
+// loaded, and the fallback when a mesh walk fails.
 import * as THREE from 'three';
-import { phys, G, groups, ALL, groundY } from '../core/physics.js';
+import { phys, G, groups, ALL, groundY, rayToi } from '../core/physics.js';
 import { Avatar, emoteClip } from '../entities/avatar.js';
 import { makeContactShadow } from '../entities/shadowblob.js';
-import { TUNE } from '../core/config.js';
+import { TUNE, TEST_MODE } from '../core/config.js';
 import { angDiff } from '../utils/math.js';
 import { HitReaction, launchVelocity } from '../entities/hitreaction.js';
 import { FootGraph } from '../world/footgraph.js';
-import { findPedPath } from '../world/pednav.js';
+import { findPedPath, snapToPedMesh, pedRegionAt, pedRegionNear, relaxPath } from '../world/pednav.js';
 
 export { FootGraph };
 
@@ -65,6 +67,43 @@ class TypeDeck {
 const RADIUS = 0.3, HALF = 0.6, OFF = 0.02;
 
 const _t = {};
+// The crowd walks the NavMesh (false: everyone stays on the FootGraph, the pre-rollout behaviour, for comparison)
+const MESH_CROWD = true;
+// regions a crowd path search may expand: in Node, no 20-80 m walk that exists needed more, and a capped search
+// costs <= 2 ms where an uncapped one toward an unreachable goal took 42 ms
+const PLAN_CAP = 4000;
+const spotKey = (x, z) => (Math.floor(x / 20) + 5000) * 10000 + Math.floor(z / 20) + 5000;
+
+/**
+ * A mesh walk over corners `pts`: tail[i] is the path length from corner i to the end (for the no-progress test).
+ * wander: a crowd walk (the next one follows); otherwise the walker stands at the end.
+ */
+function makeNav(pts, wander, ms) {
+  const tail = new Array(pts.length).fill(0);
+  for (let i = pts.length - 2; i >= 0; i--) tail[i] = tail[i + 1] + Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+  const len = tail[0];
+  return { pts, tail, i: 1, len, ms, wander, next: null, t: 0, walked: 0, stuckT: 0, win: 0, winRem: len, noProg: 0, sidesteps: 0, hit: 0, done: false, failed: false };
+}
+// the point `ahead` m along a mesh path from the walker's nearest point on its current leg (pts[i-1] -> pts[i])
+function navCarrot(nav, x, z, ahead, out) {
+  const P = nav.pts;
+  let a = P[nav.i - 1], b = P[nav.i], k = nav.i;
+  let sx = b.x - a.x, sz = b.z - a.z, L = Math.hypot(sx, sz) || 1e-6;
+  let u = Math.max(0, Math.min(L, ((x - a.x) * sx + (z - a.z) * sz) / L)) + ahead;
+  while (u > L && k < P.length - 1) {
+    u -= L; a = P[k]; b = P[++k];
+    sx = b.x - a.x; sz = b.z - a.z; L = Math.hypot(sx, sz) || 1e-6;
+  }
+  u = Math.min(u, L);
+  out.x = a.x + (sx / L) * u; out.z = a.z + (sz / L) * u;
+  return out;
+}
+// distance left along a walker's mesh path
+function navLeft(p) {
+  const n = p.nav, w = n.pts[n.i];
+  return Math.hypot(w.x - p.cur.x, w.z - p.cur.z) + n.tail[n.i];
+}
+
 export class Ped {
   static async create(scene, type, edge, s, dir) {
     const p = new Ped();
@@ -105,10 +144,13 @@ export class Ped {
     }
     this.cur = new THREE.Vector3(pt.x, gy, pt.z); this.prev = this.cur.clone();
     this.vy = 0; this.blockT = 0;
+    // a teleport: any mesh path they were on starts somewhere else now (the crowd planner gives them a new one)
+    this.nav = null; this.waitPlan = false;
   }
   // A bump from the founder: a push (m/s) that moves this person away and decays over ~0.4 s.
   shove(x, z) {
     this.push = this.push || { x: 0, z: 0 };
+    this.pushFree = true; // a car nudge or a mission shove may move them off the mesh (see the border clamp)
     this.push.x += x; this.push.z += z;
     const l = Math.hypot(this.push.x, this.push.z);
     if (l > 4) { this.push.x *= 4 / l; this.push.z *= 4 / l; } // a hard shove, not a launch
@@ -125,7 +167,7 @@ export class Ped {
     const now = performance.now() / 1000;
     if (this.reacting || now - (this.bumpAt || -9) < 0.8) return false;
     this.bumpAt = now;
-    this.push = { x: dx * strength, z: dz * strength };
+    this.push = { x: dx * strength, z: dz * strength }; this.pushFree = false; // a stumble stays on the mesh
     // lean: the hit direction in body axes (forward = +pitch, the avatar's right = +roll)
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     this.lean = { t: 0, pitch: (dx * fx + dz * fz) * 0.22 * Math.min(1.6, strength), roll: (dx * -fz + dz * fx) * 0.22 * Math.min(1.6, strength) };
@@ -148,7 +190,7 @@ export class Ped {
     if (this.reacting) return false;
     this.dodges = (this.dodges || 0) + 1;
     // the push dies away with a 0.2 s time constant: total displacement = initial speed x 0.2
-    if (dist > 0) { this.push = { x: (dx * dist) / 0.2, z: (dz * dist) / 0.2 }; this.hop = { t: 0 }; }
+    if (dist > 0) { this.push = { x: (dx * dist) / 0.2, z: (dz * dist) / 0.2 }; this.pushFree = true; this.hop = { t: 0 }; this.recoverUntil = performance.now() / 1000 + 5; }
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), bx = this.cur.x - fromX, bz = this.cur.z - fromZ, bl = Math.hypot(bx, bz) || 1;
     // lean away from the car (startled), springing back as after a bump
     this.lean = { t: 0, pitch: ((bx * fx + bz * fz) / bl) * 0.3, roll: ((bx * -fz + bz * fx) / bl) * 0.3 };
@@ -178,6 +220,7 @@ export class Ped {
     this.prev.copy(this.cur); this.cur.set(pos.x, pos.y, pos.z);
     if (r.done) {
       this.reacting = null; this.vy = 0; this.rejoin = true;
+      this.recoverUntil = performance.now() / 1000 + 10; // walking back from wherever they landed (crowd audit)
       this.gotUp = r.kind || 'shove';
       this.pauseT = 2.2; this.lookAt = null;
       this.avatar.emote(emoteClip(r.kind === 'car' ? 'recover' : 'annoyed', this.sex), 2.2);
@@ -187,7 +230,7 @@ export class Ped {
     return true;
   }
 
-  fixedUpdate(dt, graph, filter, net) {
+  fixedUpdate(dt, graph, filter, net, mesh) {
     if (this.stepReaction(dt, net)) return;
     // back on their feet after a hit: walk to the nearest sidewalk and carry on from there. They used to resume
     // their old path from wherever they landed (often 30-50 m away, in a junction), and a loiterer stood in the road
@@ -196,6 +239,10 @@ export class Ped {
       this.rejoin = false;
       const n = graph.nearest(this.cur.x, this.cur.z);
       if (n) { this.edge = n.e; this.s = n.s; this.dir = Math.random() < 0.5 ? 1 : -1; this.loiter = false; }
+      // a crowd walker's mesh path started where they were before the hit: the planner gives them a new one from
+      // here (meanwhile, and if they are too far off the mesh, the walk graph takes them to the sidewalk)
+      if (this.nav && this.nav.wander) this.nav = null;
+      this.waitPlan = false;
     }
     const e = this.edge;
     // current shove displacement this step, then decay it
@@ -218,7 +265,9 @@ export class Ped {
       this.yaw += Math.max(-2 * dt, Math.min(2 * dt, d));
       if (Math.abs(d) < 0.02) this.restYaw = undefined;
     }
-    if (this.loiter || paused) {
+    // waitPlan: at the end of a mesh walk with the next one not planned yet (the crowd planner does one search per
+    // frame, most urgent first, so this is a frame or two): stand
+    if (this.loiter || paused || this.waitPlan) {
       const t = this.body.translation();
       this.vy = this.grounded ? -1 : this.vy - 9.81 * dt;
       this.kcc.computeColliderMovement(this.collider, { x: px, y: this.vy * dt, z: pz }, undefined, filter);
@@ -229,38 +278,86 @@ export class Ped {
       return;
     }
     const t = this.body.translation();
-    // A Yuka NavMesh walker (Peds.navTo) heads for the next corner of its path instead of following the walk graph,
-    // and stands still at the end. Everyone else stays on the FootGraph.
-    const nav = this.nav;
+    // A Yuka NavMesh walker heads for the next corner of its path instead of following the walk graph. A crowd
+    // walker (nav.wander, Peds.planCrowd) carries straight on into the next path, planned before they arrive; a
+    // one-off walker (Peds.navTo, test key N) stands still at the end. Without a path: the FootGraph.
+    let nav = this.nav;
     let target;
     if (nav) {
       let w = nav.pts[nav.i];
-      while (nav.i < nav.pts.length - 1 && Math.hypot(w.x - t.x, w.z - t.z) < 0.6) w = nav.pts[++nav.i];
+      // next corner: within 0.6 m of this one, or past it (following the path 1.5 m ahead, they turn before it)
+      const past = (k) => { const a = nav.pts[k - 1], b = nav.pts[k]; return (t.x - b.x) * (b.x - a.x) + (t.z - b.z) * (b.z - a.z) > 0; };
+      while (nav.i < nav.pts.length - 1 && (Math.hypot(w.x - t.x, w.z - t.z) < 0.6 || past(nav.i))) w = nav.pts[++nav.i];
       nav.t += dt;
-      if (nav.i === nav.pts.length - 1 && Math.hypot(w.x - t.x, w.z - t.z) < 0.5) {
-        nav.done = true; this.nav = null; this.lastNav = nav; this.loiter = true; this.planar = 0; this.prev.copy(this.cur);
-        return;
+      if (nav.i === nav.pts.length - 1 && Math.hypot(w.x - t.x, w.z - t.z) < (nav.wander ? 0.8 : 0.5)) {
+        nav.done = true; this.lastNav = nav;
+        if (nav.wander && nav.next) {
+          nav = this.nav = nav.next; w = nav.pts[nav.i];
+        } else {
+          this.nav = null; this.planar = 0; this.prev.copy(this.cur);
+          if (nav.wander) this.waitPlan = true; else this.loiter = true;
+          return;
+        }
       }
       // The mesh knows streets, crossings and buildings, not street furniture or a terrain step over the 0.35 m a
       // person can step up. Progress is judged per 1 s window (distance left must drop 0.3 m), not against the best
       // ever: a walker knocked flying by a car (measured: thrown 16 m) is making progress again as soon as it walks
       // back. No progress for 2 s: sidestep round it (the same sidestep people use to pass each other), alternating
-      // sides. None for 12 s: give up and rejoin the walk graph.
+      // sides, each wider than the last (0.8, 1.4, 2.0 m). None for 4 s (a crowd walker): turn back the way they
+      // came, on a new path planned away from here, as a walk-graph walker turns round. None for 12 s: give up and
+      // rejoin the walk graph.
       const rem = Math.hypot(w.x - t.x, w.z - t.z) + nav.tail[nav.i];
       nav.win += dt;
       if (nav.win >= 1) {
         nav.noProg = rem > nav.winRem - 0.3 ? nav.noProg + nav.win : 0;
         nav.winRem = rem; nav.win = 0;
       }
-      if (nav.noProg >= 2 && !(this.avoidT > 0)) { nav.side = -(nav.side || -1); this.avoidSide = nav.side; this.avoidT = 1.5; nav.sidesteps++; }
-      if (nav.noProg >= 12) { nav.failed = true; this.nav = null; this.lastNav = nav; this.rejoin = true; return; }
-      target = w;
+      if (nav.noProg >= 2 && !(this.avoidT > 0)) { nav.side = -(nav.side || -1); this.avoidSide = nav.side; this.avoidMag = Math.min(2, 0.8 + 0.6 * nav.sidesteps); this.avoidT = 1.5; nav.sidesteps++; }
+      if (nav.noProg >= 4 && nav.wander) nav.stale = true;
+      if (nav.noProg >= 12) {
+        nav.failed = true; this.nav = null; this.lastNav = nav; this.rejoin = true; this.giveUps = (this.giveUps || 0) + 1;
+        this.meshAfter = performance.now() / 1000 + 4; // the walk graph for a few seconds before the next mesh path
+        return;
+      }
+      // Aim 1.5 m ahead along the path from the nearest point of the current leg, as walk-graph walkers aim 1.2 m
+      // along their line. Aimed at the corner itself (up to 40 m off), a sidestep's 0.8 m offset turned them by a
+      // degree or two, so they never got round a post; and someone pushed off the path walked a straight line to
+      // the corner, cutting across whatever was in between, instead of back onto the path.
+      target = navCarrot(nav, t.x, t.z, 1.5, _t);
+      // Street furniture and parked machines (the mesh doesn't know them): every 0.15 s rays 2 m ahead at the
+      // centre and both shoulders, at knee height and just above the kerb (0.2 m: a scooter deck or a dock's base,
+      // which the controller's 0.35 m autostep otherwise climbs onto); something there and not already stepping
+      // aside: step to the clearer side.
+      if ((this.probeT = (this.probeT || Math.random() * 0.15) - dt) <= 0) {
+        this.probeT = 0.15;
+        if (!(this.avoidT > 0.2)) {
+          const hx = target.x - t.x, hz = target.z - t.z, hl = Math.hypot(hx, hz) || 1, fx = hx / hl, fz = hz / hl, rx = -fz, rz = fx;
+          const cast = (o, len, h) => rayToi(t.x + rx * o, this.cur.y + h, t.z + rz * o, fx, 0, fz, len, G.PROP | G.STATIC | G.CAR, this.collider) >= 0;
+          const ray = (o, len) => cast(o, len, 0.45) || cast(o, len, 0.2);
+          const hc = ray(0, 2), hr = ray(0.32, 2), hl2 = ray(-0.32, 2);
+          if (hc || hr || hl2) {
+            // the side whose wider ray (1 m out) is clear; else away from the shoulder that hit
+            const freeR = !ray(1.0, 2.2), freeL = !ray(-1.0, 2.2);
+            this.avoidSide = freeR && !freeL ? 1 : freeL && !freeR ? -1 : hr && !hl2 ? -1 : hl2 && !hr ? 1 : (this.avoidSide || 1);
+            this.avoidT = 0.9; this.avoidMag = 1.0; nav.dodgedProps = (nav.dodgedProps || 0) + 1;
+          }
+        }
+      }
     } else target = graph.sample(e, this.s + this.dir * 1.2, _t);
     let dx = target.x - t.x, dz = target.z - t.z, d = Math.hypot(dx, dz) || 1;
     // sidestep to pass someone ahead (see Peds.avoid): aim off the path to that side, eased in and out
-    this.avoidOff = (this.avoidOff || 0) + Math.max(-1.6 * dt, Math.min(1.6 * dt, (this.avoidT > 0 ? this.avoidSide * 0.8 : 0) - (this.avoidOff || 0)));
+    this.avoidOff = (this.avoidOff || 0) + Math.max(-1.6 * dt, Math.min(1.6 * dt, (this.avoidT > 0 ? this.avoidSide * (this.avoidMag || 0.8) : 0) - (this.avoidOff || 0)));
     if (this.avoidT > 0) this.avoidT -= dt;
-    if (Math.abs(this.avoidOff) > 0.01) { const rx = -dz / d, rz = dx / d; dx += rx * this.avoidOff; dz += rz * this.avoidOff; d = Math.hypot(dx, dz) || 1; }
+    if (Math.abs(this.avoidOff) > 0.01) {
+      const rx = -dz / d, rz = dx / d;
+      // a mesh walker sidesteps only onto the mesh: aimed off it (into the road, at a wall), they ease back and pass
+      // on the other side. Unchecked, a 2 m sidestep round a parked bike took people into the kerb lane.
+      if (nav && mesh && !pedRegionAt(mesh, target.x + rx * this.avoidOff, target.z + rz * this.avoidOff)) {
+        this.avoidOff -= Math.sign(this.avoidOff) * Math.min(Math.abs(this.avoidOff), 3 * dt);
+        if (this.avoidT > 0 && this.avoidSide * this.avoidOff >= 0) this.avoidSide = -this.avoidSide;
+      }
+      dx += rx * this.avoidOff; dz += rz * this.avoidOff; d = Math.hypot(dx, dz) || 1;
+    }
     const want = Math.atan2(dx, dz);
     this.yaw += Math.max(-6 * dt, Math.min(6 * dt, angDiff(this.yaw, want)));
     const sp = this.speed * (this.avoidT > 0 ? 0.85 : 1);
@@ -290,6 +387,20 @@ export class Ped {
       let nx = c.normal1.x, nz = c.normal1.z; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
       if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
       this.kerbPress = { x: nx, z: nz };
+    }
+    // A mesh walker on the mesh never walks off it: a step that would leave it slides along the border (the regions
+    // are axis-aligned rectangles, so along x or z) or is dropped. Steering alone let them out (the controller slid
+    // people round kerbside furniture into the kerb lane), and so did the stumble of a bump (a crowd brushing past
+    // at a crossing kerb put one walker 2-3 m into the road for 25 s). A car dodge, nudge or hit still moves them
+    // anywhere (pushFree), and off the mesh (walking back onto it) steps are free.
+    if (nav && mesh) {
+      const here = (this.meshRegion = pedRegionNear(mesh, t.x, t.z, this.meshRegion));
+      if (here && !(this.push && this.pushFree) && !pedRegionNear(mesh, t.x + m.x, t.z + m.z, here)) {
+        if (pedRegionNear(mesh, t.x + m.x, t.z, here)) m.z = 0;
+        else if (pedRegionNear(mesh, t.x, t.z + m.z, here)) m.x = 0;
+        else { m.x = 0; m.z = 0; }
+        this.clamps = (this.clamps || 0) + 1; // PEDNAV: steps held at the border
+      }
     }
     this.body.setNextKinematicTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
     this.prev.copy(this.cur);
@@ -358,7 +469,15 @@ export class Peds {
     this.deck = new TypeDeck(PED_TYPES);
     // WALK sidewalks support soles. Not PLAYER or PED: contact between people is soft (see crowd), so nobody stops dead against anybody.
     this.filter = groups(ALL, G.STATIC | G.WALK | G.BOUNDARY | G.CAR | G.PROP);
-    this.timer = 0;
+    // first recycle pass after 0.4 s: on the first frame the centre passed in is still the world origin (main.js
+    // sets the focus after drawing), so people were recycled into a ring round (0, 0), 150-170 m from the spawn,
+    // each reskinned; a self-test landing before the next frame measured those new bodies (ped_sole -8.4 m and
+    // -2.9 m at (-47, 64) and (74, 46), both in that ring)
+    this.timer = 0.4;
+    // crowd destinations (see pickDest), built here during loading (5-30 ms) rather than in a gameplay frame
+    const t0 = performance.now();
+    this.spots = this.spotGrid();
+    this.gridMs = performance.now() - t0;
   }
   pickSpot(center, minD, maxD, avoidVisible, fwd) {
     const sw = this.graph.sidewalks.filter((e) => {
@@ -449,7 +568,12 @@ export class Peds {
     const n = (list, k) => new Set(list.map((p) => p[k])).size;
     return { people: this.list.length, bodies: n(this.list, 'type'), looks: n(this.list, 'look'), inView: inView.length, inViewBodies: n(inView, 'type'), inViewLooks: n(inView, 'look') };
   }
-  fixedUpdate(dt) { for (const p of this.list) if (p.group.visible) p.fixedUpdate(dt, this.graph, this.filter, this.g.net); }
+  fixedUpdate(dt) {
+    const t0 = performance.now();
+    for (const p of this.list) if (p.group.visible) p.fixedUpdate(dt, this.graph, this.filter, this.g.net, this.g.pedNav);
+    const st = this.st; // crowd step cost (PEDNAV): mean and worst per fixed step
+    if (st) { const ms = performance.now() - t0; st.stepMs += ms; st.steps++; st.stepMax = Math.max(st.stepMax, ms); }
+  }
 
   /**
    * Sends one person to (bx, bz) along a path on the Yuka pedestrian NavMesh (game.pedNav, see world/pednav.js).
@@ -462,13 +586,196 @@ export class Peds {
     const t0 = performance.now();
     const pts = findPedPath(nav, p.cur.x, p.cur.z, bx, bz);
     if (!pts) return null;
-    // tail[i]: path length from corner i to the end (for the no-progress test)
-    const tail = new Array(pts.length).fill(0);
-    for (let i = pts.length - 2; i >= 0; i--) tail[i] = tail[i + 1] + Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
-    const len = tail[0];
-    p.nav = { pts, tail, i: 1, len, ms: performance.now() - t0, t: 0, walked: 0, stuckT: 0, win: 0, winRem: len, noProg: 0, sidesteps: 0, done: false, failed: false };
-    p.loiter = false; p.pauseT = 0; p.restYaw = undefined;
+    p.nav = makeNav(pts, false, performance.now() - t0);
+    p.loiter = false; p.pauseT = 0; p.restYaw = undefined; p.waitPlan = false;
+    this.proof = p; // telemetry follows this walker
     return p.nav;
+  }
+
+  /**
+   * The crowd on the NavMesh (per frame, once game.pedNav has loaded). At most one path search a frame, most urgent
+   * first: (0) someone standing at the end of a walk, (1) someone within 6 m of the end, whose next walk is planned
+   * now so they carry straight on into it, or someone 4 s without progress, who turns back on a new path planned
+   * the other way from where they stand, (2) a FootGraph walker moving onto the mesh (from where they stand,
+   * once they stand on the mesh or within 1 m of it). Each person waits >= 1 s between searches (0.3 s while standing).
+   * Searches are capped at PLAN_CAP regions (<= 2 ms; see findPedPath), and a job tries at most two.
+   * Standing at a walk's end with three searches failed, or 12 s without progress on a walk (Ped.fixedUpdate): the
+   * FootGraph for 4 s, then back onto the mesh.
+   */
+  planCrowd(dt, center) {
+    const nav = this.g.pedNav;
+    if (!nav) return;
+    const now = performance.now() / 1000, st = this.navStats();
+    this.center = center;
+    if (TEST_MODE) this.audit(now, nav); // also with MESH_CROWD off: the FootGraph baseline
+    if (!MESH_CROWD) return;
+    let job = null, pri = 9;
+    for (const p of this.list) {
+      if (!p.group.visible || p.reacting || p.loiter || now < (p.planAt || 0)) continue;
+      let k = 9;
+      if (p.waitPlan) k = 0;
+      else if (p.nav) { if (p.nav.wander && (p.nav.stale || (!p.nav.next && navLeft(p) < 6))) k = 1; }
+      else if (now >= (p.meshAfter || 0) && !(p.pauseT > 0) && !(p.edge && p.edge.crossing)) k = 2;
+      if (k < pri) { pri = k; job = p; if (k === 0) break; }
+    }
+    if (!job) return;
+    const t0 = performance.now();
+    const back = pri === 1 && job.nav.stale, ok = this.wander(job, pri === 1 && !back, back);
+    if (back) st.back++;
+    st.plans++; st.ms.push(performance.now() - t0); if (st.ms.length > 4000) st.ms.shift();
+    if (pri === 1) st.ahead++;
+    if (pri === 2) ok ? st.onto++ : st.ontoFail++;
+    if (!ok) st.fail++;
+    job.planAt = now + (ok ? 1 : pri === 0 ? 0.3 : 1.5);
+    if (ok) job.waitFails = 0;
+    else if (pri === 0 && (job.waitFails = (job.waitFails || 0) + 1) >= 3) {
+      job.waitFails = 0; job.waitPlan = false; job.rejoin = true; job.meshAfter = now + 4; st.toGraph++;
+    }
+  }
+
+  /** A new mesh walk for p: from the end of their current path (ahead) or from where they stand. True on success. */
+  wander(p, ahead, back = false) {
+    const nav = this.g.pedNav;
+    let from, lead = null, hx, hz;
+    if (ahead) {
+      const q = p.nav.pts, a = q[q.length - 2], b = q[q.length - 1];
+      from = b; hx = b.x - a.x; hz = b.z - a.z;
+    } else {
+      // a walk-graph walker joins the mesh only where they stand on it (or within 1 m): from further off, the first
+      // leg could cross a carriageway (measured: a walker from a small traffic island the mesh leaves out walked
+      // across the junction to the nearest mesh point). Further off, the walk graph brings them closer first.
+      from = snapToPedMesh(nav, p.cur.x, p.cur.z, p.nav || p.waitPlan ? 3 : 1);
+      if (!from) return false;
+      if (from.d > 0.3) lead = { x: p.cur.x, z: p.cur.z }; // walk onto the mesh first
+      hx = Math.sin(p.yaw) * (back ? -1 : 1); hz = Math.cos(p.yaw) * (back ? -1 : 1);
+    }
+    for (let k = 0; k < 2; k++) {
+      const dest = this.pickDest(nav, from, hx, hz);
+      if (!dest) continue;
+      const pts = findPedPath(nav, from.x, from.z, dest.x, dest.z, PLAN_CAP);
+      if (!pts) continue;
+      relaxPath(nav, pts);
+      if (lead) pts.unshift(lead);
+      const nv = makeNav(pts, true, 0);
+      if (TEST_MODE && this.st) this.st.pathQ.push(pts); // audited sample by sample in audit()
+      if (ahead) p.nav.next = nv;
+      else { p.nav = nv; p.waitPlan = false; p.lostT = 0; }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Where to walk next: a sidewalk point (the FootGraph's, so people head along the pavement, not into the middle of
+   * a plaza) 20-80 m from `from`, mostly ahead (within +-63 deg of the way they face for 8 of 12 tries), no further
+   * from the player than the crowd ring (or than they already are), clear of the carriageway, snapped onto the mesh.
+   */
+  pickDest(nav, from, hx, hz) {
+    const spots = this.spots;
+    const c = this.center, base = Math.atan2(hx, hz), ring = c ? Math.max(TUNE.pedRing, Math.hypot(from.x - c.x, from.z - c.z)) : Infinity;
+    for (let k = 0; k < 12; k++) {
+      const ang = base + (Math.random() - 0.5) * (k < 8 ? 2.2 : 2 * Math.PI), r = 25 + Math.random() * 45;
+      const cell = spots.get(spotKey(from.x + Math.sin(ang) * r, from.z + Math.cos(ang) * r));
+      if (!cell) continue;
+      const q = cell[Math.floor(Math.random() * cell.length)], d = Math.hypot(q.x - from.x, q.z - from.z);
+      if (d < 20 || d > 80) continue;
+      if (c && Math.hypot(q.x - c.x, q.z - c.z) > ring) continue;
+      if (this.g.net.rowClearance(q.x, q.z) < 0.3) continue;
+      const s = snapToPedMesh(nav, q.x, q.z, 2);
+      if (s) return s;
+    }
+    return null;
+  }
+
+  // sidewalk points every 5 m, bucketed in 20 m cells (built once, in the constructor)
+  spotGrid() {
+    const m = new Map();
+    for (const e of this.graph.sidewalks) {
+      for (let s = 2; s < e.len - 1; s += 5) {
+        const q = this.graph.sample(e, s, {}), k = spotKey(q.x, q.z);
+        let a = m.get(k); if (!a) m.set(k, (a = [])); a.push(q);
+      }
+    }
+    return m;
+  }
+
+  // planner counters (and, in test mode, the walk audit); key G prints them as PEDNAV
+  navStats() {
+    return this.st ||= { since: performance.now(), plans: 0, ahead: 0, back: 0, onto: 0, ontoFail: 0, fail: 0, toGraph: 0, ms: [], frameMs: 0, stepMs: 0, steps: 0, stepMax: 0,
+      modes: { mesh: 0, wait: 0, graph: 0 }, trace: { n: 0, bld: 0, road: 0, log: [] }, prog: { n: 0, none: 0, stuck5: 0, log: [] }, pathQ: [], paths: { n: 0, m: 0, samples: 0, offMesh: 0, bld: 0, road: 0, log: [] } };
+  }
+
+  /**
+   * Test mode, every 0.5 s: what each street walker is doing (mesh path / waiting for one / FootGraph), whether they
+   * stand inside a building or on a carriageway outside the mesh's crossing corridors (the mesh covers carriageway
+   * only there), and whether they are getting anywhere (moved < 0.75 m in the last 3 s while walking the whole time).
+   * Skips people being pushed, paused after a bump, or walking back after a hit / dodge.
+   */
+  audit(now, nav) {
+    if (now < (this.auditAt || 0)) return;
+    this.auditAt = now + 0.5;
+    const st = this.navStats(), net = this.g.net;
+    // planned crowd paths, every 0.5 m (two paths per tick): off the mesh, inside a building, on a carriageway
+    // outside the crossing corridors. pts[0] of a path from off the mesh is where the walker stood: skipped.
+    for (let k = 0; k < 2 && st.pathQ.length; k++) {
+      const pts = st.pathQ.shift(), P = st.paths;
+      P.n++;
+      let start = pedRegionAt(nav, pts[0].x, pts[0].z) ? 0 : 1;
+      for (let i = start + 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i], L = Math.hypot(b.x - a.x, b.z - a.z);
+        P.m += L;
+        for (let u = 0; u <= L; u += 0.5) {
+          const x = a.x + (b.x - a.x) * (u / L || 0), z = a.z + (b.z - a.z) * (u / L || 0);
+          P.samples++;
+          const off = !pedRegionAt(nav, x, z), inB = net.insideBuilding(x, z, 0), road = net.rowClearance(x, z) < -0.3 && off;
+          if (off) P.offMesh++; if (inB) P.bld++; if (road) P.road++;
+          if ((off || inB) && P.log.length < 6) P.log.push({ at: [Math.round(x * 10) / 10, Math.round(z * 10) / 10], off, inB, road });
+        }
+      }
+    }
+    for (const p of this.list) {
+      if (!p.group.visible || p.reacting || p.loiter) { p._ph = null; continue; }
+      st.modes[p.nav ? 'mesh' : p.waitPlan ? 'wait' : 'graph']++;
+      const busy = p.push || p.pauseT > 0 || now < (p.recoverUntil || 0);
+      const x = p.cur.x, z = p.cur.z;
+      if (!busy && !p.waitPlan) {
+        st.trace.n++;
+        const inB = net.insideBuilding(x, z, 0), onRoad = !inB && net.rowClearance(x, z) < -0.3 && !pedRegionAt(nav, x, z);
+        if (inB) st.trace.bld++;
+        if (onRoad) st.trace.road++;
+        if ((inB || onRoad) && st.trace.log.length < 8) st.trace.log.push({ at: [Math.round(x * 10) / 10, Math.round(z * 10) / 10], what: inB ? 'bld' : 'road', mode: p.nav ? 'mesh' : 'graph', crossingEdge: !p.nav && !!(p.edge && p.edge.crossing), rc: Math.round(net.rowClearance(x, z) * 100) / 100, leg: p.nav ? `${p.nav.i}/${p.nav.pts.length}` : null, t: p.nav ? Math.round(p.nav.t * 10) / 10 : null, prop: p.nav ? p.nav.dodgedProps || 0 : null });
+      }
+      // no-progress: positions at 0.5 s ticks, counted only while they were walking the whole 3 s
+      if (busy || p.waitPlan) { p._ph = null; p._stuckT = 0; continue; }
+      (p._ph ||= []).push({ x, z });
+      if (p._ph.length > 7) p._ph.shift();
+      if (p._ph.length < 7) continue;
+      st.prog.n++;
+      const o = p._ph[0];
+      if (Math.hypot(x - o.x, z - o.z) < 0.75) {
+        st.prog.none++;
+        p._stuckT = (p._stuckT || 0) + 0.5;
+        if (p._stuckT >= 5 && !p._stuckLogged) { p._stuckLogged = true; st.prog.stuck5++; if (st.prog.log.length < 8) st.prog.log.push({ at: [Math.round(x), Math.round(z)], mode: p.nav ? 'mesh' : 'graph', hit: p.nav ? p.nav.hit : 0, kerb: !!p.kerbPress, rc: Math.round(net.rowClearance(x, z) * 100) / 100, step: (() => { const g0 = groundY(x, z, p.cur.y + 1.5, 4), g1 = groundY(x + Math.sin(p.yaw) * 0.6, z + Math.cos(p.yaw) * 0.6, p.cur.y + 1.5, 4); return g0 !== null && g1 !== null ? Math.round((g1 - g0) * 100) / 100 : null; })(), side: p.nav ? p.nav.sidesteps : 0, props: p.nav ? p.nav.dodgedProps || 0 : 0, yaw: Math.round(p.yaw * 100) / 100, avoid: Math.round((p.avoidOff || 0) * 10) / 10 }); }
+      } else { p._stuckT = 0; p._stuckLogged = false; }
+    }
+  }
+
+  /** Test mode (key G): one PEDNAV line with the planner and crowd-audit counters since the last one. */
+  dumpNavStats() {
+    const st = this.navStats(), ms = [...st.ms].sort((a, b) => a - b);
+    const q = (f) => (ms.length ? +ms[Math.min(ms.length - 1, Math.floor(ms.length * f))].toFixed(2) : null);
+    const m = st.modes, tot = m.mesh + m.wait + m.graph || 1, pct = (v) => +((100 * v) / tot).toFixed(1);
+    const walkers = this.list.filter((p) => p.group.visible && !p.loiter && !p.reacting);
+    console.error('PEDNAV ' + JSON.stringify({
+      mesh: MESH_CROWD, s: Math.round((performance.now() - st.since) / 1000), people: this.list.length,
+      walkersNow: walkers.length, onMeshNow: walkers.filter((p) => p.nav && p.nav.wander).length,
+      modePct: { mesh: pct(m.mesh), wait: pct(m.wait), graph: pct(m.graph) },
+      plans: st.plans, ahead: st.ahead, back: st.back, onto: st.onto, ontoFail: st.ontoFail, fail: st.fail, toGraph: st.toGraph,
+      giveUps: this.list.reduce((a, p) => a + (p.giveUps || 0), 0), borderSteps: this.list.reduce((a, p) => a + (p.clamps || 0), 0),
+      planMs: { median: q(0.5), p95: q(0.95), max: q(1) }, frameMsMax: +st.frameMs.toFixed(2), stepMs: { mean: st.steps ? +(st.stepMs / st.steps).toFixed(3) : null, max: +st.stepMax.toFixed(2) }, gridMs: +this.gridMs.toFixed(1),
+      paths: st.paths, trace: st.trace, prog: { ...st.prog, pct: st.prog.n ? +((100 * st.prog.none) / st.prog.n).toFixed(2) : null },
+    }));
+    this.st = null;
   }
 
   /**
@@ -498,7 +805,7 @@ export class Peds {
         const fwd = dx * fx + dz * fz, lat = dx * -fz + dz * fx; // lat > 0: to their right
         if (fwd < 0.3 || fwd > 2.5 || Math.abs(lat) > 0.8) continue;
         if (!(p.avoidT > 0)) p.avoidSide = lat > 0.15 ? -1 : 1; // keep right unless they're already on our right
-        p.avoidT = 0.7;
+        p.avoidT = 0.7; p.avoidMag = 0.8;
         break;
       }
     }
@@ -526,6 +833,9 @@ export class Peds {
           // one quick stumble step aside, enough to clear the founder's shoulder (0.65 m): walking ~0.45 m, running
           // ~0.6 m, sprinting ~0.65 m; the founder gives a little the other way and loses some pace, a shoulder-brush
           if (o.bump(ox, oz, Math.min(3.2, 1.8 + fs * 0.35), founder.cur.x, founder.cur.z)) {
+            // a mesh walker bumped twice on one path: the founder stands in their way (the pause after a bump
+            // stops the no-progress clock), so they turn back on a new path, as when anything else blocks them
+            if (o.nav && o.nav.wander && (o.nav.bumps = (o.nav.bumps || 0) + 1) >= 2) o.nav.stale = true;
             this.g.chatter?.react(o, 'bump');
             founder.vel.multiplyScalar(0.85);
             founder.vel.x += hz * side * 1.4; founder.vel.y += -hx * side * 1.4;
@@ -620,6 +930,11 @@ export class Peds {
     }
   }
   render(alpha, dt, center) {
+    if (this.g.pedNav) {
+      const t0 = performance.now();
+      this.planCrowd(dt, center);
+      if (this.st) this.st.frameMs = Math.max(this.st.frameMs, performance.now() - t0);
+    }
     for (const p of this.list) {
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
       const show = d < 50;
@@ -632,10 +947,17 @@ export class Peds {
     // recycle far pedestrians into the ring around the player, out of view
     for (const p of this.list) {
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
-      if (p.reacting || p.nav) continue; // a NavMesh walker finishes its walk first
+      if (p.reacting || (p.nav && !p.nav.wander)) continue; // a one-off NavMesh walker (key N) finishes its walk first
       if (d > TUNE.pedRing + 25 && !this.g.isVisible(p.cur.x, p.cur.z)) {
         const sp = this.pickSpot(center, 30, TUNE.pedRing, true);
-        if (sp) { p.edge = sp.e; p.s = sp.s; p.place(); this.reskin(p, center); }
+        if (sp) {
+          p.edge = sp.e; p.s = sp.s;
+          // with the mesh loaded: the walk-graph spot snapped onto the mesh, and a mesh walk from there next
+          const nav = MESH_CROWD && this.g.pedNav, q = nav && this.graph.sample(sp.e, sp.s, {}), at = nav && snapToPedMesh(nav, q.x, q.z, 3);
+          p.place(at || undefined);
+          if (at && !p.loiter) { p.waitPlan = true; p.planAt = 0; }
+          this.reskin(p, center);
+        }
       } else if (p.lostT > 4 && !this.g.traffic.seen(p.cur.x, p.cur.z)) {
         // stuck off their path for 4 s (a wall between them and it): put them back on it while nobody's looking
         p.lostT = 0; p.place();
