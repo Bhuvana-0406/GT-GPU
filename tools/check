@@ -231,6 +231,46 @@ for (const ce of rnet.edges) {
 if (paintBad) fail(`${paintBad} of ${paintN} lane dividers not halfway between the lane centres traffic drives (first: ${paintAt})`);
 if (/lw = Math\.min\(3\.3/.test(src[path.join(ROOT, 'src/world/streetmesh.js')])) fail('streetmesh.js sizes lanes itself: paint lanes from band.js laneLines');
 
+// 4a2. one band: the modules that line a street take their offsets from band.js (ZONE / acrossStreet), not from their
+// own `half + N` (the paint had its own lane width, the shelter its own 1.4, benches their own 2.2, the walk lines
+// and spawn their own 1.7/1.9). Any numeric offset added to a street half-width in these files is a new private band.
+const BAND_FILES = ['src/world/props.js', 'src/world/micromobility.js', 'src/world/footgraph.js', 'src/world/signs.js', 'src/world/parks.js', 'src/systems/missions.js', 'src/systems/poach.js'];
+for (const f of BAND_FILES) {
+  const t = src[path.join(ROOT, f)] ?? '';
+  for (const m of t.matchAll(/\.half\s*(\+\s*[\d.]+|\*\s*\d+)/g)) {
+    const line = t.slice(0, m.index).split('\n').length;
+    fail(`${f}:${line} uses a private street-band offset (.half ${m[1].trim()}): take it from src/world/band.js`);
+  }
+}
+
+// 4a. dual carriageways (band.js dualInner): two one-way halves of one street running abreast with less than two
+// sidewalk bands between their carriageway edges are one corridor. Sidewalks and the white edge line outside only
+// (was: 153 slab pieces / 1,643 m2 / 455 m of kerb line in the facing medians, and an edge line painted along both
+// kerbs of the median, 1,948 m), the median filled with asphalt (was 2,109 m2 of bare hex ground in the medians).
+const { dualInner, isInner, medianStrips } = await import(path.join(ROOT, 'src/world/band.js'));
+const inner = dualInner(rnet);
+let dualEdges = 0, dualM = 0;
+for (const m of inner.values()) for (const side of [1, -1]) for (const [a, b] of m[side]) dualM += b - a;
+dualEdges = inner.size;
+if (dualEdges < 40) fail(`only ${dualEdges} dual-carriageway edges found (expected ~44): detection regressed`);
+if (dualM < 2000) fail(`only ${Math.round(dualM)} m of dual-carriageway facing kerb (expected ~2,300): detection regressed`);
+let medPieces = 0;
+for (const S of swSides) for (const run of S.runs) for (const p of run) {
+  const sm = rnet.project(S.e, (p.a.x + p.b.x) / 2, (p.a.z + p.b.z) / 2).s;
+  if (isInner(rnet, S.e, S.side, sm, inner)) medPieces++;
+}
+if (medPieces) fail(`${medPieces} sidewalk pieces stand in a dual carriageway's median (sidewalks outside only)`);
+const medQ = medianStrips(rnet);
+let medArea = 0, medOnRoad = 0, medAt = null;
+for (const q of medQ) {
+  const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cz = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+  const a = Math.abs((q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1])) / 2 + Math.abs((q[2][0] - q[0][0]) * (q[3][1] - q[0][1]) - (q[3][0] - q[0][0]) * (q[2][1] - q[0][1])) / 2;
+  medArea += a;
+  if (rnet.rowClearance(cx, cz) < -ROW_TOL) { medOnRoad++; medAt ??= `${cx.toFixed(1)},${cz.toFixed(1)}`; }
+}
+if (medArea < 2000) fail(`only ${Math.round(medArea)} m2 of dual-carriageway median asphalt (expected ~2,600)`);
+if (medOnRoad) fail(`${medOnRoad} median asphalt pieces lie on a carriageway (first ${medAt})`);
+
 // 4b. pedestrian walk lines (the game's own FootGraph): sidewalk stretches stay off carriageways, so nobody walks
 // diagonally through a junction or is parked standing in one; road stretches must be crossings. Was 8.3 % of
 // non-crossing walk length on a carriageway; allows 1 % (shared end points at the kerb edges).
@@ -286,4 +326,4 @@ for (const [f, s] of Object.entries(src)) {
 
 const ms = Date.now() - t0;
 if (fails.length) { for (const f of fails) console.error('CHECK FAIL ' + f); console.error(`${fails.length} failure(s) in ${ms} ms`); process.exit(1); }
-console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk pieces (${Math.round(swStats.slabM2)} m2) off every carriageway (${Object.values(roadHits).reduce((a, h) => a + h.n, 0)} samples, tolerance ${ROW_TOL} m), no slab under ${carPoses} lane poses, ${paintN} lane dividers between the lanes, ${joinN - joinOpen}/${joinN} sidewalk joints closed, walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${rnet.footprints.length} buildings set back (${rnet.setback.trimmed} trimmed, ${rnet.setback.dropped} dropped; walls >= ${wallWorst.toFixed(2)} m off the carriageway), ${navInfo} — ${ms} ms`);
+console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk pieces (${Math.round(swStats.slabM2)} m2) off every carriageway (${Object.values(roadHits).reduce((a, h) => a + h.n, 0)} samples, tolerance ${ROW_TOL} m), no slab under ${carPoses} lane poses, ${paintN} lane dividers between the lanes, ${dualEdges} dual-carriageway edges (${Math.round(dualM)} m) outside-only with ${Math.round(medArea)} m2 of median asphalt, ${joinN - joinOpen}/${joinN} sidewalk joints closed, walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${rnet.footprints.length} buildings set back (${rnet.setback.trimmed} trimmed, ${rnet.setback.dropped} dropped; walls >= ${wallWorst.toFixed(2)} m off the carriageway), ${navInfo} — ${ms} ms`);

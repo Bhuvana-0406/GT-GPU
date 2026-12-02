@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { toonMat } from '../core/toon.js';
 import { hash01 } from '../utils/math.js';
+import { ZONE } from './band.js';
 
 // [name, tagline, kicker] — the kicker is the small line above the name (what the shop actually is)
 const BRANDS = [
@@ -278,7 +279,7 @@ export function openingView(net) {
   const n = net.nearestEdge(8, -84, 60);
   if (!n) return null;
   const p = net.sample(n.e, 20, {});
-  const rx = -p.dz, rz = p.dx, off = n.e.half + 1.7;
+  const rx = -p.dz, rz = p.dx, off = n.e.half + ZONE.walk;
   return { x: p.x + rx * off - p.dx * 4.4, y: p.y + 3.7, z: p.z + rz * off - p.dz * 4.4, fx: p.dx, fz: p.dz };
 }
 

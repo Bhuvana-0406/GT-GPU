@@ -2,6 +2,7 @@
 // on-foot dock grab, vehicular courier takedown (ram), timed demo-day run with a passenger, the Series A talent war
 // (box in a rival lab's poaching van: poach.js), data-center rack lift.
 import * as THREE from 'three';
+import { ZONE, acrossStreet } from '../world/band.js';
 import { NPC, Loot, makeMarker } from '../entities/npc.js';
 import { input } from '../core/input.js';
 import { groundY } from '../core/physics.js';
@@ -39,7 +40,7 @@ export class Missions {
     const vcP = this.along(15, 1.3);
     NPC.net = g.net; // hit reactions: wall splats and 'landed somewhere silly' checks
     this.npcs.vc = await NPC.create(g.scene, CAST.vc, vcP.x, vcP.z, Math.atan2(-s.fx, -s.fz) + 0.6);
-    const gp = this.along(21, -(s.half * 2 + 3.9));
+    const gp = this.along(21, -acrossStreet(s.half, ZONE.walk, ZONE.walk));
     this.dockGPU = await Loot.create(g.scene, gp.x, gp.z);
     this.loot.push(this.dockGPU);
     // HQ garage: down the spawn street, then a few blocks (≈260 m)
@@ -60,7 +61,7 @@ export class Missions {
     const want = { x: s.x - s.fx * 120, z: s.z - s.fz * 120 };
     const n = net.nearestEdge(want.x, want.z, 120) || net.nearestEdge(s.x, s.z, 50);
     const p = net.sample(n.e, n.e.len / 2, {});
-    const off = n.e.half + 2.2;
+    const off = n.e.half + ZONE.frontage;
     let x = p.x - p.dz * off, z = p.z + p.dx * off;
     if (net.insideBuilding(x, z, 0.5)) { x = p.x + p.dz * off; z = p.z - p.dx * off; }
     return { x, z, y: groundY(x, z) ?? p.y };
@@ -436,7 +437,7 @@ export class Missions {
     if (!w) { w = net.nearestEdge(b.cx, b.cz, 150); side = w ? Math.sign((b.cx - w.qx) * -w.dz + (b.cz - w.qz) * w.dx) || 1 : 1; }
     let px = w ? w.qx : b.cx, pz = w ? w.qz : b.cz;
     if (w) {
-      const off = w.e.half + 2.2;
+      const off = w.e.half + ZONE.frontage;
       if (net.insideBuilding(px - w.dz * side * off, pz + w.dx * side * off, 0.6)) side = -side;
       px += -w.dz * side * off; pz += w.dx * side * off;
     }

@@ -7,6 +7,8 @@ import { toonMat } from '../core/toon.js';
 import { groundY, G, phys, groups, ALL } from '../core/physics.js';
 import { loadGLTF } from '../core/assets.js';
 import { CURB, WALK_W } from './roadnet.js';
+import { ZONE, isInner } from './band.js';
+import { TEST_MODE } from '../core/config.js';
 import { hash01, seeded, floatGeometry } from '../utils/math.js';
 import { SIGN_NAMES, makeSignLayer, billboardSpots, openingView } from './signs.js';
 import { findParkSites } from './parks.js';
@@ -135,7 +137,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       if (ndeg0 >= 3 && side === 1 && e.len > 30) {
         const p = net.sample(e, r0 - 1.5, {});
         const rx = -p.dz * side, rz = p.dx * side;
-        const x = p.x + rx * (e.half + 0.6), z = p.z + rz * (e.half + 0.6);
+        const x = p.x + rx * (e.half + ZONE.kerb), z = p.z + rz * (e.half + ZONE.kerb);
         if (okSpot(x, z, 0.3)) P.signal.push({ x, z, yaw: Math.atan2(rx, rz), s: 1 });
       }
       // Junction corners are raised and kerbed (corners.js / streetmesh.js);
@@ -145,10 +147,11 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       while (s < e.len - r1) {
         const p = net.sample(e, s, {});
         const rx = -p.dz * side, rz = p.dx * side; // outward from road centre
+        const median = isInner(net, e, side, s); // dual carriageway: the facing side is the median, not a sidewalk
         const faceRoad = Math.atan2(rx, rz); // local -z points to road when yaw = atan2(rx, rz)
-        const curbX = p.x + rx * (e.half + 0.8), curbZ = p.z + rz * (e.half + 0.8);
+        const curbX = p.x + rx * (e.half + ZONE.furniture), curbZ = p.z + rz * (e.half + ZONE.furniture);
         const h = hash01(e.id * 131 + s * 7.3 + side * 3);
-        if (okSpot(curbX, curbZ)) {
+        if (!median && okSpot(curbX, curbZ)) {
           if (k % 4 === 0) P.lamp.push({ x: curbX, z: curbZ, yaw: faceRoad, s: 1 });
           else if (k % 4 === 2) {
             let type = h < 0.38 ? 'tree' : h < 0.5 ? 'hydrant' : h < 0.62 ? 'bikerack' : h < 0.7 ? 'newsA' : h < 0.76 ? 'newsB' : h < 0.81 ? 'newsC' : h < 0.86 ? 'cart' : h < 0.9 ? 'vent' : h < 0.95 ? 'shelter' : 'palm';
@@ -157,18 +160,19 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
             // racks run along the street (they used to take up to +-17 deg of random skew, and bike racks stood
             // across the sidewalk). Only round things (trees, hydrants, vents) keep a random turn.
             const yawJ = faceRoad + (SQUARE.has(type) ? 0 : (h - 0.5) * 0.6);
-            const x = type === 'shelter' || type === 'cart' ? p.x + rx * (e.half + 1.4) : curbX;
-            const z = type === 'shelter' || type === 'cart' ? p.z + rz * (e.half + 1.4) : curbZ;
+            const x = type === 'shelter' || type === 'cart' ? p.x + rx * (e.half + ZONE.wide) : curbX;
+            const z = type === 'shelter' || type === 'cart' ? p.z + rz * (e.half + ZONE.wide) : curbZ;
             if (okSpot(x, z, type === 'shelter' ? 0.8 : 0.4)) P[type].push({ x, z, yaw: yawJ + (type === 'shelter' ? Math.PI : 0), s: 0.85 + h * 0.3 });
           } else {
             P.meter.push({ x: curbX, z: curbZ, yaw: faceRoad + Math.PI, s: 1 });
             if (h > 0.6) {
-              const bx = p.x + rx * (e.half + 2.2), bz = p.z + rz * (e.half + 2.2);
+              const bx = p.x + rx * (e.half + ZONE.frontage), bz = p.z + rz * (e.half + ZONE.frontage);
               if (okSpot(bx, bz)) P[h > 0.8 ? 'trash' : h > 0.7 ? 'bench' : 'planter'].push({ x: bx, z: bz, yaw: faceRoad + Math.PI, s: 1 });
             }
           }
         }
-        // storefront dressing on the building wall behind the sidewalk
+        // storefront dressing on the building wall behind the sidewalk (none across a dual carriageway's median)
+        if (median) { s += 3.4 + rnd() * 1.2; k++; continue; }
         const ox = p.x + rx * (e.half + WALK_W + 0.5), oz = p.z + rz * (e.half + WALK_W + 0.5);
         const wall = net.nearestWall(ox, oz, 4.5);
         if (wall && wall.f.h < 60) {
@@ -266,6 +270,20 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     if (okSpot(bp.x, bp.z, 2) && !net.insideBuilding(bp.x, bp.z, 1)) P.bench.push({ ...bp, yaw: out, s: 1 });
   }
   console.info(`[props] ${nParks} park pockets of ${parkSites.length} open sites; ${P.tree.length} broadleaf trees, ${P.palm.length} palms`);
+
+  // test mode: where every placed piece stands relative to the carriageway edge (BANDPROPS line, tools/band-audit.mjs
+  // covers the same question offline): p10/p50/p90 rowClearance per kind, and how many stand on the asphalt, past the
+  // back of the sidewalk band, or with part of their footprint overhanging the kerb
+  if (TEST_MODE) {
+    const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2); };
+    const by = {};
+    for (const [k, list] of Object.entries(P)) {
+      if (!list.length) continue;
+      const rc = list.map((it) => net.rowClearance(it.x, it.z));
+      by[k] = { n: list.length, p10: pct(rc, 0.1), p50: pct(rc, 0.5), p90: pct(rc, 0.9), onAsphalt: rc.filter((r) => r < 0).length, pastBand: rc.filter((r) => r > WALK_W).length };
+    }
+    console.error('BANDPROPS ' + JSON.stringify(by));
+  }
 
   // ---- instanced meshes, streamed by distance ----
   const meshes = {};

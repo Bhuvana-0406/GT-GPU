@@ -4,10 +4,11 @@
 // crossings and footways (people's walk lines), off every other mapped roadway (service lanes, parking aisles,
 // busways, ramps: the city mesh paints them as asphalt but RoadNet only keeps drivable streets), and clear of the
 // caller's `avoid` zones (mission spots).
-import { CURB, WALK_W } from './roadnet.js';
+import { WALK_W } from './roadnet.js';
 import { hash01 } from '../utils/math.js';
 
-const PARK_RULES = { cell: 3, roadClear: CURB + WALK_W + 2.2, maxBack: 32, buildingPad: 1.6, crossClear: 3.5, laneClear: 2.5, footClear: 1.8, spacing: 17, radii: [6.5, 5, 4] };
+// roadClear: past the back of the sidewalk band (WALK_W); parks stand on open paving behind it
+const PARK_RULES = { cell: 3, roadClear: WALK_W + 2.2, maxBack: 32, buildingPad: 1.6, crossClear: 3.5, laneClear: 2.5, footClear: 1.8, spacing: 17, radii: [6.5, 5, 4] };
 
 export function findParkSites(net, { paths, streets }, avoid = [], rules = PARK_RULES) {
   const R = rules;

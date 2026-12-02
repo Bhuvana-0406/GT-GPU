@@ -1,5 +1,6 @@
 // Pedestrian walk graph (pure data, no rendering — testable in Node): paths.json sidewalk and crossing footways,
-// plus kerbside walk lines derived from streets.json where a street has no mapped sidewalk.
+// plus kerbside walk lines derived from streets.json where a street has no mapped sidewalk, on the band's walk line.
+import { ZONE, isInner } from './band.js';
 export class FootGraph {
   constructor(paths, net) {
     const nodes = Array.isArray(paths.nodes) ? new Map(paths.nodes) : new Map(Object.entries(paths.nodes));
@@ -33,13 +34,15 @@ export class FootGraph {
         const pts = [];
         const n = Math.max(2, Math.ceil(se.len / 6));
         let bad = 0;
+        let inMedian = 0;
         for (let k = 0; k <= n; k++) {
-          const q = net.sample(se, (se.len * k) / n, {});
-          const x = q.x - q.dz * side * (se.half + 1.9), z = q.z + q.dx * side * (se.half + 1.9);
+          const s = (se.len * k) / n, q = net.sample(se, s, {});
+          const x = q.x - q.dz * side * (se.half + ZONE.walk), z = q.z + q.dx * side * (se.half + ZONE.walk);
           if (net.insideBuilding(x, z, 0.3)) bad++;
+          if (isInner(net, se, side, s)) inMedian++; // the fringe of a dual carriageway's median is not a pavement
           pts.push({ x, z });
         }
-        if (bad > 0) continue;
+        if (bad > 0 || inMedian > n / 4) continue;
         const mid = pts[Math.floor(pts.length / 2)];
         if (this.edges.some((e) => !e.crossing && e.pts.some((p) => Math.hypot(p.x - mid.x, p.z - mid.z) < 3.5))) continue;
         let L = 0; const cum = [0];
