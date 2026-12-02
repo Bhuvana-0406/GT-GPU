@@ -48,7 +48,10 @@ export function wireFeedback(game) {
     // fixed step: crash detection + collisions
     step() {
       game.props.knockCheck(game.vehicles, onKnock);
-      game.peds.hitCheck(game.vehicles, onPedHit, phys.step, Object.values(game.missions.npcs).filter((n) => n.group.visible));
+      // mission characters, and the founder on foot (not mid-dialogue or climbing into a car), are struck the same way
+      const struck = Object.values(game.missions.npcs).filter((n) => n.group.visible);
+      if (!game.player.car && !game.player.entering && game.mode === 'foot') struck.push(game.founder);
+      game.peds.hitCheck(game.vehicles, onPedHit, phys.step, struck);
       const map = byCollider();
       phys.events.drainCollisionEvents((h1, h2, started) => {
         if (!started) return;
@@ -79,7 +82,7 @@ export function wireFeedback(game) {
       const car = game.player.car, f = game.founder;
       // prompts
       // mission prompts (talk/grab) set this frame win over the get-in prompt
-      if (!car && game.mode === 'foot' && !game.player.entering && hud.promptT < 0.149) {
+      if (!car && game.mode === 'foot' && !game.player.entering && !f.reacting && hud.promptT < 0.149) {
         const c = game.player.nearestCar(3.0);
         if (c) hud.prompt('<b>F</b> Get in');
       }

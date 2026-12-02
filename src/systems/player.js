@@ -63,6 +63,7 @@ export class PlayerControl {
 
   frame() {
     const g = this.g;
+    if (g.founder.reacting) return; // knocked down: no verbs until back on their feet
     if (input.hit('KeyF') || input.hit('Enter') || (input.hit('KeyE') && this.car)) {
       if (this.car) this.exitCar();
       else if (!this.entering && g.mode === 'foot') {

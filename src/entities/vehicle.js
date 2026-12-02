@@ -238,7 +238,9 @@ export function syncWheels(scene, vehicles) {
   for (const p of wheelPools.values()) { p.im.count = p.n; p.im.instanceMatrix.needsUpdate = true; p.noFade.needsUpdate = true; }
 }
 export class Vehicle {
-  static async create(scene, kind, x, z, yaw, { paint = 0xE84A5F, role = 'traffic' } = {}) {
+  // y: the street height there when known (lane poses carry it). The ground ray then starts just above the street,
+  // so a lane under an overhang, a roof edge or a bridge deck never puts the car on top of it.
+  static async create(scene, kind, x, z, yaw, { paint = 0xE84A5F, role = 'traffic', y } = {}) {
     const tpl = await loadTemplate(kind);
     const v = new Vehicle();
     v.kind = kind; v.role = role; v.tpl = tpl;
@@ -278,7 +280,7 @@ export class Vehicle {
     }
     v.beam = beam(); v.beam.position.set(0, 0.7, tpl.size.z * 0.5); v.beam.visible = false; v.group.add(v.beam);
     scene.add(v.group);
-    v.makePhysics(x, z, yaw, pos);
+    v.makePhysics(x, z, yaw, pos, y);
     v.ctrl = { throttle: 0, brake: 0, steer: 0, drift: false };
     v.steer = 0; v.sideK = TUNE.sideStiff; v.speed = 0; v.slip = 0;
     v.prevP = new THREE.Vector3(); v.curP = new THREE.Vector3(); v.prevQ = new THREE.Quaternion(); v.curQ = new THREE.Quaternion();
@@ -287,9 +289,9 @@ export class Vehicle {
     return v;
   }
 
-  makePhysics(x, z, yaw, pos) {
+  makePhysics(x, z, yaw, pos, y) {
     const R = phys.R, tpl = this.tpl;
-    const gy = groundY(x, z, 300) ?? 5;
+    const gy = (y !== undefined ? groundY(x, z, y + 3, 8) : null) ?? groundY(x, z, 300) ?? 5;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     this.body = phys.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, gy, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
       .setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.6).setCanSleep(false));

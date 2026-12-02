@@ -1,6 +1,7 @@
 // The founder: Rapier kinematic character controller + Rocketbox avatar.
 import * as THREE from 'three';
-import { phys, G, groups, ALL } from '../core/physics.js';
+import { phys, G, groups, ALL, groundY } from '../core/physics.js';
+import { HitReaction } from './hitreaction.js';
 import { TUNE, PAL } from '../core/config.js';
 import { input, moveVector } from '../core/input.js';
 import { Avatar } from './avatar.js';
@@ -21,7 +22,10 @@ export class Founder {
     scene.add(f.group);
     const R = phys.R;
     f.body = phys.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y + HALF + RADIUS + OFFSET + 0.05, z));
-    f.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PLAYER, ALL)), f.body);
+    // Not solid to car chassis: a kinematic capsule is infinite mass, so a car touching the founder stopped dead
+    // against them and kept pressing them along. A car striking the founder goes through Peds.hitCheck -> knock /
+    // react instead. The founder still can't walk through cars: the controller's query filter includes CAR.
+    f.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PLAYER, ALL & ~G.CAR)), f.body);
     f.kcc = phys.world.createCharacterController(OFFSET);
     f.kcc.enableSnapToGround(0.45);
     f.kcc.enableAutostep(0.4, 0.2, true);
@@ -32,8 +36,10 @@ export class Founder {
     f.yaw = yaw; f.vel = new THREE.Vector2(); f.vy = 0; f.speed = 0;
     f.prev = new THREE.Vector3(x, y, z); f.cur = new THREE.Vector3(x, y, z);
     f.walkMode = false; f.enabled = true; f.visible = true;
-    // WALK = raised sidewalk tops; CURB lips are car-only and must not block on-foot crossing.
-    f.filter = groups(ALL, G.STATIC | G.WALK | G.BOUNDARY | G.CAR | G.PROP | G.PED);
+    // WALK = raised sidewalk tops. People (PED) are not in it: a person's capsule is kinematic (immovable), so as a solid the founder ground to a halt against them
+    // (measured: ~0.4 s at under 1 m/s per person). Contact is Peds.crowd instead — it fires just before shoulders
+    // meet, the person stumbles a step aside and the founder shoulder-brushes past, losing a little pace.
+    f.filter = groups(ALL, G.STATIC | G.WALK | G.BOUNDARY | G.CAR | G.PROP);
     f.grounded = true;
     return f;
   }
@@ -50,9 +56,41 @@ export class Founder {
     return out.set(t.x, t.y - HALF - RADIUS - OFFSET, t.z);
   }
 
+  get isPlayer() { return true; }
+
+  // Struck by a car fast (Peds.hitCheck, >= 4 m/s): the same cartoon flight as everyone else, a bit shorter so the
+  // player is back on their feet in ~2 s. Controls are off until they're up.
+  react(hr, yaw) {
+    if (this.reacting) return;
+    hr.vx *= 0.6; hr.vz *= 0.6; hr.vy *= 0.7; hr.downT = 0.7;
+    this.reacting = hr; this.yaw = yaw; this.vel.set(0, 0);
+  }
+
+  // Touched by a slow car (< 4 m/s): knocked out of its path — a stumble sideways, or a fall over at walking
+  // pace and up — never pushed along in front of the bumper. lv: car velocity; (fx, fz): its heading; lat: our
+  // offset from its centreline along (-fz, fx), so the push goes out the side we're already on.
+  knock(lv, lat, fx, fz, sp) {
+    if (this.reacting) return;
+    const side = lat >= 0 ? 1 : -1, sx = -fz * side, sz = fx * side;
+    if (sp < 1.5) { this.vel.set(sx * 3, sz * 3); return; } // creeping car: step aside
+    this.reacting = new HitReaction({ vx: sx * 3.2 + lv.x * 0.5, vy: 2.6, vz: sz * 3.2 + lv.z * 0.5 }, 6, 0.6);
+    this.yaw = Math.atan2(-lv.x, -lv.z); this.vel.set(0, 0);
+  }
+
   // camYaw: camera heading; dt fixed step
   fixedUpdate(dt, camYaw, moveOverride) {
     if (!this.enabled) return;
+    if (this.reacting) {
+      const r = this.reacting, t = this.body.translation();
+      const pos = { x: t.x, y: t.y - HALF - RADIUS - OFFSET, z: t.z };
+      const net = Founder.net;
+      this.yaw += r.step(dt, pos, (x, z, y) => groundY(x, z, y + 3, 40), (x, z) => !!net && net.insideBuilding(x, z, 0.2));
+      this.body.setNextKinematicTranslation({ x: pos.x, y: pos.y + HALF + RADIUS + OFFSET, z: pos.z });
+      this.prev.copy(this.cur); this.cur.set(pos.x, pos.y, pos.z);
+      this.speed = 0; this.vy = 0; this.grounded = r.done;
+      if (r.done) this.reacting = null;
+      return;
+    }
     const mv = moveOverride || moveVector(_mv);
     const sprint = input.down('ShiftLeft') || input.down('ShiftRight');
     const max = this.walkMode ? TUNE.walkSpeed : sprint ? TUNE.sprintSpeed : TUNE.runSpeed;
@@ -75,32 +113,21 @@ export class Founder {
     this.kcc.computeColliderMovement(this.collider, desired, undefined, this.filter);
     const m = this.kcc.computedMovement();
     this.grounded = this.kcc.computedGrounded();
-    // Contacts. The character controller alone slides along anything it touches at the projected speed, so bumping a
-    // person or a car read as ice-skating past them (measured: 2.47 of 3.6 m/s gliding along a car's side). People
-    // get shoved out of the way and slow the founder to a stumble; a car stops the glide. Walls/props keep the slide.
+    // Contacts. The character controller alone slides along anything it touches at the projected speed, so brushing
+    // a car read as ice-skating along it (measured: 2.47 of 3.6 m/s gliding along a car's side); a car contact kills
+    // the glide. Walls/props keep the slide. People are handled by Peds.crowd, not here.
     // hitGroups (collision-group member bits touched this step) is also read by telemetry.
     this.hitGroups = 0;
-    let bumpPed = false, bumpCar = false;
+    let bumpCar = false;
     for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
       const c = this.kcc.computedCollision(i);
       if (!c || !c.collider) continue;
       const member = c.collider.collisionGroups() >>> 16;
       this.hitGroups |= member;
-      if (member & G.PED) {
-        const ped = phys.owner.get(c.collider.handle);
-        if (ped && !bumpPed) {
-          const t = c.collider.translation(), dx = t.x - this.cur.x, dz = t.z - this.cur.z, l = Math.hypot(dx, dz) || 1;
-          const k = Math.min(2.2, 0.6 * Math.hypot(this.vel.x, this.vel.y));
-          ped.shove((dx / l) * k, (dz / l) * k);
-        }
-        bumpPed = true;
-      }
       if (member & G.CAR) bumpCar = true;
     }
-    // per contact step; with the 0.15 s acceleration these settle at ~0.6 m/s along a car (a shuffle along the
-    // panel, not pinned) and ~0.35 m/s into a person (stumble while they are shoved clear)
+    // per contact step; with the 0.15 s acceleration this settles at ~0.6 m/s along a car (a shuffle along the panel)
     if (bumpCar) this.vel.multiplyScalar(0.6);
-    else if (bumpPed) this.vel.multiplyScalar(0.45);
     this.wantSpd = Math.hypot(this.vel.x, this.vel.y);
     // angle between where the player is pushing and where the capsule actually went (slide), in radians
     const ml = Math.hypot(m.x, m.z);
@@ -114,6 +141,7 @@ export class Founder {
   }
 
   teleport(x, y, z, yaw) {
+    this.reacting = null;
     this.body.setTranslation({ x, y: y + HALF + RADIUS + OFFSET + 0.02, z }, true);
     this.cur.set(x, y, z); this.prev.copy(this.cur);
     if (yaw !== undefined) this.yaw = yaw;
@@ -129,6 +157,8 @@ export class Founder {
   render(alpha, dt) {
     this.group.position.lerpVectors(this.prev, this.cur, alpha);
     this.group.rotation.y = this.yaw;
+    // knocked down: pitch the body only (the contact shadow in the group stays flat on the ground)
+    this.avatar.root.rotation.x = this.reacting ? this.reacting.pitch() : 0;
     this.avatar.tickGesture(dt);
     this.avatar.updateLoco(this.speed, dt);
   }

@@ -443,6 +443,47 @@ player had to guess which corner breaks line of sight.
   hanging wheel up to ~0.4 m into the raised surface beside it.
 - `tools/check` OK (1,123 kerbed corners; walk lines 0.3 % on road), self-test clean, 59.9 fps, draw calls unchanged.
 
+## People and traffic behaviour (the complaints list)
+- **Struck on foot by a car:** the founder is launched by the same cartoon HitReaction as pedestrians (shorter, back
+  up in ~2 s), or knocked aside by a creeping car — never pushed along in front of the bumper.
+- **Pedestrians are no longer immovable:** contact on foot is a bump (one stagger, a lean, a pause to look round,
+  sometimes an annoyed gesture); a dead-on sprint sits them down; mission characters get nudged and walk back.
+  Walkers sidestep someone ahead. Measured: running into people keeps 3.45-3.64 m/s, each stumbles ~0.5 m aside.
+- **People standing in junctions:** the walk graph is split where it runs over a carriageway (8.3 % of walk length
+  was on road, now 0.3 %, guarded by tools/check 4b); loiterers and spawns only on sidewalks.
+- **Kerbs at walking pace:** Rapier's autostep never climbs a 0.15 m kerb below ~1.3 m/s (isolated test, every
+  controller setting, the founder's too), so people walking off a crossing stood pressed against the kerb. Peds now
+  step up a 0.05-0.35 m step they're pressed against (and slide at 60 deg, as the founder does).
+- **Traffic:** spawns never in view (camera ray) or above the road; progress re-projected from the car's real
+  position; junction right of way; one-way and two-way dead ends avoided (a U-turn at the end of an alley ran up
+  onto the plaza); cars follow a lane path with a curve through each junction and slow for bends ahead; obstacles
+  are cars on that path (nose/centre/tail), oncoming only when really in the lane; opposing straight-through cars
+  share a junction; a stalled hold is released after 2 s; a car waiting 3 s gets its turn.
+  Measured (90 s idle): carriageway leaks 0-2 samples of ~9,000 (was up to 457 mid-change, 2-16 before), wrong side
+  0 (was 1-21), cars stalled > 5 s averaging 3.4-8.0 (was 8.2), > 15 s 0.7-5.0 (was 3.8). Run-to-run spread is wide.
+- Pursuit routing is unchanged: a filleted-route follower was tried and measured no better (pursuers on the pavement
+  4-48 samples vs 0-10), so it was reverted.
+
+## Pedestrian NavMesh (Yuka), proven on one walker
+- tools/navmesh.mjs builds public/assets/nav/ped-navmesh.json from streets.json + paths.json + buildings.json (never
+  the GLB): 1 m cells off every carriageway by 0.3 m (or in a crossing corridor), clear of footprints by 0.3 m with
+  all four cell corners outside, within 20 m of a street or 3 m of a mapped footway; islands < 300 m2 dropped; greedy
+  rectangles. 75,648 regions, 889,104 m2, 93 % of the walk graph covered; tools/check 4c re-checks it against the
+  map data (and fails a stale or leaking mesh).
+- src/world/pednav.js builds the Yuka NavMesh with hash maps (Yuka's fromPolygons/graph build are O(n^2)), adds
+  T-junction vertices so neighbours share whole portals, fills the spatial index directly; findPath is Yuka's.
+  Build ~0.4-1.3 s after load; ~131 MB heap. Paths 1-5 ms.
+- Proof (test key N): the nearest person walks to a point 40-90 m away across a street. 5 of 6 runs arrived
+  (81-114 m paths, 0 samples off the mesh or in a building, carriageway only at crossings); the 6th met street
+  furniture, sidestepped, gave up after 12 s and rejoined the walk graph (the fallback). Everyone else still walks
+  the FootGraph.
+
+## Crowd variety
+- 11 street bodies (5 women, 6 men; not the founder's, the mission cast's or uniforms) dealt from a shuffled deck,
+  preloaded four at a time; a person recycled out of view comes back as a different body; three in four get a
+  clothing recolour (shader tint, no textures; never the founder's lime). 28 people show 21-25 distinct looks (was
+  5). Eleven is the texture budget: 24 bodies measured 75-91 textures against the self-test's 60.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).

@@ -1,6 +1,8 @@
 // Test-mode setup keys (?test=1 only). They place position/state only — never tuning, assists or pursuer softening.
+import * as THREE from 'three';
 import { input } from '../core/input.js';
 import { groundY } from '../core/physics.js';
+import { pedRegionAt } from '../world/pednav.js';
 import { Vehicle } from '../entities/vehicle.js';
 
 export function setupTestKeys(game) {
@@ -113,6 +115,75 @@ export function setupTestKeys(game) {
         vc.body.setTranslation({ x, y: vc.group.position.y + 0.9, z }, true);
       }
       log('5 pedestrians in the lane ahead');
+    }
+    if (code === 'Digit8') {
+      // founder struck by a car: on foot, standing in the kerbside lane of the long 2nd St straight; a driverless
+      // car 30 m back rolls at them from ~10 m/s on full throttle (no AI, so it doesn't brake for them)
+      if (game.player.car) game.player.exitCar();
+      const p = lanePoseToward(130, 38, 300, 210, 0, false);
+      const yaw = Math.atan2(p.fx, p.fz);
+      const fx = p.x + p.fx * 30, fz = p.z + p.fz * 30;
+      game.founder.teleport(fx, groundY(fx, fz) ?? p.y, fz, yaw + Math.PI);
+      game.rig.yaw = yaw + Math.PI;
+      const v = await Vehicle.create(game.scene, 'suv', p.x, p.z, yaw, { paint: 0xE84A5F, role: 'test' });
+      game.vehicles.push(v);
+      v.body.setLinvel({ x: p.fx * 10, y: 0, z: p.fz * 10 }, true);
+      v.ctrl.throttle = 1;
+      log('8 car rolling at the founder');
+    }
+    if (code === 'KeyP') {
+      // bumping into people on foot: the founder on the 2nd St pedestrian walk line, three people standing in a row
+      // 5, 7.5 and 10 m ahead on it, and Vance at 13 m (positions only; hold W/Shift to walk or sprint into them)
+      if (game.player.car) game.player.exitCar();
+      const n = net.nearestEdge(130, 38, 40), q = net.sample(n.e, n.s, {});
+      const fx = q.dx, fz = q.dz, off = n.e.half + 1.9, bx = q.x - fz * off, bz = q.z + fx * off;
+      const at = (a) => ({ x: bx + fx * a, z: bz + fz * a });
+      const yaw = Math.atan2(fx, fz);
+      game.founder.teleport(bx, groundY(bx, bz) ?? q.y, bz, yaw);
+      game.rig.yaw = yaw;
+      const ped = game.peds.list.filter((x) => !x.reacting).slice(0, 3);
+      [5, 7.5, 10].forEach((a, i) => { if (ped[i]) { ped[i].loiter = true; ped[i].place(at(a)); ped[i].yaw = yaw + Math.PI; } });
+      const vc = game.missions.npcs.vc;
+      if (vc) {
+        const p = at(13), gy = groundY(p.x, p.z) ?? vc.group.position.y;
+        vc.group.position.set(p.x, gy, p.z); vc.body.setTranslation({ x: p.x, y: gy + 0.9, z: p.z }, true); vc.home = { x: p.x, z: p.z };
+      }
+      log('P people in a row on the sidewalk ahead');
+    }
+    if (code === 'KeyN') {
+      // Ped NavMesh proof: the person nearest the founder walks to a mesh point 40-90 m away on the far side of a
+      // street (so the path has to use a crossing), along a Yuka path; the path is drawn and checked point by point
+      const nav = game.pedNav;
+      if (!nav) { log('N ped navmesh not loaded yet'); return; }
+      const f = game.founder.cur;
+      const p = game.peds.list.filter((x) => x.group.visible && !x.reacting).sort((a, b) => Math.hypot(a.cur.x - f.x, a.cur.z - f.z) - Math.hypot(b.cur.x - f.x, b.cur.z - f.z))[0];
+      if (!p) { log('N no pedestrian'); return; }
+      const crossesRoad = (ax, az, bx, bz) => { for (let u = 0; u <= 1; u += 0.02) if (net.rowClearance(ax + (bx - ax) * u, az + (bz - az) * u) < -1) return true; return false; };
+      const cands = nav.regions.filter((r) => { const d = Math.hypot(r.centroid.x - p.cur.x, r.centroid.z - p.cur.z); return d > 40 && d < 90 && game.isVisible(r.centroid.x, r.centroid.z) && net.rowClearance(r.centroid.x, r.centroid.z) > 0.5; });
+      let path = null, dest = null;
+      for (let k = 0; k < 60 && !path && cands.length; k++) {
+        const r = cands[Math.floor(Math.random() * cands.length)];
+        if (!crossesRoad(p.cur.x, p.cur.z, r.centroid.x, r.centroid.z)) continue;
+        dest = r.centroid; path = game.peds.navTo(p, dest.x, dest.z);
+      }
+      if (!path) { log('N no destination found across a street'); return; }
+      // every 0.5 m of the path: on the mesh? on a carriageway (only at crossings)? inside a building?
+      let n = 0, off = 0, road = 0, bld = 0;
+      for (let i = 1; i < path.pts.length; i++) {
+        const a = path.pts[i - 1], b = path.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z);
+        for (let u = 0; u <= L; u += 0.5) {
+          const x = a.x + (b.x - a.x) * (u / L || 0), z = a.z + (b.z - a.z) * (u / L || 0);
+          n++; if (!pedRegionAt(nav, x, z)) off++; if (net.rowClearance(x, z) < -0.3) road++; if (net.insideBuilding(x, z, 0)) bld++;
+        }
+      }
+      // draw it (test mode only): a lime line just above the ground
+      if (game.navLine) { game.scene.remove(game.navLine); game.navLine.geometry.dispose(); }
+      const v = path.pts.map((q) => new THREE.Vector3(q.x, (groundY(q.x, q.z) ?? 0) + 0.25, q.z));
+      game.navLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v), new THREE.LineBasicMaterial({ color: 0xB6F03C, depthTest: false }));
+      game.navLine.renderOrder = 999; game.scene.add(game.navLine);
+      const straight = Math.hypot(dest.x - p.cur.x, dest.z - p.cur.z);
+      log(`N ped navmesh A->B: from ${p.cur.x.toFixed(1)},${p.cur.z.toFixed(1)} to ${dest.x.toFixed(1)},${dest.z.toFixed(1)} straight ${straight.toFixed(1)} m, path ${path.len.toFixed(1)} m, ${path.pts.length} corners, ${path.ms.toFixed(1)} ms; samples ${n}: off mesh ${off}, on carriageway ${road} (crossing), inside building ${bld}`);
+      console.error(`NAVPROOF ${JSON.stringify({ from: [+p.cur.x.toFixed(1), +p.cur.z.toFixed(1)], to: [+dest.x.toFixed(1), +dest.z.toFixed(1)], straight: +straight.toFixed(1), len: +path.len.toFixed(1), corners: path.pts.length, ms: +path.ms.toFixed(1), samples: n, offMesh: off, onRoad: road, inBuilding: bld, regions: nav.regions.length, buildMs: game.pedNavMs })}`);
     }
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines

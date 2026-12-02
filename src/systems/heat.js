@@ -75,8 +75,9 @@ export class Heat {
       const p = net.lanePose(sp.e, sp.dir, 0, sp.s, {});
       const d = Math.hypot(p.x - t.x, p.z - t.z);
       if (d < 60 || d > 140) continue;
-      if (g.isVisible(p.x, p.z) && d < 110 && !(close && k > 25)) continue;
-      const v = await Vehicle.create(g.scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x2E2A44, role: 'pursuer' });
+      // never appear in plain view (in frame and not behind a building): a responder arrives round a corner
+      if (g.traffic.seen(p.x, p.z) && !(close && k > 35)) continue;
+      const v = await Vehicle.create(g.scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x2E2A44, role: 'pursuer', y: p.y });
       if (close) this.closeDispatch--;
       this.adopt(v);
       return v;

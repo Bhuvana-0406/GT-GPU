@@ -167,6 +167,20 @@ export class RoadNet {
     return best;
   }
 
+  // Distance along an edge (and lateral distance from it) for a point: nearest of the polyline segments, clamped to
+  // the edge ends. LaneAI.sync uses it to re-project a car's progress from where the car actually is.
+  project(e, x, z) {
+    let best = { s: 0, d: Infinity };
+    for (let i = 0; i < e.pts.length - 1; i++) {
+      const a = e.pts[i], b = e.pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+      const d = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+      if (d < best.d) best = { s: e.cum[i] + t * (e.cum[i + 1] - e.cum[i]), d };
+    }
+    return best;
+  }
+
   // Point + tangent along an edge at distance s (from 'from' node)
   sample(e, s, out = {}) {
     s = Math.max(0, Math.min(e.len, s));
@@ -258,14 +272,40 @@ export class RoadNet {
     return best;
   }
 
-  // pick a next edge at node n, not going back along `cur`; respects oneway
-  nextEdge(n, cur, rnd = Math.random()) {
-    const list = (this.adj.get(n) || []).filter((e) => e !== cur && (!e.oneway || e.from === n) && e.len > 8);
-    if (!list.length) {
-      if (cur && (!cur.oneway)) return { e: cur, dir: cur.from === n ? 1 : -1 };
-      return null;
+  // Edges leaving node n other than `cur`, respecting oneway (an edge may also be a short stub: see nextEdge).
+  exits(n, cur) { return (this.adj.get(n) || []).filter((e) => e !== cur && (!e.oneway || e.from === n)); }
+
+  // Dead ends for traffic ('edgeId:dir'): a street travelled in a direction whose far node has no way on (a cul-de-sac
+  // or a one-way into a corner), and anything from which only such streets lead on. Traffic never turns into one when
+  // there's another way and is never spawned heading into one: there it could only stop, or U-turn — and a U-turn at
+  // the end of a narrow alley ran up onto the plaza behind it (measured: cars parked 5-14 m off Natoma's dead end).
+  // Fixed point, because the trap of a trap is a trap.
+  traps() {
+    if (this._traps) return this._traps;
+    const set = new Set();
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const e of this.edges) for (const dir of e.oneway ? [1] : [1, -1]) {
+        const id = `${e.id}:${dir}`;
+        if (set.has(id)) continue;
+        const node = dir > 0 ? e.to : e.from;
+        const out = this.exits(node, e);
+        if (out.every((o) => set.has(`${o.id}:${o.from === node ? 1 : -1}`))) { set.add(id); changed = true; }
+      }
     }
-    const e = list[Math.floor(rnd * list.length) % list.length];
+    return (this._traps = set);
+  }
+
+  // Pick a next edge at node n, not going back along `cur`; respects oneway. Short stubs are valid choices (the
+  // junction search walks past them); a dead end (traps) is not, unless it is the only way on. At a dead end itself
+  // there is no next edge: null (traffic stops there and is recycled out of view, see LaneAI.advance).
+  nextEdge(n, cur, rnd = Math.random()) {
+    const traps = this.traps();
+    const list = this.exits(n, cur);
+    const open = list.filter((e) => !traps.has(`${e.id}:${e.from === n ? 1 : -1}`));
+    const pick = open.length ? open : list;
+    if (!pick.length) return null;
+    const e = pick[Math.floor(rnd * pick.length) % pick.length];
     return { e, dir: e.from === n ? 1 : -1 };
   }
 
@@ -310,10 +350,12 @@ export class RoadNet {
   }
 
   randomLaneSpot(rnd = Math.random) {
+    const traps = this.traps();
     for (let k = 0; k < 50; k++) {
       const e = this.edges[Math.floor(rnd() * this.edges.length)];
       if (e.len < 30) continue;
       const dir = e.oneway ? 1 : rnd() < 0.5 ? 1 : -1;
+      if (traps.has(`${e.id}:${dir}`)) continue; // never spawn a car that can only run into a dead end
       return { e, dir, lane: Math.floor(rnd() * this.lanesFor(e, dir)), s: 10 + rnd() * (e.len - 20) };
     }
     return null;

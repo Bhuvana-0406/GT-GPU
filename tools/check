@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fast static checks (zero npm deps, < 1 s): asset URLs exist, street/path graphs connected,
-// spawn/mission Right-of-Way clearance, corner kerbs off every carriageway, no real-world names in visible text.
+// spawn/mission Right-of-Way clearance, corner kerbs off every carriageway, ped navmesh rules, no real-world names in visible text.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -29,7 +29,7 @@ for (const [f, s] of Object.entries(src)) {
 }
 const ids = (re, s) => [...s.matchAll(re)].map((m) => m[1]);
 const all = Object.values(src).join('\n');
-for (const id of new Set([...ids(/avatar: '([\w-]+)'/g, all), ...ids(/Avatar\.create\('([\w-]+)'/g, all), ...ids(/'((?:male|female|business)-[\w-]+-\d\d)'/g, all)])) {
+for (const id of new Set([...ids(/avatar: '([\w-]+)'/g, all), ...ids(/Avatar\.create\('([\w-]+)'/g, all), ...ids(/'((?:male|female|business|sports|delivery)-[\w-]+-\d\d)'/g, all)])) {
   nAssets++;
   if (!fs.existsSync(path.join(A, `rocketbox-avatars/objects/${id}/${id}.glb`))) fail(`missing avatar ${id}`);
 }
@@ -139,6 +139,47 @@ for (const se of rnet.edges) {
 }
 if (slabBad) fail(`${slabBad} sidewalk-slab sample points on a carriageway (worst ${slabWorst.toFixed(2)} m)`);
 
+// 4b. pedestrian walk lines (the game's own FootGraph): sidewalk stretches stay off carriageways, so nobody walks
+// diagonally through a junction or is parked standing in one; road stretches must be crossings. Was 8.3 % of
+// non-crossing walk length on a carriageway; allows 1 % (shared end points at the kerb edges).
+const { FootGraph } = await import(path.join(ROOT, 'src/world/footgraph.js'));
+const fg = new FootGraph(paths, rnet);
+let walkN = 0, walkIn = 0;
+for (const e of fg.edges) {
+  if (e.crossing) continue;
+  for (let s = 0; s <= e.len; s += 2) { const p = fg.sample(e, s, {}); walkN++; if (rnet.rowClearance(p.x, p.z) < -0.3) walkIn++; }
+}
+if (walkIn / walkN > 0.01) fail(`${(100 * walkIn / walkN).toFixed(1)} % of sidewalk walk lines on a carriageway (max 1 %)`);
+
+// 4c. pedestrian NavMesh (public/assets/nav/ped-navmesh.json, made by tools/navmesh.mjs from the map data): every
+// 23rd region's cells, re-judged against today's map data with the rules recorded in the file: off carriageways by
+// the recorded margin (or inside a crossing corridor) and clear of building footprints. Catches a stale mesh (map
+// data or rules changed without regenerating it) and any carriageway or building leak.
+const NAV = path.join(ROOT, 'public/assets/nav/ped-navmesh.json');
+let navInfo = 'NO ped navmesh';
+if (!fs.existsSync(NAV)) fail('public/assets/nav/ped-navmesh.json missing: run node tools/navmesh.mjs');
+else {
+  const nm = JSON.parse(fs.readFileSync(NAV)), R = nm.rules;
+  const crossPolys = [];
+  for (const e of paths.edges) if (e.footway === 'crossing' && e.polyline && e.polyline.length >= 2 && !e.indoor && !e.tunnel && !e.layer && !e.bridge) crossPolys.push(e.polyline.map((p) => ({ x: p[0], z: p[2] })));
+  for (const e of fg.edges) if (e.crossing && e.len <= 35) crossPolys.push(e.pts);
+  const nearCross = (x, z, r) => crossPolys.some((pts) => { for (let k = 0; k < pts.length - 1; k++) { const a = pts[k], b = pts[k + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1; const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2)); if (Math.hypot(a.x + dx * t - x, a.z + dz * t - z) <= r) return true; } return false; });
+  let navN = 0, navRoad = 0, navBld = 0;
+  for (let r = 0; r < nm.rects.length; r += 4 * 23) {
+    const [i, j, w, h] = nm.rects.slice(r, r + 4);
+    for (let b = j; b < j + h; b += 3) for (let a = i; a < i + w; a += 3) {
+      const x = nm.x0 + (a + 0.5) * nm.cell, z = nm.z0 + (b + 0.5) * nm.cell;
+      navN++;
+      if (rnet.rowClearance(x, z) < R.roadClear - 0.01 && !nearCross(x, z, R.crossHalf + 0.01)) navRoad++;
+      if (rnet.insideBuilding(x, z, R.buildingPad - 0.01)) navBld++;
+    }
+  }
+  if (navRoad) fail(`ped navmesh: ${navRoad} of ${navN} sampled cells on a carriageway outside any crossing (stale: run node tools/navmesh.mjs)`);
+  if (navBld) fail(`ped navmesh: ${navBld} of ${navN} sampled cells inside a building footprint (stale: run node tools/navmesh.mjs)`);
+  if (nm.stats.footGraphCoverage < 0.9) fail(`ped navmesh covers only ${(100 * nm.stats.footGraphCoverage).toFixed(1)} % of the walk graph (expected >= 90 %)`);
+  navInfo = `ped navmesh ${nm.stats.rects} regions ${navN} cells re-checked`;
+}
+
 // 5. no real people/companies/products/apps in visible text (string literals, not asset paths)
 const BANNED = ['nvidia', 'openai', 'google', 'apple', 'tesla', 'waymo', 'uber', 'lyft', 'twitter', 'facebook', 'instagram', 'tiktok', 'microsoft', 'amazon', 'salesforce', 'anthropic', 'chatgpt', 'gpt-4', 'claude', 'gemini', 'llama', 'elon', 'musk', 'altman', 'zuckerberg', 'bezos', 'jensen', 'h100', 'a100', 'b200', 'geforce', 'rtx', 'hopper', 'blackwell', 'cuda', 'golden gate', 'transamerica', 'sutro', 'moscone', 'bay bridge', 'ferry building', 'coit', 'linkedin', 'reddit', 'youtube', 'discord', 'slack', 'cruise', 'zoox', 'y combinator', 'sequoia', 'a16z', 'andreessen', 'wells fargo', 'starbucks'];
 for (const [f, s] of Object.entries(src)) {
@@ -153,4 +194,4 @@ for (const [f, s] of Object.entries(src)) {
 
 const ms = Date.now() - t0;
 if (fails.length) { for (const f of fails) console.error('CHECK FAIL ' + f); console.error(`${fails.length} failure(s) in ${ms} ms`); process.exit(1); }
-console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk quads off every carriageway — ${ms} ms`);
+console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk quads off every carriageway, walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${navInfo} — ${ms} ms`);

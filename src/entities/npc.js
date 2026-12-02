@@ -49,11 +49,12 @@ export class NPC {
     n.group.add(n.marker);
     n.marker.visible = false;
     scene.add(n.group);
-    // a static capsule so the founder can't walk through them. Not solid to cars: a fixed body stopped a car dead;
-    // a car strike launches them instead (Peds.hitCheck -> react).
+    // A capsule in the PED group: nothing on foot is blocked by it (the founder bumping them is Peds.crowd: nudged
+    // aside, they walk back), and it isn't solid to cars (a car strike launches them: Peds.hitCheck -> react).
+    // It was a fixed PROP body, so the founder stopped dead against them like a wall.
     const R = phys.R;
     n.body = phys.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x, gy + 0.9, z));
-    phys.world.createCollider(R.ColliderDesc.capsule(0.6, 0.28).setCollisionGroups(groups(G.PROP, ALL & ~G.CAR)), n.body);
+    phys.world.createCollider(R.ColliderDesc.capsule(0.6, 0.28).setCollisionGroups(groups(G.PED, ALL & ~G.CAR)), n.body);
     n.talkT = 0; n.facing = yaw; n.home = { x, z };
     return n;
   }
@@ -80,12 +81,43 @@ export class NPC {
     this.body.setTranslation({ x: p.x, y: p.y + 0.9, z: p.z }, true);
   }
 
+  // Bumped by the founder (Peds.crowd): a push (m/s) that moves them aside and decays over ~0.15 s.
+  shove(x, z) {
+    this.push = this.push || { x: 0, z: 0 };
+    this.push.x += x; this.push.z += z;
+    const l = Math.hypot(this.push.x, this.push.z);
+    if (l > 4) { this.push.x *= 4 / l; this.push.z *= 4 / l; }
+  }
+
+  // Moves them by any push, then walks them back to their spot once it's spent. Returns their walking speed.
+  stepPush(dt) {
+    const p = this.group.position, net = NPC.net;
+    let vx = 0, vz = 0;
+    if (this.push) {
+      vx = this.push.x; vz = this.push.z;
+      const k = Math.exp(-dt / 0.15); this.push.x *= k; this.push.z *= k;
+      if (Math.hypot(this.push.x, this.push.z) < 0.05) this.push = null;
+    } else {
+      const hx = this.home.x - p.x, hz = this.home.z - p.z, hd = Math.hypot(hx, hz);
+      // only from a nudge (a few metres); after a car launch they get up where they land, as before
+      if (hd > 0.15 && hd < 6) { const sp = Math.min(1.2, hd * 3); vx = (hx / hd) * sp; vz = (hz / hd) * sp; }
+    }
+    const sp = Math.hypot(vx, vz);
+    if (sp < 1e-3) return 0;
+    const nx = p.x + vx * dt, nz = p.z + vz * dt;
+    if (net && net.insideBuilding(nx, nz, 0.3)) { this.push = null; return 0; } // never into a wall
+    p.set(nx, groundY(nx, nz, p.y + 2, 4) ?? p.y, nz);
+    this.body.setTranslation({ x: nx, y: p.y + 0.9, z: nz }, true);
+    return this.push ? 0 : sp; // stagger in place while shoved; walk when heading home
+  }
+
   update(dt, founderPos, talking) {
     if (this.reacting) { this.stepReaction(dt); return; }
+    const walk = talking ? 0 : this.stepPush(Math.min(dt, 0.05));
     const p = this.group.position;
     const d = Math.hypot(founderPos.x - p.x, founderPos.z - p.z);
-    // turn toward the founder when close
-    const want = d < 7 ? Math.atan2(founderPos.x - p.x, founderPos.z - p.z) : this.baseYaw;
+    // walking back to their spot: face the way they walk; otherwise turn toward the founder when close
+    const want = walk > 0.2 ? Math.atan2(this.home.x - p.x, this.home.z - p.z) : d < 7 ? Math.atan2(founderPos.x - p.x, founderPos.z - p.z) : this.baseYaw;
     let diff = want - this.facing; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
     this.facing += diff * Math.min(1, dt * 4);
     this.group.rotation.y = this.facing;
@@ -95,7 +127,7 @@ export class NPC {
     this.avatar.tickGesture(dt);
     const show = d < 85;
     if (this.avatar.root.visible !== show) this.avatar.root.visible = show;
-    if (show) this.avatar.updateLoco(0, dt);
+    if (show) this.avatar.updateLoco(walk, dt);
     this.label.visible = d < 16;
     this.marker.position.y = 2.6 + Math.sin(performance.now() * 0.004) * 0.08;
     this.marker.rotation.y += dt * 2;

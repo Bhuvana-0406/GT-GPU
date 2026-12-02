@@ -88,6 +88,17 @@ async function loadTemplate(id) {
 }
 
 export class Avatar {
+  // Starts loading (and retargeting) a body without making an instance, so several can download at once.
+  static preload(id) { return loadTemplate(id); }
+
+  // Releases this instance's materials (its geometry and textures belong to the shared template).
+  dispose() {
+    this.mixer.stopAllAction();
+    const mats = new Set();
+    this.root.traverse((o) => { if (o.isMesh) mats.add(o.material); });
+    for (const m of mats) m.dispose();
+  }
+
   static async create(id, { tint = null, castShadow = true } = {}) {
     const tpl = await loadTemplate(id);
     const a = new Avatar();
