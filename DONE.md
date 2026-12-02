@@ -25,6 +25,7 @@ foggy at night. You are a founder in a lime shirt with an idea and no compute.
 carriageway edge, per-wheel contact/suspension, kerb state, heat/gauge, each cruiser's distance/sight/state); press again to
 flush all rows as one `TELEMETRY [...]` console.error line (the screenshot harness keeps only the first 10 console lines).
 `\` (backslash) kerb views on curved blocks (each press: next spot, car at rest in the kerbside lane, founder on the pavement).
+`-` kerb step view: a pedestrian 2.5 m out on the nearest crossing walks up the kerb toward the founder (KERBSTEP height trace).
 Setup keys only place position/state; they never touch tuning, assists or pursuer pace. Key 9 only logs.
 
 ## Cold-start route (no `--test`, all within ~200 m of spawn)
@@ -1166,7 +1167,64 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
 - **Tried and dropped:** a far car body from the same decimator: at 25 m the ambulance livery stripe went jagged and
   windows showed slivers.
 
+## Pedestrians step up and down kerbs cleanly (no flicker, no pressing the face, no riding the corner)
+- **Cause** (isolated Rapier harness with the game's kerb geometry and controller settings, then in game): the
+  capsule (r 0.3 m) only stands on a 0.15 m kerb once its centre is over the slab — its round foot meets the kerb
+  corner 0.26 m short of the face. The old walking-pace step-up lifted it 0.18 m at first contact with its centre
+  still over the road; gravity took it back down and snap-to-ground set it on the corner 7 cm lower, from where it
+  rode up the rounded edge at a third of walking pace (y up 18 cm, down 7, up again over 0.3 s; the visual feet
+  jumped with it). At 60+ deg to the kerb it slid along the face and never got up. Walking along a kerb (the NavMesh
+  lets a path run up to ~0.2 m past the kerb line) the centre left the slab and the capsule rode the kerb corner,
+  0.15-0.25 m over the road, the visual feet flipping between road and body height.
+- **Fix** (src/systems/kerbstep.js, used by Ped.fixedUpdate; same KCC, autostep and settings, no second controller):
+  - the one step-up path is now a short state: a kerb seen 0.45 m ahead along the walk (an abrupt 0.05-0.35 m rise,
+    > 0.06 m within 0.15 m, which no street grade is) or felt (pressing a near-vertical face while walking into it,
+    the walk itself reaching the top) lifts the body to the top + 1.5 cm in one move and holds it there, gravity and
+    snap-to-ground off, while the walk carries it over the edge (glancing walks nudged onto the kerb at >= 0.4 m/s);
+    it is set down on the slab once the ground under its centre is the top. Walked away from / 1.2 s: gravity
+    again. Snap-to-ground off matters: hovering just over the corner the capsule counts as grounded and the snap
+    pulled it onto the corner every other step.
+  - edge hold: on a slab, a move that would put the centre over a 0.08-0.4 m drop within 20 deg of the kerb line
+    slides along the kerb instead; steeper, they step down as before. A walker found riding a kerb corner for
+    0.2 s (walking along or into it) steps onto the kerb it rests on.
+  - visual feet (render): follow the ground under the centre when grounded, as before, but at <= 1 m/s up and
+    1.2 m/s down, so the one-move lift reads as a 0.15 s step. The self-test's ped_sole skips people mid-step.
+- **Telemetry** (test mode, a `KERB` line with key `;`): every kerb event per walker (starts when the ground 0.45 m
+  ahead is 0.08-0.35 m above/below; ends ok / stuck 4 s / away), time to stand, feet-height turning points (flicker
+  = up-down-up, 2 cm hysteresis), drops after standing, steps in the air, time pressed on a face; per-frame visual
+  pops > 5 cm; sole error every 0.5 s; share of steps riding a kerb edge. Key `-` (positions + one mesh path): a
+  walker 2.5 m out on the nearest crossing walks up the kerb toward the founder, with a 4 s `KERBSTEP` trace.
+- **Measured.** Harness (57 approaches: 0.9/1.1/1.4 m/s, 0-80 deg, straight kerb, slab end, NavMesh clamp, step
+  down): flicker 46 -> 0, never got up 18 -> 5 (those 5 walk past a slab's end), contact -> standing p90 0.93 ->
+  0.70 s, visual feet per frame 0.18 -> 0.02 m; walking along in the gutter 12-34 turning points -> 0-1; riding the
+  corner resolved in 0.15-0.47 s. In game, 2 runs x 3 min each, 28 walkers on the NavMesh, standing at spawn:
+
+  | | before (ae29e66 + telemetry) | after |
+  |---|---|---|
+  | kerb-up events | 229 | 219 |
+  | up: flicker (up-down-up) | 197 (86 %) | 3 (1.4 %) |
+  | up: stuck 4 s / drop after standing | 5 / 1 | 0 / 0 |
+  | up: first sight -> standing, p50 / p90 per minute | 0.40-0.47 / 0.58-1.02 s (max 2.97) | 0.35-0.37 / 0.42-0.48 s (max 0.90) |
+  | up: time pressed on a face | 18.5 s | 5.1 s |
+  | kerb-down events: flicker / drop | 311: 80 (26 %) / 23 | 364: 25 (6.9 %) / 14 |
+  | visual feet pops > 5 cm in one frame | 54.1 per 10k walker-frames | 0.8 per 10k |
+  | sole > 3 cm off the ground (grounded walkers, 0.5 s samples) | 1.65 % (186 / 11,250) | 0.38 % (45 / 11,926) |
+  | walker-steps riding a kerb edge | 2.93 % | 1.36 % |
+
+  `KERBSTEP` trace (key `-`, 14 cm kerb; distance past the kerb line, body / visual feet over the road): -0.49 m
+  0.006 / 0.006, -0.42 0.153 / 0.022, -0.36 0.153 / 0.072, -0.29 0.153 / 0.122, -0.22 0.153 / 0.153, then set
+  down at +0.05 m on 0.138 (the slab), no dip. Burst: a walker crossing the road steps up onto the corner slab.
+- **Budget** (self-test key 0, fully streamed, 3 runs): 271 / 284 / 278 draw calls, 600k / 656k / 635k triangles,
+  56 asset textures — within main's range; nothing new is drawn. Self-test: 2 PASS, 1 `ped_sole` -0.030 m (at the
+  ±0.03 limit, a walker on a plain sidewalk); a later 3-run set had one `ped_sole` 0.373 m at (-24.8, -127.9), a
+  0.26 m kerb where a walker rides the edge (see gaps).
+- Files: src/systems/kerbstep.js (new), src/systems/peds.js, src/systems/selftest.js, src/systems/testkeys.js.
+
 ## Known gaps
+- Kerbs: walkers still ride a kerb corner 1.4 % of walking time (was 2.9 %), mostly at 0.2-0.3 m kerbs near spawn
+  ((-25, -128), (-32, -121)) and after stepping down beside the face; there the body is up to 0.37 m over the road
+  and ped_sole can fail. Down events: 6.9 % still show an up-down-up of >= 2 cm and 14 a drop; 'stuck' down events
+  (9) are mostly walkers held along the slab edge with the road ahead (telemetry counts them, they are walking).
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
   foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
   Right behind the van, the chase camera can sit inside its body (no occluder fade for vehicles).

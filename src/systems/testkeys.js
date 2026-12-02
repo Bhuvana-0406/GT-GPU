@@ -372,6 +372,42 @@ export function setupTestKeys(game) {
       game.crowdLines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(v), new THREE.LineBasicMaterial({ color: 0xB6F03C }));
       game.scene.add(game.crowdLines);
     }
+    if (code === 'Minus') { // - : kerb step view (positions and a mesh path only)
+      // the crossing nearest the founder (ahead of them first): a pedestrian 2.5 m out in the road walks a NavMesh
+      // path up the kerb onto the sidewalk; the founder stands on the sidewalk 3.5 m on and 2.2 m aside, facing the kerb
+      const nav = game.pedNav, f = game.founder.cur;
+      if (!nav) { log('- ped navmesh not loaded yet'); return; }
+      const crossings = game.peds.graph.edges.filter((e) => e.crossing && e.len > 6)
+        .map((e) => ({ e, d: Math.hypot(e.pts[0].x - f.x, e.pts[0].z - f.z) })).sort((a, b) => a.d - b.d).slice(0, 12);
+      for (const { e } of crossings) {
+        for (const end of [0, e.pts.length - 1]) {
+          // from the crossing's middle toward this end: the first rise of 0.08 m or more is the kerb
+          const mid = game.peds.graph.sample(e, e.len / 2, {}), b = e.pts[end];
+          let dx = b.x - mid.x, dz = b.z - mid.z; const L = Math.hypot(dx, dz); dx /= L; dz /= L;
+          const g0 = groundY(mid.x, mid.z, 20, 40);
+          let k = null;
+          for (let s = 0; s < L + 3 && g0 !== null; s += 0.05) { const g = groundY(mid.x + dx * s, mid.z + dz * s, g0 + 2, 4); if (g !== null && g - g0 > 0.08 && g - g0 < 0.35) { k = s; break; } }
+          if (k === null) continue;
+          const kx = mid.x + dx * k, kz = mid.z + dz * k;
+          const p = game.peds.list.filter((q) => q.group.visible && !q.reacting).sort((a, c) => Math.hypot(a.cur.x - kx, a.cur.z - kz) - Math.hypot(c.cur.x - kx, c.cur.z - kz))[0];
+          if (!p) { log('- no pedestrian'); return; }
+          p.place({ x: kx - dx * 2.5, z: kz - dz * 2.5 }); p.yaw = Math.atan2(dx, dz); p.loiter = false; p.pauseT = 0;
+          if (!game.peds.navTo(p, kx + dx * 3, kz + dz * 3)) continue;
+          const fx = kx + dx * 3.5 - dz * 2.2, fz = kz + dz * 3.5 + dx * 2.2, back = Math.atan2(kx - fx, kz - fz);
+          if (game.player.car) game.player.exitCar();
+          game.founder.teleport(fx, groundY(fx, fz) ?? g0, fz, back);
+          game.rig.yaw = back;
+          console.error(`KERBSTEP view: kerb at ${kx.toFixed(1)},${kz.toFixed(1)} rise ${(groundY(kx + dx * 0.4, kz + dz * 0.4, g0 + 2, 4) - g0).toFixed(2)} m; walker from ${p.cur.x.toFixed(1)},${p.cur.z.toFixed(1)}`);
+          // their trace every 50 ms for 4 s, relative to the road: distance past the kerb line, body feet, visual feet
+          const tr = [], t0 = performance.now(), iv = setInterval(() => {
+            tr.push([+((p.cur.x - kx) * dx + (p.cur.z - kz) * dz).toFixed(2), +(p.cur.y - g0).toFixed(3), +(p.group.position.y - g0).toFixed(3), p.grounded ? 1 : 0, p.kstep ? 1 : 0]);
+            if (performance.now() - t0 > 4000) { clearInterval(iv); console.error('KERBSTEP trace [past kerb m, feet, visual, grounded, stepping] ' + JSON.stringify(tr)); }
+          }, 50);
+          return;
+        }
+      }
+      log('- no crossing kerb found near the founder');
+    }
     if (code === 'Quote') { // ' (T is the loose-props trash-can test)
       let n = 0;
       for (const p of game.peds.list) if (p.loiter && !p.reacting) { p.rejoin = true; p.restYaw = undefined; n++; } // onto the nearest sidewalk line, walking
