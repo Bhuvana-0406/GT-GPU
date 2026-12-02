@@ -40,7 +40,7 @@ const _segs = [];
  * = that much of it lies on a carriageway. The same measure as RoadNet.rowClearance, over a whole area instead of
  * one point, so no sampling grid can miss a lane passing between its samples.
  */
-export function polyClearance(net, poly) {
+function polyClearance(net, poly) {
   let cx = 0, cz = 0;
   for (const p of poly) { cx += p[0] / poly.length; cz += p[1] / poly.length; }
   let r = 0;
@@ -76,7 +76,7 @@ export function quadOnRoad(net, a, b, c, d) {
  *   - on the inside of a bend the two edges meet at the mitre point: one station there (offset 1 / cos(turn / 2)
  *     along the bisector), and the plain stations that would fold back behind it are dropped.
  */
-export function sideStations(net, e, s0, s1, side, step = 4, reach = WALK_W + 1.2) {
+function sideStations(net, e, s0, s1, side, step = 4, reach = WALK_W + 1.2) {
   const P = e.pts, cum = e.cum, out = [];
   const nrm = (i) => { const a = P[i], b = P[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return [(-(b.z - a.z) / l) * side, ((b.x - a.x) / l) * side]; };
   const at = (s) => { const p = net.sample(e, s, {}); return { x: p.x, y: p.y, z: p.z, ox: -p.dz * side, oz: p.dx * side, s }; };

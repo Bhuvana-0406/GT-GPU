@@ -62,7 +62,7 @@ function legsPolyline(net, legs, off) {
  * triangular window put twice the curvature at the apex: a 5 m radius) — and short zigzags in the street data
  * (stubs of a few metres between nodes of one junction) are averaged out instead of becoming kinks.
  */
-export function smoothPath(pts, W) {
+function smoothPath(pts, W) {
   const r = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z);

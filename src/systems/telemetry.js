@@ -328,7 +328,7 @@ export class Telemetry {
       for (const c of Object.values(g.missions.npcs)) if (c.group.visible) npc = Math.min(npc, Math.hypot(c.pos.x - f.cur.x, c.pos.z - f.cur.z));
       row.walk = { x: r2(f.cur.x), z: r2(f.cur.z), spd: r2(f.speed), want: r2(f.wantSpd || 0), slide: r2(f.slideAng || 0), hit: f.hitGroups || 0, ped: r2(ped), npc: r2(npc) };
     }
-    // the ped NavMesh walker (test key N): corner i of n, distance left along the path, time and distance walked,
+    // the ped NavMesh walker (test key .): corner i of n, distance left along the path, time and distance walked,
     // time stuck, what it touches (collision-group bits), sidesteps round obstacles, done / failed (gave up and
     // rejoined the walk graph); position, height, and clearance from the nearest carriageway edge (< 0 = in the road)
     const nw = g.peds.proof; // the key-N walker (the whole crowd walks mesh paths now)

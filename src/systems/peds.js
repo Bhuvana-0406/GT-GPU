@@ -107,7 +107,7 @@ function navLeft(p) {
   return Math.hypot(w.x - p.cur.x, w.z - p.cur.z) + n.tail[n.i];
 }
 
-export class Ped {
+class Ped {
   static async create(scene, type, edge, s, dir) {
     const p = new Ped();
     p.type = type;
@@ -283,7 +283,7 @@ export class Ped {
     const t = this.body.translation();
     // A Yuka NavMesh walker heads for the next corner of its path instead of following the walk graph. A crowd
     // walker (nav.wander, Peds.planCrowd) carries straight on into the next path, planned before they arrive; a
-    // one-off walker (Peds.navTo, test key N) stands still at the end. Without a path: the FootGraph.
+    // one-off walker (Peds.navTo, test key .) stands still at the end. Without a path: the FootGraph.
     let nav = this.nav;
     let target;
     if (nav) {
@@ -463,7 +463,6 @@ export class Ped {
     this.avatar.tickGesture(dt);
     this.avatar.updateLoco(this.planar || 0, dt);
   }
-  setActive(on) { this.group.visible = on; this.collider.setEnabled(on); }
 }
 
 export class Peds {
@@ -702,7 +701,7 @@ export class Peds {
     return m;
   }
 
-  // planner counters (and, in test mode, the walk audit); key G prints them as PEDNAV
+  // planner counters (and, in test mode, the walk audit); key ; prints them as PEDNAV
   navStats() {
     return this.st ||= { since: performance.now(), plans: 0, ahead: 0, back: 0, onto: 0, ontoFail: 0, fail: 0, toGraph: 0, ms: [], frameMs: 0, stepMs: 0, steps: 0, stepMax: 0,
       modes: { mesh: 0, wait: 0, graph: 0 }, trace: { n: 0, bld: 0, road: 0, log: [] }, prog: { n: 0, none: 0, stuck5: 0, log: [] }, pathQ: [], paths: { n: 0, m: 0, samples: 0, offMesh: 0, bld: 0, road: 0, log: [] } };
@@ -763,7 +762,7 @@ export class Peds {
     }
   }
 
-  /** Test mode (key G): one PEDNAV line with the planner and crowd-audit counters since the last one. */
+  /** Test mode (key ;): one PEDNAV line with the planner and crowd-audit counters since the last one. */
   dumpNavStats() {
     const st = this.navStats(), ms = [...st.ms].sort((a, b) => a - b);
     const q = (f) => (ms.length ? +ms[Math.min(ms.length - 1, Math.floor(ms.length * f))].toFixed(2) : null);
@@ -956,7 +955,7 @@ export class Peds {
     // recycle far pedestrians into the ring around the player, out of view
     for (const p of this.list) {
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
-      if (p.reacting || (p.nav && !p.nav.wander)) continue; // a one-off NavMesh walker (key N) finishes its walk first
+      if (p.reacting || (p.nav && !p.nav.wander)) continue; // a one-off NavMesh walker (key .) finishes its walk first
       if (d > TUNE.pedRing + 25 && !this.g.isVisible(p.cur.x, p.cur.z)) {
         const sp = this.pickSpot(center, 30, TUNE.pedRing, true);
         if (sp) {

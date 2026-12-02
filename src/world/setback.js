@@ -2,6 +2,7 @@
 // Right-of-Way measure the rest of the game trusts (RoadNet.rowClearance: distance to the nearest carriageway edge).
 // Pure data, no rendering: RoadNet runs it in its constructor, so the game, tools/check and tools/navmesh.mjs all see
 // the same trimmed footprints.
+import { pointInPoly } from '../utils/math.js';
 
 function area(fp) {
   let a = 0;
@@ -171,7 +172,7 @@ export function setbackFootprints(net, need) {
       let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
       for (const p of fp) { x0 = Math.min(x0, p[0]); z0 = Math.min(z0, p[1]); x1 = Math.max(x1, p[0]); z1 = Math.max(z1, p[1]); }
       for (let x = x0 + 0.75; x < x1 && !bad; x += 1.5) for (let z = z0 + 0.75; z < z1 && !bad; z += 1.5) {
-        if (away(net, x, z).c < 0 && inPoly(x, z, fp)) bad = 'spanning';
+        if (away(net, x, z).c < 0 && pointInPoly(x, z, fp)) bad = 'spanning';
       }
     }
     if (bad) { stats[bad]++; stats.dropped++; continue; }
@@ -183,15 +184,6 @@ export function setbackFootprints(net, need) {
   stats.kept = kept.length;
   net.footprints = kept;
   return stats;
-}
-
-function inPoly(x, z, fp) {
-  let inside = false;
-  for (let i = 0, j = fp.length - 1; i < fp.length; j = i++) {
-    const xi = fp[i][0], zi = fp[i][1], xj = fp[j][0], zj = fp[j][1];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
 }
 
 /**

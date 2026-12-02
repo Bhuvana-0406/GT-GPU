@@ -1,6 +1,6 @@
 // Street graph from streets.json: drivable edges, right-hand lanes, intersection radii,
 // spatial queries (nearest lane, Right-of-Way keep-out) and building footprint lookup.
-import { hash01 } from '../utils/math.js';
+import { hash01, pointInPoly } from '../utils/math.js';
 import { setbackFootprints } from './setback.js';
 
 const DRIVABLE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
@@ -38,15 +38,6 @@ function segDist(px, pz, ax, az, bx, bz) {
   let t = ((px - ax) * dx + (pz - az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
   const qx = ax + dx * t, qz = az + dz * t;
   return { d: Math.hypot(px - qx, pz - qz), t, qx, qz };
-}
-
-function pointInPoly(x, z, fp) {
-  let inside = false;
-  for (let i = 0, j = fp.length - 1; i < fp.length; j = i++) {
-    const xi = fp[i][0], zi = fp[i][1], xj = fp[j][0], zj = fp[j][1];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
 }
 
 export class RoadNet {
@@ -318,48 +309,10 @@ export class RoadNet {
   }
 
   nodePos(n) { const p = this.nodes.get(n); return p ? { x: p[0], y: p[1], z: p[2] } : null; }
-  nearestNode(x, z) {
-    const n = this.nearestEdge(x, z, 80);
-    if (!n) return null;
-    return n.s < n.e.len / 2 ? n.e.from : n.e.to;
-  }
-  // A* over the street graph (pursuers may ignore one-way rules). Returns an array of {x,z} points.
-  route(x0, z0, x1, z1, maxIter = 4000) {
-    const a = this.nearestEdge(x0, z0, 80), b = this.nearestEdge(x1, z1, 80);
-    if (!a || !b) return null;
-    const start = a.s < a.e.len / 2 ? a.e.from : a.e.to;
-    const goals = new Set([b.e.from, b.e.to]);
-    const open = new Map([[start, 0]]), g = new Map([[start, 0]]), came = new Map();
-    const h = (n) => { const p = this.nodePos(n); return p ? Math.hypot(p.x - x1, p.z - z1) : 0; };
-    let found = null, it = 0;
-    while (open.size && it++ < maxIter) {
-      let cur = null, best = Infinity;
-      for (const [n, f] of open) if (f < best) { best = f; cur = n; }
-      open.delete(cur);
-      if (goals.has(cur)) { found = cur; break; }
-      for (const e of this.adj.get(cur) || []) {
-        const nb = e.from === cur ? e.to : e.from;
-        const ng = g.get(cur) + e.len;
-        if (ng < (g.get(nb) ?? Infinity)) { g.set(nb, ng); came.set(nb, { n: cur, e }); open.set(nb, ng + h(nb)); }
-      }
-    }
-    if (!found) return null;
-    const pts = [];
-    let n = found;
-    while (came.has(n)) {
-      const { n: prev, e } = came.get(n);
-      const seq = e.from === prev ? e.pts : [...e.pts].reverse();
-      for (let i = seq.length - 1; i >= 1; i--) pts.push({ x: seq[i].x, z: seq[i].z });
-      n = prev;
-    }
-    pts.reverse();
-    pts.push({ x: x1, z: z1 });
-    return pts;
-  }
 
   /**
    * A* route as street legs [{e, dir, s0, s1}] (s along the direction of travel), for a car at (x0, z0) heading
-   * (hx, hz) to the point (x1, z1). Unlike route(), it starts from where the car is on its street, in the direction
+   * (hx, hz) to the point (x1, z1). It starts from where the car is on its street, in the direction
    * it is going: the first leg runs from the car to the junction ahead (or, with a 25 m penalty, back the other way —
    * a turn-round), not from whichever end of the street is nearer, which could be behind the car. `start` ({e, dir})
    * pins the street the car is on (a car crossing a junction box is nearest to whichever street, which flips). The last

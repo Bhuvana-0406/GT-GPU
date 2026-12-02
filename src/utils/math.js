@@ -28,3 +28,13 @@ export function floatGeometry(src) {
   }
   return g;
 }
+
+// Even-odd point-in-polygon test; fp is a list of [x, z] points (closed implicitly). RoadNet and the setbacks share it.
+export function pointInPoly(x, z, fp) {
+  let inside = false;
+  for (let i = 0, j = fp.length - 1; i < fp.length; j = i++) {
+    const xi = fp[i][0], zi = fp[i][1], xj = fp[j][0], zj = fp[j][1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}

@@ -9,7 +9,7 @@
 // body triangle is cut only where two regions meet inside it (liveryDetail), so panels stay big, flat and softly
 // shaded while the stripe, the cross and the windows keep straight outlines, for ~1,500 more triangles.
 
-export const LIV = { WHITE: 0, RED: 1, GLASS: 2, BLACK: 3, BLUE: 4 };
+const LIV = { WHITE: 0, RED: 1, GLASS: 2, BLACK: 3, BLUE: 4 };
 // islands smaller than this (texels on a 512 x 512 map) merge into their surroundings; 0 = always kept
 // (red: specks of stray lettering, the cross is ~250 texels; black: lettering and rails under the stripe ~260)
 const KEEP = [1500, 40, 150, 400, 0];
