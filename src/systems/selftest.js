@@ -93,7 +93,8 @@ export function installSelfTest(game) {
     }
     let pedWorst = 0, np = 0;
     for (const p of game.peds.list) {
-      if (!p.group.visible || !p.avatar.root.visible || !p.grounded) continue;
+      // mid-step at a kerb (visual feet still climbing / stepping down to the new level), like people in the air
+      if (!p.group.visible || !p.avatar.root.visible || !p.grounded || p.kstep || p.visLag > 0.01) continue;
       const gy = groundY(p.cur.x, p.cur.z, p.cur.y + 2, 4); if (gy === null) continue;
       const e = p.avatar.soleWorldY() - gy;
       if (Math.abs(e) > Math.abs(pedWorst)) { pedWorst = e; vals.pedSoleAt = `${p.cur.x.toFixed(1)},${p.cur.z.toFixed(1)}${p.loiter ? ' loiter' : ''}`; }
