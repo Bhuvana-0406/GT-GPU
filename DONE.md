@@ -757,15 +757,65 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
   no lane-keeping beyond the sidewalk speed limit; bikes don't go back into docks; peds walking into a parked machine
   turn round as they do at other furniture; the HUD speedometer shows only for cars.
 
+## Setback behind the band, legal wayfinding, a parody rival, a billboard at spawn
+- **Buildings fully behind the 3.6 m sidewalk band (src/world/setback.js).** The pass pushed 2 m vertices to exactly
+  WALK_W and re-simplified at 0.12 m, so chords round junction arcs and merged runs left walls 2.8-3.6 m off the
+  carriageway. Now: 1 m vertices pushed to WALK_W + 0.2, simplify at 0.06 m, loops a push ties at a concave corner
+  are cut out, and every wall is re-measured at 0.5 m (RoadNet.rowClearance's rule) and re-pushed on 0.5 m vertices
+  (up to 3 more rounds) until clear; a footprint that still isn't clear is dropped. Measured on every wall at 0.25 m,
+  before -> after: **105 buildings / 948.7 m of wall inside the band -> 0 / 0 m**, worst wall 2.80 -> 3.61 m off the
+  carriageway, 0 on a carriageway either way; dropped 16 -> 15 (folded 6 -> 1, spanning 4 -> 0, shrunk 6 -> 7, still
+  in band 7), 2,092 -> 2,093 buildings, footprint area 1,575,667 -> 1,569,199 m2 (-0.4 %). Park sites 566 -> 571, none
+  touching a footprint or carriageway (16 rim samples each). Segment lookups are cached per 8 m cell, so the pass got
+  faster (RoadNet build in Node 1.5 s -> 0.57 s). Still one pipeline: `footprintsFrom` -> RoadNet -> setback, shared
+  by the game, tools/check and tools/navmesh.mjs; ped navmesh regenerated (86,814 regions, walk-graph coverage
+  99.9 %). **tools/check** now samples every wall at 0.5 m and allows zero samples inside WALK_W (was 0.1 % within
+  3 m).
+- **Wayfinding respects one-ways (src/systems/guide.js).** At the wheel, streetRoute drives one-way streets only
+  from -> to: on your own street (leave by the junction ahead), in between, and on the target's street (enter at its
+  from end; a target behind you on your own one-way goes round the block). Shortest legal route; when none exists it
+  falls back to the old one-ways-ignored route (GUIDE logs `legal:false`). On foot one-ways don't apply.
+  Also fixed: since b4e8536 (shared MinHeap) guide pushed `(node, f)` into a heap keyed on its first argument and
+  read the f back as the node, so **every street route was null**: no driving line or chevrons. Proof, test mode
+  `GUIDEPROOF` (60 seeded street-to-street trips, each route sampled every 2 m against the one-way direction of the
+  street under it): old rule 49 of 60 routes ran the wrong way down a one-way (12,634 samples); new rule 0 samples on
+  the 58 legal routes; 2 trips have no legal route (target on a one-way only reachable against its arrows) and fall
+  back (429 samples); 0 route samples inside a building; worst plan 3 ms. Example: Washington St (-563, -971) to
+  Main St (342, -606): old 1,276 m with 339 wrong-way samples, now 1,475 m with 0. Live: key O puts you in the car
+  for the Series A van, `GUIDE {"mode":"street","legal":true,"wrongWay":0,...}`.
+- **Rival lab 4 is Hallucinity**, "a butler who answers before you ask. Confidently" (was a real search brand); Ada's
+  line follows. tools/check bans `jeeves` and `perplexity`. Key O: the Series A beat plays (POACH start, ClosedAI van,
+  route line and chevrons on Main St); Hallucinity is the fourth van, after three lost signings.
+- **A billboard you can read at cold load (src/world/signs.js; props.js sign block passes the view).** billboardSpots
+  takes views; the opening view (mirrors main.js's spawn) gets the board it reads best: a 6-32 m roof with a street
+  wall 35-140 m ahead within 30 deg of the view axis, the board turned on its roof to face the viewer (<= 55 deg off
+  its wall), up to 16 m wide, kept inside the roof, on the lowest 1.4 / 3 / 4.5 m frame that shows all 9 face test
+  points over every other roof (eye 1.3 m low and roofs 1 m high for margin). Result: SYNERGEN "AGI: ARRIVING NEXT
+  QUARTER", 16 m wide, 84 m up 2nd St on a 24 m roof, 4.5 m frame, facing 0.96 (tools/shots/cold_board.png, no keys).
+  Same atlas, same merged sign mesh; 144 boards as before (it takes a regular board's 70 m slot).
+- **Budget (spawn view, self-test key 0, cold load, 6 runs each; b4e8536 built from git archive vs this branch):**
+  b4e8536 draw 272 / 265 / 277 / 282 / 261 / 282, triangles 659k / 685k / 739k / 708k / 656k / 734k (mean 697k), 53-56
+  asset textures, one `ped_sole` 0.242 m flake; this branch draw 273 / 282 / 287 / 278 / 287 / 273, triangles 707k /
+  729k / 762k / 699k / 753k / 704k (mean 726k; `budget_triangles` FAIL in 2 runs, 762k with 14 vehicles measured and
+  753k), 56 asset textures, no other failures. Deterministic deltas: draw calls +0 and textures +0 (the board lives
+  in the existing sign mesh and atlas); the vista board is 72 triangles and replaces another board (144 either way);
+  the set-back outlines have +260 vertices city-wide, which the facade builder turns into 138,406 -> 140,595
+  triangles city-wide (+2.2k; +0.6k in tiles within 400 m of spawn). The +29k gap in the means is inside the
+  run-to-run spread (sd ~35k on b4e8536 alone, traffic and crowd); the geometry this branch adds is ~2.3k. Heavy-traffic
+  spawn frames on either build sit close to the 750k line (b4e8536 max 739k).
+- Files: src/world/setback.js, tools/check, public/assets/nav/ped-navmesh.json, src/systems/guide.js,
+  src/systems/poach.js, src/systems/missions.js, src/world/signs.js, src/world/props.js (sign block + import).
+
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
   foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
-  Right behind the van, the chase camera can sit inside its body (no occluder fade for vehicles). "Ask Jeeves" is
-  the user's requested rival name; it was a real brand, so swap it if the no-real-companies rule is applied strictly.
-- The 101 buildings left 2.8-3.6 m off the carriageway, and the 16 dropped footprints leave open lots.
-- Billboards sit on 9-32 m roofs, so the downtown canyon at spawn hides them; they read best on lower SoMa blocks.
+  Right behind the van, the chase camera can sit inside its body (no occluder fade for vehicles).
+- The 15 dropped footprints leave open lots.
+- Only the opening view gets a billboard turned to face it; elsewhere boards still face across the street from
+  9-32 m roofs, so in the downtown canyon they read from the far sidewalk, not from up the street.
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
 - Cable car shuttle is wired (`src/world/cablecar.js`); older notes saying it was not built are stale.
-- Wayfinding: the driving route ignores one-way rules and can point back behind the car (no U-turn penalty); the
-  street label can hold the previous street for a few metres around a corner; exploration and trip stats reset on reload.
+- Wayfinding: on a two-way street the driving route can still begin back behind the car (no U-turn penalty; it
+  doesn't know which way the car faces); where no legal route exists (2 of 60 sampled trips: the target on a one-way
+  only reachable against its arrows) it falls back to ignoring one-ways. The street label can hold the previous street for a few metres around a corner; exploration and trip stats reset on reload.
