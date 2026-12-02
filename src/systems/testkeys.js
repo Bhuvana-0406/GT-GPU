@@ -205,7 +205,7 @@ export function setupTestKeys(game) {
       }
       log('P people in a row on the sidewalk ahead');
     }
-    if (code === 'KeyK') {
+    if (code === 'KeyM') {
       // kerb-lane pass: in the parked car at rest in the kerbside lane of the long 2nd St straight, its right side
       // 0.5 m off the kerb, and six people standing on the pavement beside the lane 25-60 m ahead, 0.3-2.4 m back
       // from the kerb (positions only; hold W to drive past them)

@@ -523,7 +523,7 @@ player had to guess which corner breaks line of sight.
   shrug; was one clip), near-miss a nervous one (listen/idle/talk nervous, stressed), getting up after a launch a
   recovery one (dusting off, shaking arms, rolling the head, scratching the head). Mission characters rotate through
   talking gestures every 3-4.5 s mid-dialogue, after their own talk clip.
-- **Proof, test key K** (positions only: in the parked car at rest in the kerbside lane, right side 0.5 m off the
+- **Proof, test key M** (positions only: in the parked car at rest in the kerbside lane, right side 0.5 m off the
   kerb, six people standing on the pavement 0.3-2.4 m behind the kerb, 25-60 m ahead; hold W). Before: 1 dive and 1
   freeze from the two nearest people (car side 0.5 and 0.8 m from them; no contact). After, two runs: all six passed,
   0 reactions, 0 m moved each. Then key 5 (three people standing in the lane, a deliberate run at them): 2 sidesteps,
