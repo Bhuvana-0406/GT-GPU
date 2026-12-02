@@ -264,13 +264,30 @@ export function setupTestKeys(game) {
       console.error(`NAVPROOF ${JSON.stringify({ from: [+p.cur.x.toFixed(1), +p.cur.z.toFixed(1)], to: [+dest.x.toFixed(1), +dest.z.toFixed(1)], straight: +straight.toFixed(1), len: +path.len.toFixed(1), corners: path.pts.length, ms: +path.ms.toFixed(1), samples: n, offMesh: off, onRoad: road, inBuilding: bld, regions: nav.regions.length, buildMs: game.pedNavMs })}`);
     }
     if (code === 'KeyB' && game.micro) {
-      // micromobility: the nearest parked e-scooter is wheeled into the kerbside lane of the long 2nd St straight
+      // micromobility: the nearest parked e-scooter (Shift+B: kick scooter) is wheeled into the kerbside lane of the long 2nd St straight
       // (Tehama -> Folsom, a full block ahead) and the founder stands beside it on foot, facing along the lane
-      // (positions only; F gets on, W rides, F hops off)
+      // (positions only; F gets on, W rides, F hops off). Pressed again while riding: the rider is placed on the
+      // sidewalk 3.2 m out from the nearest empty bike-share dock (street side), facing it — ride up and F docks it.
+      if (game.ride.item) {
+        const f = game.founder.cur;
+        const docks = game.micro.items.filter((q) => q.kind === 'dock');
+        const d = docks.filter((q) => !q.occupied)
+          .sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))[0];
+        if (!d) { log('B no empty bike-share dock'); return; }
+        const x = d.x + d.out.x * 3.2, z = d.z + d.out.z * 3.2, yaw = Math.atan2(-d.out.x, -d.out.z);
+        game.founder.teleport(x, groundY(x, z) ?? d.y, z, yaw);
+        game.ride.yaw = yaw; game.ride.speed = 0; game.ride.steer = 0;
+        game.rig.yaw = yaw;
+        game.micro.stream(game.founder.cur, true);
+        const st = game.micro.items.filter((q) => q.kind === 'dock' && Math.hypot(q.x - d.x, q.z - d.z) < 4.5);
+        log(`B dock approach: empty dock at ${d.x.toFixed(1)},${d.z.toFixed(1)}`);
+        console.error(`DOCKAPPROACH dock ${d.x.toFixed(1)},${d.z.toFixed(1)}; station ${st.length} docks, ${st.filter((q) => q.occupied).length} filled`);
+        return;
+      }
       if (game.player.car) game.player.exitCar();
-      if (game.ride.item) game.ride.dismount();
       const p = lanePoseToward(130, 38, 300, 210, 0, false);
-      const it = game.micro.items.filter((q) => !q.ridden && q.kind === 'escooter').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+      const kind = input.down('ShiftLeft') || input.down('ShiftRight') ? 'kick' : 'escooter'; // Shift+B: a kick scooter
+      const it =game.micro.items.filter((q) => !q.ridden && q.kind === kind).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
       const yaw = Math.atan2(p.fx, p.fz);
       game.micro.relocate(it, p.x, p.z, yaw);
       const x = p.x - p.fz * 1.1 - p.fx * 0.6, z = p.z + p.fx * 1.1 - p.fz * 0.6; // on its right, a step back

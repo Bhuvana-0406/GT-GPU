@@ -81,7 +81,7 @@ export class PlayerControl {
     if (input.hit('KeyF') || input.hit('Enter') || (input.hit('KeyE') && this.car)) {
       const ride = g.ride;
       if (this.car) this.exitCar();
-      else if (ride && ride.item) ride.dismount();
+      else if (ride && ride.item) { if (!ride.tryDock()) ride.dismount(); } // an empty dock in reach takes it first
       else if (!this.entering && !(ride && ride.approach) && g.mode === 'foot') {
         // the same verb gets on a bike or scooter (systems/ride.js) when one is nearer than any car door
         const c = this.nearestCar(), m = ride && ride.nearest();

@@ -153,7 +153,12 @@ export class Founder {
     this.body.setNextKinematicTranslation(nt);
     this.cur.set(nt.x, nt.y - HALF - RADIUS - OFFSET, nt.z);
     this.speed = Math.hypot(m.x, m.z) / dt;
-    this.hitGroups = 0; this.slideAng = 0;
+    this.slideAng = 0;
+    this.hitGroups = 0; // collision-group member bits touched this step (as fixedUpdate; ride proof lines read it)
+    for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
+      const c = this.kcc.computedCollision(i);
+      if (c && c.collider) this.hitGroups |= c.collider.collisionGroups() >>> 16;
+    }
     return m;
   }
 
