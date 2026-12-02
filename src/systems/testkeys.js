@@ -317,6 +317,7 @@ export function setupTestKeys(game) {
       game.founder.teleport(fx, groundY(fx, fz) ?? p.y, fz, back);
       game.rig.yaw = back;
       console.error(`KERBVIEW ${game.kerbSpot} ${name}: car ${p.x.toFixed(1)},${p.z.toFixed(1)} rc ${net.rowClearance(p.x, p.z).toFixed(2)}, founder ${fx.toFixed(1)},${fz.toFixed(1)} on ${n.e.name || 'edge ' + n.e.id}`);
+    }
     if (code === 'BracketRight') { // ] : car close-ups (V is the loose-props walker test)
       // car close-ups (positions and a fixed test camera only): one of each car kind parked nose to tail along 2nd St
       // through the 2nd/Folsom junction, the ambulance in the middle. Each press moves the camera to the next view
@@ -354,7 +355,7 @@ export function setupTestKeys(game) {
       if (game.player.car) game.player.exitCar();
       game.founder.teleport(cx + dx * 3, groundY(cx + dx * 3, cz + dz * 3) ?? cy - 1.7, cz + dz * 3, 0); // streams the area, out of shot
       game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(amb.curP.x, amb.curP.y + 1.1, amb.curP.z); cam.updateMatrixWorld(); };
-      log(`V car row: ambulance from ${D} m, ${deg} deg off broadside (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
+      log(`] car row: ambulance from ${D} m, ${deg} deg off broadside (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
     }
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
