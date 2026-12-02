@@ -218,6 +218,27 @@ export function roadJoinFans(net) {
   return tris;
 }
 
+/**
+ * Asphalt up to the corner kerb. A corner's kerb is a curve inside the square corner where the two carriageways meet
+ * (the apex), up to ~1 m off it; the city mesh's road strips stop at the carriageway edges, so the crescent between
+ * them showed bare hex terrain at road level right where cars turn (3,240 m2 within 1 m of a lane edge at junctions).
+ * Each kerb chord gets a triangle to the apex, which lies on the carriageway edge on the road side of the curve, so
+ * the fill reaches exactly from the asphalt to the kerb face and never past it. Same format as roadJoinFans.
+ */
+export function cornerFills(net, corners) {
+  const tris = [];
+  for (const c of corners) {
+    const A = c.apex;
+    if (!A || net.rowClearance(A.x, A.z) > 0.05) continue; // a near-parallel meet: no square corner to fill
+    for (let k = 0; k < c.kerb.length - 1; k++) {
+      const a = c.kerb[k], b = c.kerb[k + 1];
+      if (Math.abs((a.x - A.x) * (b.z - A.z) - (a.z - A.z) * (b.x - A.x)) < 1e-4) continue; // degenerate
+      tris.push({ c: [A.x, A.y, A.z], a: [a.x, a.z], b: [b.x, b.z] });
+    }
+  }
+  return tris;
+}
+
 export const lerpSt = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, ox: a.ox + (b.ox - a.ox) * t, oz: a.oz + (b.oz - a.oz) * t });
 export const offPt = (st, L) => [st.x + st.ox * L, st.z + st.oz * L];
 
@@ -333,6 +354,7 @@ function meet(p, dp, q, dq) {
  *   sample count; keys are the endKey()s of the sidewalk ends this piece runs on from (one or both).
  */
 export function cornerKerbs(net) {
+  if (net._cornerKerbs) return net._cornerKerbs; // built once per RoadNet: the street mesh and the asphalt fill share it
   const ends = new Map(); // node id -> sidewalk ends at that node
   for (const e of net.edges) {
     const span = slabSpan(net, e);
@@ -376,7 +398,8 @@ export function cornerKerbs(net) {
       // per-cell clearance: a cell either fits or not, so a corner half on another street keeps the half that fits
       const ok = [];
       for (let k = 0; k < n; k++) ok.push(cellClear(net, kerb, outer, k));
-      if (ok.every(Boolean)) { corners.push({ kerb, outer, ramp, keys: [p.key, q.key] }); continue; }
+      const apex = { x: kc.x, z: kc.z, y: (p.kerb.y + q.kerb.y) / 2 }; // where the two kerb lines meet: the carriageway's corner
+      if (ok.every(Boolean)) { corners.push({ kerb, outer, ramp, keys: [p.key, q.key], apex }); continue; }
       // keep only runs of clear cells that run on from a sidewalk end; a mid-corner island joins neither
       // sidewalk, so it is dropped rather than left standing in the junction mouth
       let kept = 0;
@@ -388,7 +411,7 @@ export function cornerKerbs(net) {
           if (j === n - 1) keys.push(q.key);
           if (keys.length) {
             const cut = (c) => c.slice(k, j + 2);
-            corners.push({ kerb: cut(kerb), outer: cut(outer), ramp: cut(ramp), keys });
+            corners.push({ kerb: cut(kerb), outer: cut(outer), ramp: cut(ramp), keys, apex });
             kept++;
           }
         }
@@ -397,7 +420,7 @@ export function cornerKerbs(net) {
       if (!kept) skipped++;
     }
   }
-  return { corners, skipped };
+  return (net._cornerKerbs = { corners, skipped });
 }
 
 // The corner's kerb curve is a bezier between two kerb lines; where a junction's round end caps or a skewed street

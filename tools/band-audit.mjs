@@ -17,7 +17,7 @@ const A = path.join(ROOT, 'public/assets/gt-gpu/sf-city');
 const J = (f) => JSON.parse(fs.readFileSync(path.join(A, f)));
 const streets = J('streets.json'), paths = J('paths.json'), buildings = J('buildings.json');
 const { RoadNet, WALK_W } = await import(path.join(ROOT, 'src/world/roadnet.js'));
-const { cornerKerbs, sidewalkPieces, offPt, roadJoinFans } = await import(path.join(ROOT, 'src/world/corners.js'));
+const { cornerKerbs, sidewalkPieces, offPt, roadJoinFans, cornerFills } = await import(path.join(ROOT, 'src/world/corners.js'));
 const { footprintsFrom } = await import(path.join(ROOT, 'src/world/setback.js'));
 const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
 const { FootGraph } = await import(path.join(ROOT, 'src/world/footgraph.js'));
@@ -33,7 +33,9 @@ const q = (arr, p) => { if (!arr.length) return null; const s = [...arr].sort((a
 // ---------- polygons in an 8 m bucket grid ----------
 class PolyGrid {
   constructor() { this.m = new Map(); }
+  // quads are stored as the two triangles the mesh draws (0 1 2, 0 2 3), so a bent or non-convex quad is judged as built
   add(poly, tag) {
+    if (poly.length === 4) { this.add([poly[0], poly[1], poly[2]], tag); this.add([poly[0], poly[2], poly[3]], tag); return; }
     const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
     for (let x = Math.floor(Math.min(...xs) / 8); x <= Math.floor(Math.max(...xs) / 8); x++) for (let z = Math.floor(Math.min(...zs) / 8); z <= Math.floor(Math.max(...zs) / 8); z++) {
       const k = x * 100003 + z; if (!this.m.has(k)) this.m.set(k, []); this.m.get(k).push({ poly, tag });
@@ -69,13 +71,13 @@ function glbRoads() {
 const asphalt = new PolyGrid();
 for (const t of glbRoads()) asphalt.add(t, 'glb');
 for (const t of roadJoinFans(net)) asphalt.add([[t.c[0], t.c[2]], t.a, t.b], 'fan');
-if (!OLD && band.cornerFills) for (const t of band.cornerFills(net)) asphalt.add(t, 'corner');
 
 // ---------- raised slab, exactly as buildStreets builds it ----------
 const slab = new PolyGrid();
 const { sides } = sidewalkPieces(net);
 for (const S of sides) for (const run of S.runs) for (const p of run) slab.add([offPt(p.a, S.e.half), offPt(p.b, S.e.half), offPt(p.b, S.e.half + WALK_W), offPt(p.a, S.e.half + WALK_W)]);
 const { corners } = cornerKerbs(net);
+if (!process.argv.includes('--old')) for (const t of cornerFills(net, corners)) asphalt.add([[t.c[0], t.c[2]], t.a, t.b], 'corner');
 const cornerCells = new PolyGrid();
 for (const c of corners) for (let k = 0; k < c.kerb.length - 1; k++) {
   const qd = [c.kerb[k], c.kerb[k + 1], c.outer[k + 1], c.outer[k]].map((p) => [p.x, p.z]);
@@ -132,6 +134,7 @@ if (want('surface')) {
   const r = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)]));
   out('surface', { m2: { carriageway: r(S.lane), carriagewayDeeperThan1m: r(S.laneDeep), band: r(S.band), bandAtJunctions: r(S.bandJ), bandAlongStreets: r(S.bandS) } });
   // hex right at the kerb in junction mouths (the crescent between a corner's kerb curve and the lane edge)
+  if (process.env.BAND_DUMP) fs.writeFileSync(process.env.BAND_DUMP, JSON.stringify({ cornerGap: hexBandJAt, lane: hexLaneAt }));
   out('hexwhere', { m2: { carriageway: r(W.lane), band: r(W.band) } });
   out('cornergap', { hexWithin1mOfLaneEdgeAtJunctions_m2: Math.round(hexBandJAt.length * A2), sample: hexBandJAt.filter((_, i) => i % 997 === 0).slice(0, 6).map((p) => p.map((v) => +v.toFixed(1))) });
   out('hexlane', { sample: hexLaneAt.filter((_, i) => i % 211 === 0).slice(0, 8).map((p) => p.map((v) => +v.toFixed(1))) });

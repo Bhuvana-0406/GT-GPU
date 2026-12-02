@@ -7,7 +7,7 @@ import { loadTex } from '../core/assets.js';
 import { PAL } from '../core/config.js';
 import { CURB, WALK_W } from './roadnet.js';
 import { laneLines, ZONE } from './band.js';
-import { cornerKerbs, slabSpan, endKey, quadOnRoad, sidewalkPieces, offPt, lerpSt, roadJoinFans } from './corners.js';
+import { cornerKerbs, slabSpan, endKey, quadOnRoad, sidewalkPieces, offPt, lerpSt, roadJoinFans, cornerFills } from './corners.js';
 
 class Strip {
   constructor() { this.p = []; this.c = []; this.i = []; this.n = []; this.vc = 0; }
@@ -183,7 +183,7 @@ export function buildStreets(net, scene) {
  * The terrain collider already lies under them, so physics is unchanged.
  */
 export function fillRoadJoins(net, roads) {
-  const tris = roadJoinFans(net);
+  const tris = [...roadJoinFans(net), ...cornerFills(net, cornerKerbs(net).corners)];
   if (!tris.length || !roads) return 0;
   const g = roads.geometry;
   roads.updateWorldMatrix(true, false);
