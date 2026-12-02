@@ -272,12 +272,103 @@ const rounded = (w, h, r, seg = 3) => {
 };
 const circle = (r, seg = 20) => Array.from({ length: seg }, (_, k) => { const a = (k / seg) * Math.PI * 2 - Math.PI / 2; return [Math.cos(a) * r, Math.sin(a) * r]; });
 
+// The cold-load opening view: the founder on 2nd Street's sidewalk looking up the street (mirrors src/main.js: the
+// street nearest (8, -84), 20 m along it, the kerb side; the chase camera 4.4 m behind, ~3.7 m above the street).
+export function openingView(net) {
+  const n = net.nearestEdge(8, -84, 60);
+  if (!n) return null;
+  const p = net.sample(n.e, 20, {});
+  const rx = -p.dz, rz = p.dx, off = n.e.half + 1.7;
+  return { x: p.x + rx * off - p.dx * 4.4, y: p.y + 3.7, z: p.z + rz * off - p.dz * 4.4, fx: p.dx, fz: p.dz };
+}
+
+const segHit = (ax, az, bx, bz, cx, cz, dx, dz) => {
+  const den = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
+  if (Math.abs(den) < 1e-9) return -1;
+  const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / den, u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / den;
+  return t > 0 && t < 1 && u >= 0 && u <= 1 ? t : -1;
+};
+const inRing = (x, z, fp) => {
+  let c = false;
+  for (let i = 0, j = fp.length - 1; i < fp.length; j = i++) { const [xi, zi] = fp[i], [xj, zj] = fp[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; }
+  return c;
+};
+
+/**
+ * A billboard for a street view: the roof board the eye at `v` ({x, y, z, fx, fz}) would read best. Candidates are
+ * the same roofs as billboardSpots (6-32 m, a wall of >= 10 m within 9 m of a street) 35-140 m ahead and within 30
+ * deg of the view axis; each board is turned on its roof to face the viewer (at most 55 deg off its wall, like a
+ * board angled at oncoming traffic), sized up to 16 m, kept inside its roof, raised on the lowest frame that shows
+ * all 9 test points of its face over every other building, and scored by apparent width x how square-on it is.
+ * Returns a board spot or null.
+ */
+function vistaSpot(net, v) {
+  let best = null;
+  const near = net.footprints.filter((f) => f.h >= 6 && f.h <= 32 && Math.hypot(f.cx - v.x, f.cz - v.z) < 170);
+  for (const f of near) {
+    for (let i = 0; i < f.fp.length; i++) {
+      const a = f.fp[i], b = f.fp[(i + 1) % f.fp.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 10) continue;
+      const nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      if (net.rowClearance(mx + nx * 0.5, mz + nz * 0.5) > 9) continue;
+      const ahead = (mx - v.x) * v.fx + (mz - v.z) * v.fz, side = (mx - v.x) * -v.fz + (mz - v.z) * v.fx;
+      if (ahead < 35 || ahead > 140 || Math.abs(side) > ahead * Math.tan(0.52)) continue;
+      // face the viewer, at most 55 deg off the wall normal
+      const tx = v.x - mx, tz = v.z - mz, tl = Math.hypot(tx, tz);
+      let ang = Math.atan2(tx / tl, tz / tl) - Math.atan2(nx, nz);
+      ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+      ang = Math.max(-0.96, Math.min(0.96, ang));
+      const yaw = Math.atan2(nx, nz) + ang, bx = Math.sin(yaw), bz = Math.cos(yaw);
+      const w = Math.min(16, L * 0.85), h = w * (384 / 1024);
+      // set in from the wall so the turned board (and its catwalk) stays over the roof
+      const inset = 1.6 + (w / 2) * Math.abs(Math.sin(ang));
+      const ox = mx - nx * inset, oz = mz - nz * inset;
+      const ends = [-0.5, 0.5].map((k) => [ox + bz * w * k - bx * 1.0, oz - bx * w * k - bz * 1.0]);
+      if (!inRing(ox, oz, f.fp) || ends.some(([x, z]) => !inRing(x, z, f.fp))) continue;
+      const d = Math.hypot(ox - v.x, oz - v.z), facing = ((v.x - ox) * bx + (v.z - oz) * bz) / d;
+      if (facing < 0.5) continue;
+      // the lowest frame (1.4, 3 or 4.5 m of legs) that shows the whole face over the roofs in front, the eye taken
+      // low (street + 2.4 m) and every other roof 1 m higher than modelled (cornices, the arm's pitch): margin
+      for (const lift of [1.4, 3, 4.5]) {
+        const oy = f.top + lift + h / 2;
+        if (Math.atan2(oy + h / 2 - v.y, d) > 0.42) break; // above the top of the frame
+        let seen = 0;
+        for (const ka of [-0.45, 0, 0.45]) for (const kb of [-0.4, 0, 0.4]) {
+          const X = ox + bz * w * ka, Z = oz - bx * w * ka, Y = oy + h * kb;
+          let hid = false;
+          for (const g of near) {
+            if (g === f) continue;
+            for (let j = 0; j < g.fp.length && !hid; j++) {
+              const p = g.fp[j], q = g.fp[(j + 1) % g.fp.length], t = segHit(v.x, v.z, X, Z, p[0], p[1], q[0], q[1]);
+              if (t >= 0 && v.y - 1.3 + (Y - v.y + 1.3) * t < g.top + 1) hid = true;
+            }
+            if (hid) break;
+          }
+          if (!hid) seen++;
+        }
+        if (seen < 9) continue;
+        const score = (w / d) * facing / (1 + (lift - 1.4) * 0.1);
+        if (!best || score > best.score) best = { score, f, x: ox, z: oz, y: f.top, nx: bx, nz: bz, w, lift, d, facing };
+        break;
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * Billboard spots: on low/mid roofs whose longest wall faces a street within 9 m. About one in four such
- * buildings, never two within 70 m. `footprints` are the set-back RoadNet footprints.
+ * buildings, never two within 70 m. `footprints` are the set-back RoadNet footprints. `views` ({x, y, z, fx, fz},
+ * e.g. openingView) each get the one board they would read best (vistaSpot), turned toward them: in the downtown
+ * canyon the regular roof-edge boards face across the street and sit too high to be seen from the sidewalk.
  */
-export function billboardSpots(net) {
+export function billboardSpots(net, views = []) {
   const out = [];
+  for (const v of views) {
+    const s = v && vistaSpot(net, v);
+    if (!s) continue;
+    out.push({ x: s.x, z: s.z, y: s.y, nx: s.nx, nz: s.nz, w: s.w, lift: s.lift, id: out.length, type: 'board', vista: { d: Math.round(s.d), facing: +s.facing.toFixed(2) } });
+  }
   for (const f of net.footprints) {
     if (f.h < 9 || f.h > 32) continue;
     let best = null;
@@ -356,7 +447,7 @@ export async function makeSignLayer(scene, signs = []) {
       const hh = hash01(s.id * 17.3 + s.x * 0.37);
       if (s.type === 'board') {
         const cell = atlas.boards[s.id % atlas.boards.length];
-        const w = s.w, h = w * (384 / 1024), lift = 1.4;
+        const w = s.w, h = w * (384 / 1024), lift = s.lift || 1.4;
         const o = [s.x, s.y + lift + h / 2, s.z];
         const frame = tmpC.set('#2A2638').clone();
         sg.plate(o, along, nrm, [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], 0.3, (a, b) => lerpUV(cell, a, b, w, h), null, frame);

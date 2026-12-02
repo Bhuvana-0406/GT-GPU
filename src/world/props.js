@@ -8,7 +8,7 @@ import { groundY, G, phys, groups, ALL } from '../core/physics.js';
 import { loadGLTF } from '../core/assets.js';
 import { CURB, WALK_W } from './roadnet.js';
 import { hash01, seeded, floatGeometry } from '../utils/math.js';
-import { SIGN_NAMES, makeSignLayer, billboardSpots } from './signs.js';
+import { SIGN_NAMES, makeSignLayer, billboardSpots, openingView } from './signs.js';
 import { findParkSites } from './parks.js';
 
 const RADIUS = 190;
@@ -345,7 +345,8 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
 
   // signs: fascias, blades and rooftop billboards, one merged mesh + one atlas rebuilt per stream (signs.js)
   const signLayer = await makeSignLayer(scene, signs); // also thins out signs that would overlap
-  const boards = billboardSpots(net);
+  // ...plus one board turned to face the opening view up 2nd Street, where the canyon hides the roof-edge ones
+  const boards = billboardSpots(net, [openingView(net)]);
 
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
   let lastC = null;
