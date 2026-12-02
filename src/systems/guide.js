@@ -163,7 +163,7 @@ export class Guide {
     this.yCache = new Map();
     this.buildExplore();
     this.buildChevrons();
-    // test mode: the one-way audit (GUIDEPROOF) runs on test key Q, not at every load — it is 60 route plans, and
+    // test mode: the one-way audit (GUIDEPROOF) runs on test key [ , not at every load — it is 60 route plans, and
     // its log line crowded the self-test out of the screenshot tool's 10-line console window
   }
 
