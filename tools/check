@@ -104,19 +104,21 @@ const { WALK_W } = await import(path.join(ROOT, 'src/world/roadnet.js'));
 const { footprintsFrom } = await import(path.join(ROOT, 'src/world/setback.js'));
 const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
 const rnet = new RoadNet(streets, footprintsFrom(buildings, hash01));
-// ...and sets every footprint back behind the carriageway + sidewalk band (setback.js): sample every wall each 1 m;
-// none may stand on a carriageway, and none closer than 3 m to one (WALK_W 3.6 less simplification slack)
+// ...and sets every footprint back behind the carriageway + sidewalk band (setback.js): sample every wall each 0.5 m
+// (ends included); none may stand on a carriageway, and none inside the WALK_W sidewalk band (was: 0.1 % allowed
+// within 3 m, and 101 buildings stood 2.8-3.6 m off; now zero tolerance)
 let wallN = 0, wallRoad = 0, wallBand = 0, wallWorst = 1e9;
+const bandBld = new Set();
 for (const f of rnet.footprints) for (let i = 0; i < f.fp.length; i++) {
-  const a = f.fp[i], b = f.fp[(i + 1) % f.fp.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
-  for (let k = 0; k < n; k++) {
-    const t = (k + 0.5) / n, r = rnet.rowClearance(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+  const a = f.fp[i], b = f.fp[(i + 1) % f.fp.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5));
+  for (let k = 0; k <= n; k++) {
+    const t = k / n, r = rnet.rowClearance(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
     wallN++; wallWorst = Math.min(wallWorst, r);
-    if (r < 0) wallRoad++; else if (r < 3.0) wallBand++;
+    if (r < 0) wallRoad++; else if (r < WALK_W) { wallBand++; bandBld.add(f); }
   }
 }
 if (wallRoad) fail(`${wallRoad} building-wall samples on a carriageway (setback regressed)`);
-if (wallBand > 0.001 * wallN) fail(`${wallBand} of ${wallN} building-wall samples within 3 m of a carriageway (walls on the sidewalk band)`);
+if (wallBand) fail(`${wallBand} of ${wallN} building-wall samples (${bandBld.size} buildings) within the ${WALK_W} m sidewalk band of a carriageway (setback regressed)`);
 const { corners } = cornerKerbs(rnet);
 let cornerBad = 0, cornerWorst = 0;
 for (const c of corners) for (let k = 0; k < c.kerb.length - 1; k++) for (let a = 0; a <= 1; a += 0.2) for (let b = 0; b <= 1; b += 0.2) {
