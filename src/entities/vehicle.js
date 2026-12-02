@@ -415,8 +415,9 @@ function shadeBody(S, tris, def, box) {
  * Returns:
  *   a new geometry with the cut faces.
  */
+const RUBBER = [0.035, 0.034, 0.04], RIM = [0.36, 0.37, 0.4], HUB = [0.16, 0.165, 0.18];
 function shadeWheel(g, R) {
-  const T = 0.66, RUBBER = [0.035, 0.034, 0.04], RIM = [0.36, 0.37, 0.4], HUB = [0.16, 0.165, 0.18];
+  const T = 0.66;
   const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array;
   const oP = [], oN = [], oC = [];
   const vert = (i) => ({ p: [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], n: [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]], c: [C[i * 3], C[i * 3 + 1], C[i * 3 + 2]] });
@@ -536,27 +537,82 @@ let wheelFilter = null;
 // material with every other car, so in chase cam your rear wheels sat on the camera's sight line and were
 // dithered out completely.
 const wheelPools = new Map();
-export function syncWheels(scene, vehicles) {
+const _wSph = new THREE.Sphere(), _wM = new THREE.Matrix4();
+// Past WHEEL_LOD_D metres from the camera a wheel is ~20 px across and its 800-1,100 triangle model reads as a dark
+// tyre round a light rim, which is what the far wheel draws: a 12-sided tyre (tread + sidewalls) and a rim disc of
+// alternating light/dark sectors (spokes), 96 triangles, scaled to each model's wheel. All far wheels of every model
+// share one pool, so it adds one draw call while the per-model pools of cars only seen far away go empty.
+const WHEEL_LOD_D = 40;
+let farPool = null;
+function farWheelGeo() {
+  const N = 12, P = [], C = [], NO = [];
+  const ring = (k, r) => { const a = (k / N) * Math.PI * 2; return [Math.cos(a) * r, Math.sin(a) * r]; };
+  const tri = (a, b, c, n, col) => { for (const v of [a, b, c]) { P.push(...v); NO.push(...(n || [0, v[1], v[2]])); C.push(...col); } };
+  for (let k = 0; k < N; k++) {
+    const [y0, z0] = ring(k, 1), [y1, z1] = ring(k + 1, 1), [iy0, iz0] = ring(k, 0.66), [iy1, iz1] = ring(k + 1, 0.66);
+    // tread (radial normals: the vertex position's y, z)
+    tri([0.5, y0, z0], [-0.5, y0, z0], [-0.5, y1, z1], null, RUBBER);
+    tri([0.5, y0, z0], [-0.5, y1, z1], [0.5, y1, z1], null, RUBBER);
+    for (const sx of [1, -1]) {
+      const x = 0.5 * sx, n = [sx, 0, 0];
+      // winding faces +x on the outer face; mirrored for the inner face
+      const f = (a, b, c, col) => (sx > 0 ? tri(a, b, c, n, col) : tri(a, c, b, n, col));
+      f([x, y0, z0], [x, y1, z1], [x, iy1, iz1], RUBBER); // sidewall
+      f([x, y0, z0], [x, iy1, iz1], [x, iy0, iz0], RUBBER);
+      f([x, 0, 0], [x, iy0, iz0], [x, iy1, iz1], k % 2 ? HUB : RIM); // rim sector: spokes
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(NO, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  g.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3), 1));
+  return g;
+}
+// The far wheel's fit to a model's wheel: axle-centre offset, width and radius from the detailed wheel's box.
+function farWheelFit(tpl) {
+  if (!tpl.farFit) {
+    const b = new THREE.Box3().setFromBufferAttribute(tpl.wheelGeo.attributes.position);
+    const R = Math.max(-b.min.y, b.max.y, -b.min.z, b.max.z);
+    tpl.farFit = new THREE.Matrix4().makeTranslation((b.min.x + b.max.x) / 2, 0, 0).scale(new THREE.Vector3(b.max.x - b.min.x, R, R));
+  }
+  return tpl.farFit;
+}
+function wheelPool(geo, n) {
+  const im = new THREE.InstancedMesh(geo, carMaterial(0x2A2638), n);
+  im.geometry.setAttribute('aNoFade', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
+  im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
+  return { im, n: 0, max: n, noFade: im.geometry.attributes.aNoFade };
+}
+// frustum, camPos (the camera's, this frame): wheels of a car out of view are left out, as its body is (the pools
+// are frustumCulled = false, so every wheel in the city was drawn), and wheels past WHEEL_LOD_D use the far pool.
+export function syncWheels(scene, vehicles, frustum = null, camPos = null) {
+  if (!farPool) { farPool = wheelPool(farWheelGeo(), 400); scene.add(farPool.im); }
+  farPool.n = 0;
   for (const p of wheelPools.values()) p.n = 0;
   for (const v of vehicles) {
     let p = wheelPools.get(v.kind);
-    if (!p) {
-      const im = new THREE.InstancedMesh(v.tpl.wheelGeo, carMaterial(0x2A2638), 160);
-      im.geometry.setAttribute('aNoFade', new THREE.InstancedBufferAttribute(new Float32Array(160), 1));
-      im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
-      scene.add(im);
-      p = { im, n: 0, noFade: im.geometry.attributes.aNoFade }; wheelPools.set(v.kind, p);
-    }
+    if (!p) { p = wheelPool(v.tpl.wheelGeo, 160); scene.add(p.im); wheelPools.set(v.kind, p); }
     if (!v.group.visible) continue;
+    v.group.updateWorldMatrix(true, false);
+    if (frustum) {
+      const g = v.tpl.bodyGeo;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      _wSph.copy(g.boundingSphere).applyMatrix4(v.group.matrixWorld);
+      _wSph.radius += 0.6; // wheels poke out of the body's sphere on long, low models
+      if (!frustum.intersectsSphere(_wSph)) continue;
+    }
     const nf = v.mat.userData.uFadeOff.value > 0.5 ? 1 : 0;
+    const far = camPos && !nf && v.group.position.distanceTo(camPos) > WHEEL_LOD_D;
+    const q = far ? farPool : p;
     for (const w of v.wheels) {
-      if (p.n >= 160) break;
+      if (q.n >= q.max) break;
       w.mark.updateWorldMatrix(true, false);
-      p.noFade.array[p.n] = nf;
-      p.im.setMatrixAt(p.n++, w.mark.matrixWorld);
+      q.noFade.array[q.n] = nf;
+      q.im.setMatrixAt(q.n++, far ? _wM.multiplyMatrices(w.mark.matrixWorld, farWheelFit(v.tpl)) : w.mark.matrixWorld);
     }
   }
-  for (const p of wheelPools.values()) { p.im.count = p.n; p.im.visible = p.n > 0; p.im.instanceMatrix.needsUpdate = true; p.noFade.needsUpdate = true; }
+  for (const p of [farPool, ...wheelPools.values()]) { p.im.count = p.n; p.im.visible = p.n > 0; p.im.instanceMatrix.needsUpdate = true; p.noFade.needsUpdate = true; }
 }
 export class Vehicle {
   // y: the street height there when known (lane poses carry it). The ground ray then starts just above the street,

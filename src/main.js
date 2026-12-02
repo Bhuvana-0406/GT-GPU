@@ -272,7 +272,7 @@ renderer.setAnimationLoop(() => {
   sunV.copy(sky.sunDir).transformDirection(camera.matrixWorldInverse);
   SUN_VIEW.value.copy(sunV);
   game.feedback.frame(dt);
-  syncWheels(scene, game.vehicles);
+  syncWheels(scene, game.vehicles, frustum, camera.position);
   syncContactShadows(scene, focus);
   renderer.info.reset();
   composer.render();

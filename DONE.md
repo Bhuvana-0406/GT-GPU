@@ -1145,6 +1145,27 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
 - Files: src/entities/vehicle.js (hold flag in the brake branch, brake light), src/systems/traffic.js (hold/creep,
   stop line), src/systems/telemetry.js (HOLD audit).
 
+## Triangle budget: far crowd bodies, far wheels, nothing drawn behind the camera
+- **Wheels** (src/entities/vehicle.js syncWheels): the per-model instanced wheel pools were frustumCulled = false,
+  so every wheel in the city was drawn. Cars whose body sphere is outside the camera frustum now add no wheels, and
+  wheels more than 40 m from the camera go to one shared far pool: a 96-triangle 12-sided dark tyre round a rim
+  disc of alternating light/dark sectors (spokes), fitted to each model's wheel box. Near wheels (the rubber/rim
+  split model) and the car you drive are unchanged.
+- **Crowd bodies** (src/core/decimate.js, Avatar.create crowd, Peds.render): past 22 m from the camera (2 m
+  hysteresis) a crowd person's body and head use a decimated copy made once per body type: vertex clustering in
+  which every output vertex copies a real one (position + skin weights from the cluster's representative, so it
+  moves as one under any pose; UV/normal per UV chart so seams stay sharp; open-edge vertices locked so head and
+  body still meet). Bodies 3.7-5.2k -> 1.5-2.1k, heads 2.7-3.8k -> 1.1-1.5k triangles; same textures and
+  materials; hair cards untouched. Crowd skinned meshes also get a padded (x1.6) bind-pose culling sphere instead
+  of frustumCulled = false.
+- **Measured** (cold load, test mode, 8 s settle + click + 3 s + 6 s more, fully streamed at 59.9 fps, then key 0;
+  current main incl. the traffic-hold merge, applied on top for measurement): main 8 runs 755k / 783k / 821k
+  triangles (min / median / max), 287-311 draw calls; this branch 16 runs 589k / 629k / 660k, 273-288 draw calls,
+  textures 56 both. Hide-and-rerender probe: instanced wheels 46-57k -> 9k, crowd body + head 166-186k -> ~108k.
+  Same-frame A/B (bodies forced far vs near): no difference at 14-22 m.
+- **Tried and dropped:** a far car body from the same decimator: at 25 m the ambulance livery stripe went jagged and
+  windows showed slivers.
+
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
   foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.

@@ -5,8 +5,13 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadGLTF } from '../core/assets.js';
 import { toonify } from '../core/toon.js';
 import { retargetFor } from './retarget.js';
+import { decimateSkinned } from '../core/decimate.js';
 
 const templates = new Map();
+// bind-pose bounding sphere x this = the culling sphere of a crowd body (Avatar.create crowd)
+const CULL_PAD = 1.6;
+// far body and head (Avatar.setFar): this share of the triangles (Rocketbox body 3.7-4.8k, head 3.0-3.6k)
+const FAR_RATIO = 0.4;
 const motionCache = new Map();
 
 function loadMotion(name) {
@@ -115,7 +120,10 @@ export class Avatar {
     for (const m of mats) m.dispose();
   }
 
-  static async create(id, { tint = null, castShadow = true } = {}) {
+  // crowd: let three.js frustum-cull the skinned meshes; their bounding sphere is the bind-pose one, padded so a
+  // stride, a waved arm or a body pitched flat by a hit reaction stays inside it (they were drawn even behind the
+  // camera). And a far geometry for body and head (setFar), made once per body type.
+  static async create(id, { tint = null, castShadow = true, crowd = false } = {}) {
     const tpl = await loadTemplate(id);
     const a = new Avatar();
     a.id = id;
@@ -123,6 +131,7 @@ export class Avatar {
     a.rt = tpl.rt;
     a.bones = {};
     const matCache = new Map();
+    const skinned = [];
     a.root.traverse((o) => {
       if (o.isBone || o.name.startsWith('Bip01')) a.bones[o.name] = o;
       if (o.isMesh) {
@@ -139,9 +148,26 @@ export class Avatar {
         o.castShadow = castShadow;
         o.receiveShadow = true;
         o.frustumCulled = false;
-        if (o.isSkinnedMesh) o.userData.isAvatar = true;
+        if (o.isSkinnedMesh) { o.userData.isAvatar = true; skinned.push(o); }
       }
     });
+    a.lodMeshes = [];
+    if (crowd && skinned.length) {
+      // body, head and hair are primitives of one mesh (same frame): all use the largest (body) sphere, so a
+      // person is always drawn or culled whole
+      for (const o of skinned) if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const big = skinned.reduce((m, o) => (o.geometry.boundingSphere.radius > m.geometry.boundingSphere.radius ? o : m));
+      const sph = big.geometry.boundingSphere.clone();
+      sph.radius *= CULL_PAD;
+      for (const o of skinned) { o.boundingSphere = sph; o.frustumCulled = true; }
+      for (const o of skinned) {
+        if (o.material.name.toLowerCase().includes('opacity')) continue; // hair cards: few triangles, alpha-tested
+        const g = o.geometry;
+        if (!g.userData.far) g.userData.far = decimateSkinned(g, FAR_RATIO);
+        a.lodMeshes.push({ o, near: g, far: g.userData.far });
+      }
+    }
+    a.far = false;
     // uniform bone scales
     for (const b of Object.values(a.bones)) if (b.name !== 'Bip01') b.scale.set(1, 1, 1);
     a.mixer = new THREE.AnimationMixer(a.root);
@@ -154,6 +180,13 @@ export class Avatar {
     a.idle = null; a.gesture = null; a.gestureW = 0;
     a.speedW = { idle: 1, walk: 0, run: 0, sprint: 0 };
     return a;
+  }
+
+  // Body and head drawn with the far (decimated, same skin weights and UVs) geometry or the full one.
+  setFar(far) {
+    if (far === this.far) return;
+    this.far = far;
+    for (const l of this.lodMeshes) l.o.geometry = far ? l.far : l.near;
   }
 
   async setIdle(motionName) {
