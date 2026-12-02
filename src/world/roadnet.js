@@ -198,10 +198,13 @@ export class RoadNet {
     if (e.oneway) { const lw = Math.min(LANE_W, e.width / e.lanes); const o = (k + 0.5 - e.lanes / 2) * lw; return Math.max(-(e.half - 1.7), Math.min(e.half - 1.7, o)) * dir; }
     const per = Math.max(1, Math.floor(e.lanes / 2));
     const lw = Math.min(3.0, e.half / per);
-    // keep the kerbside lane's car edge >= ~0.6 m off the kerb (a 2.1 m car in a 2.5 m lane left 0.2 m). The limit
-    // wins on a narrowed street (half 1.8-3.4): there the old `max(lw / 2, half - 1.7)` floor put a 2.1 m car's
-    // right wheels past the kerb line down a one-lane-per-way ramp, and a turn into it cut the corner kerb.
-    return Math.min((k + 0.5) * lw, Math.max(0.2, e.half - 1.7));
+    // keep the kerbside lane's car edge >= ~0.6 m off the kerb (a 2.1 m car in a 2.5 m lane left 0.2 m), but never
+    // push it over the centreline: the floor is the lane centre, at most 1.15 m out (car half-width 1.05 + 0.1), so
+    // on a narrowed street (half 2.3-3.4) the car keeps to its own side. A bare `max(0.2, half - 1.7)` put lane
+    // centres 0.85 m out on half-2.55 streets (Mission, 2nd): the cars overlapped the centreline by 0.2 m and
+    // oncoming traffic clipped head-on (idle audit: 0 -> 1-2 crashes a minute). Below half 2.3 two cars can't pass
+    // anyway: the lane centre splits the margin, and RoadNet.turnClear withholds the turns that would cut a kerb.
+    return Math.min((k + 0.5) * lw, Math.max(Math.min(lw * 0.5, 1.15), e.half - 1.7));
   }
   lanesFor(e, dir) { if (e.oneway) return dir > 0 ? e.lanes : 0; return Math.max(1, Math.floor(e.lanes / 2)); }
 
