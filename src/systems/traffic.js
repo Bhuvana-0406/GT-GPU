@@ -389,8 +389,21 @@ export class Traffic {
     if (blockD < 22) target = Math.min(target, Math.max(0, (blockD - 7) * 0.7));
     ai.tgt = target; // telemetry: the speed it's aiming for
     const dv = target - speed;
-    v.ctrl.throttle = dv > 0.3 ? clamp(dv / 4, 0.15, 0.7) : 0;
-    v.ctrl.brake = dv < -1 ? clamp(-dv / 5, 0.2, 1) : 0;
+    // Stopped (or stopping) for something: settle and stay put on a holding brake. Hysteresis: once held, it moves
+    // again only when the gap ahead has opened ~1.4 m (target > 1 m/s), so a queue inches up in steps instead of
+    // twitching on every few centimetres the leader rolls.
+    ai.holding = ai.holding ? target < 1 : target < 0.4 && speed < 1.5;
+    if (ai.holding) {
+      v.ctrl.throttle = 0;
+      // gentle while still rolling (a hard bite at 1 m/s pitches the body and rocks it back), firm once at rest
+      v.ctrl.brake = speed > 0.3 ? 0.12 : 0.3;
+    } else {
+      // pulling away from rest (the leader cleared): throttle ramps in over ~0.4 s, no lurch into the gap
+      const thr = dv > 0.3 ? clamp(dv / 4, 0.15, 0.7) : 0;
+      v.ctrl.throttle = Math.min(thr, v.ctrl.throttle + 1.5 * dt);
+      v.ctrl.brake = dv < -1 ? clamp(-dv / 5, 0.2, 1) : 0;
+    }
+    v.ctrl.hold = true; // traffic never reverses: the brake is a brake at any speed (see Vehicle.fixedUpdate)
     v.ctrl.drift = false;
     ai.blockT = speed < 0.3 && blockD > 22 ? ai.blockT + dt : 0;
     // stall clock: time without progress for ANY reason (stuck leader, queued behind one, mutual block at a junction)
