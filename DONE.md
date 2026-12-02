@@ -541,8 +541,50 @@ player had to guess which corner breaks line of sight.
 - **Budget (cold-load spawn view, self-test key 0), main 9b58379 vs this branch:** draw calls 250 / 254 / 275 vs
   277 / 278, triangles 551k / 611k / 614k vs 590k / 617k, asset textures 56 vs 56. The spread is traffic and people
   in view; the change adds no meshes, materials or textures (bubbles are DOM; emotion clips are animation-only GLBs).
+## Series A opposition: the poaching van (box it in)
+- Series A now pushes back. The moment Dr. Ada Doom agrees to join, a rival lab's poaching van (the brief's poacher
+  recruiters / poaching vans) pulls up at her kerb; she gets in for the perk ("free kombucha and a closed-source
+  hug") and it drives her to its offer-signing, a ring-marked junction 340-520 m of road away. The verb is the
+  **box-in**, not a ram and not E-to-talk: get a car in front of the van in its lane and hold it stopped for 2.5 s.
+  The van's own LaneAI brakes for whatever sits on its lane path; the gauge (`BOXED IN 0-100 %` on the objective
+  line) fills only while the thing it stopped for is your car, and drains once it rolls again. It floors it (15 m/s
+  vs 12.5) once you're within 30 m. Ramming it only earns a hint toast ("RAMMING WON'T STOP IT"); knocking it over
+  (on its side > 2 s) also frees her ("VAN WRECKED").
+- Win: Ada steps out on the kerb beside the van, +$150,000, the van leaves as ordinary traffic, story goes on to the
+  rack lift. Lose: the van reaches the signing, she signs, -$25,000 recruiter fee, and the next rival poaches her at
+  the door: the same van leaves for a new signing (ClosedAI -> MisAnthropic -> ShallowBrain -> Ask Jeeves -> ...),
+  so the chase continues instead of resetting the story.
+- Route: the van steers with a road network that answers `nextEdge` with the exit on the shortest legal route to
+  the signing (one Dijkstra per signing over the drivable graph); everything else is the stock LaneAI (junction
+  right of way, lane path, braking). Stuck on geometry 6 s with nothing ahead and out of sight, it is put back in
+  its lane 6 m on (measured once: wedged on a bend of Main St 745 m from the player; traffic recycles the same way).
+- Ada now waits on a street a van can drive away along: the data center's own stub of Spear St is a one-way dead
+  end (`traps()`), so spawnDoomer takes the nearest edge >= 40 m with an open direction (Main St, 77 m from the
+  data center), on the kerb right of that direction. The rack stays 6 m along from her.
+- Stage ladder fixed: Demo Day now closes the Series A (`SERIES A` toast), so the rack delivery reaches `IPO`
+  (before, the stage only ever advanced twice and the IPO toast read "STAGE: SERIES A").
+- Test keys (test mode, positions only): `O` story at Ada joined, van starting 40 m before her, founder in the
+  parked car beside/behind it (chase it yourself); `I` the same with the car already standing in the van's lane
+  30 m past Ada. POACH lines on the error console trace the beat.
+- Measured (scripted, `tools/screenshot --test`): `I`: van stops at Ada, she gets in (t 7 s, route to the ClosedAI
+  signing 528 m), it drives into the car's lane, stops 8.9 m behind it (blockBy `parked` = the player's car), gauge
+  0.3 -> 2.5 s, step -> `rack`, cash 1,200 -> 151,200, Ada back on the kerb. `O` with no input: pickup at t 6-9 s,
+  van averages ~8 m/s (junction waits included), reaches the ClosedAI signing at t ~60-67 s, rival -> MisAnthropic,
+  new signing 466 m away, fee taken; 0 page errors. An earlier run before the unstick rule: the MisAnthropic van
+  wedged at (228, -722) for good (the reason for it). Pre-pickup block (car parked ahead of Ada) also wins.
+- Budget: nothing is created at load (the van, its marker and the signing ring exist only during the beat), so the
+  spawn view is unchanged. Spawn view self-test (key 0, cold load, 3 runs each, values via a temporary console.error
+  in selftest.js, reverted): main 9b58379 289 / 252 / 304 draw calls, 689 k / 562 k / - triangles, 56 asset
+  textures; this branch 278 / 270 / 304 draw calls, 668 k / 644 k / 651 k triangles, 56 asset textures. Delta 0
+  (traffic/ped variance; the 304 `budget_draw_calls` flake shows on both). During the beat: one van (the existing
+  `van` kind, no new textures) + one MeshBasic marker + the 2-mesh signing ring: +0 textures, ~+4-6 draw calls.
+>>>>>>> worktree-agent-abcea38c6d51d68ba
 
 ## Known gaps
+- Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
+  foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
+  Right behind the van, the chase camera can sit inside its body (no occluder fade for vehicles). "Ask Jeeves" is
+  the user's requested rival name; it was a real brand, so swap it if the no-real-companies rule is applied strictly.
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
 - Cable car shuttle is wired (`src/world/cablecar.js`); older notes saying it was not built are stale.

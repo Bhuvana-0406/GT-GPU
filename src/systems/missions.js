@@ -1,11 +1,13 @@
 // Story + mission ladder: Garage -> Seed -> Series A -> IPO. Distinct heist verbs:
-// on-foot dock grab, vehicular courier takedown (ram), timed demo-day run with a passenger, data-center rack lift.
+// on-foot dock grab, vehicular courier takedown (ram), timed demo-day run with a passenger, the Series A talent war
+// (box in a rival lab's poaching van: poach.js), data-center rack lift.
 import * as THREE from 'three';
 import { NPC, Loot, makeMarker } from '../entities/npc.js';
 import { input } from '../core/input.js';
 import { groundY } from '../core/physics.js';
 import { Vehicle } from '../entities/vehicle.js';
 import { LaneAI } from './traffic.js';
+import { Poach, BOX_TIME } from './poach.js';
 
 export const CAST = {
   vc: { name: 'Vance Capitale · VC', avatar: 'business-male-01', idle: 'm-idle-neutral-03', talk: 'm-gestic-talk-neutral-02', color: '#3EE6FF' },
@@ -98,6 +100,7 @@ export class Missions {
       talkHype: () => { this.npcs.hype.marker.visible = true; this.target = this.npcs.hype.pos; return ['Talk to Blaze the hype beast', 'He wants a ride'] },
       demoDay: () => { this.zone = this.makeZone(this.demo, 0xFF5A5F); this.target = this.demo; return ['Drive Blaze to Demo Day', 'Beat the clock'] },
       talkRecruiter: () => { this.npcs.recruiter.marker.visible = true; this.target = this.npcs.recruiter.pos; return ['Meet the poacher recruiter', 'Series A needs talent'] },
+      poach: () => { this.target = this.poach.van ? this.poach.van.curP : null; return [`Stop the ${this.poach.rivalDef.name} poaching van`, 'Get <b>in front</b> of it in its lane and box it in']; },
       talkDoomer: () => { this.npcs.doomer.marker.visible = true; this.target = this.npcs.doomer.pos; return ['Poach Dr. Ada Doom', 'Find her outside the lab'] },
       rack: () => { this.target = this.rackLoot.pos; return ['Lift a GPU from the data-center rack', 'Alarm trips on grab'] },
       deliver3: () => { this.hqMarker.visible = true; this.target = this.hq; return ['Get the rack GPU to HQ', 'Then ring the IPO bell'] },
@@ -147,6 +150,8 @@ export class Missions {
       this.g.heat.add(0.6);
       if (this.rams >= 3) this.dropCrate();
     }
+    const pv = this.poach && this.poach.van;
+    if (this.step === 'poach' && pv && pc && ((a === pc && b === pv) || (b === pc && a === pv)) && force > 0) this.poach.onHit();
   }
 
   async dropCrate() {
@@ -336,6 +341,7 @@ export class Missions {
         this.crew.push('Blaze'); g.heat.drainMul = 1.6;
         g.events.emit('toast', 'BLAZE JOINED THE CREW', 'Heat now drains faster');
         this.npcs.hype.group.visible = true; this.npcs.hype.group.position.set(this.hq.x - 3, this.npcs.hype.group.position.y, this.hq.z + 4);
+        this.advanceStage(); // Demo Day closes the Series A (the IPO is the next stage up, at the rack delivery)
         this.setStep('talkRecruiter');
       } else if (this.demoT <= 0) {
         g.events.emit('toast', 'TOO LATE', 'Blaze is livetweeting your failure'); this.demoT = 95; this.npcs.hype.group.visible = true; this.setStep('talkHype');
@@ -353,9 +359,47 @@ export class Missions {
       if (input.hit('KeyE')) this.say(this.npcs.doomer, [
         ['Dr. Ada Doom', 'Let me guess. You want to "move fast". Everyone wants to move fast. Nobody wants to move <i>carefully</i>.'],
         ['You', 'We\'ll have an off switch. A big red one. Possibly two.'],
-        ['Dr. Ada Doom', '…Fine. But first we need compute. That rack inside has a spare card. Grab it and I\'ll write the safety memo.', 'deal'],
-      ], () => { this.crew.push('Ada'); this.setStep('rack'); });
+        ['Dr. Ada Doom', '…Fine. But first we need compute. That rack inside has a spare card. Grab it and I\'ll write the safety memo.'],
+        ['Dr. Ada Doom', 'Oh no. ClosedAI just texted. MisAnthropic, ShallowBrain and Ask Jeeves are on hold. Their van is <i>here</i>.'],
+        ['Dr. Ada Doom', 'I\'m weak. If they offer kombucha, I\'m getting in. Box that van in before it reaches their signing.', 'not on my cap table'],
+      ], async () => {
+        this.crew.push('Ada');
+        this.poach = this.poach || new Poach(this);
+        if (await this.poach.start()) this.setStep('poach'); else this.setStep('rack');
+      });
     }
+    if (st === 'poach') this.updatePoach(dt);
+  }
+
+  // Series A talent war (poach.js): the box-in gauge on the objective line, and what winning or losing her costs.
+  updatePoach(dt) {
+    const g = this.g, P = this.poach, res = P.update(dt);
+    if (P.van) this.target = P.van.curP;
+    if (res === 'won') {
+      const ada = this.npcs.doomer, was = P.adaIn, R = P.rivalDef;
+      P.release();
+      g.audio && g.audio.play('chime', 0.8, 1.1); g.rig.shake(0.2, 0.25);
+      this.addCash(150000, `Ada stays · ${R.name} offer void: $150,000`);
+      const wrecked = P.wrecked;
+      setTimeout(() => g.events.emit('toast', wrecked ? 'VAN WRECKED' : 'VAN BOXED IN', wrecked ? '“I\'m fine. The kombucha didn\'t make it.” — Ada' : was ? '“They promised equity in a vibe. I almost signed.” — Ada' : '“I wasn\'t going to get in. Probably.” — Ada'), 1800);
+      this.setStep('rack');
+      return;
+    }
+    if (res === 'signed') {
+      const fee = Math.min(this.cash, 25000);
+      this.cash -= fee;
+      const { old, R } = P.nextRival();
+      g.audio && g.audio.play('err', 0.8);
+      g.events.emit('toast', `ADA SIGNED WITH ${old.name.toUpperCase()}`, `…and ${R.name} poached her at the door. -$${fee.toLocaleString('en-US')} recruiter fee`);
+    }
+    if (!P.van) return;
+    const R = P.rivalDef, car = g.player.car;
+    const pct = Math.round((100 * P.box) / BOX_TIME);
+    this.objText = `Stop the ${R.name} poaching van`;
+    this.objSub = !P.adaIn ? 'It\'s pulling up for Ada — <b>block its lane</b> before she gets in'
+      : !car ? 'Get in a car (<b>F</b>) · it\'s taking Ada to their signing'
+        : P.box > 0 ? `BOXED IN <span class="num">${pct}%</span> — hold it there`
+          : `Get <b>in front</b> of it in its lane and stop · signing in <span class="num">${Math.round(P.distLeft())}</span> m`;
   }
 
   pickDemo() {
@@ -375,9 +419,27 @@ export class Missions {
     const g = this.g, fp = g.city.footprints;
     const dc = fp.filter((f) => f.type === 'data_center');
     const b = dc.length ? dc[0] : fp[Math.floor(fp.length / 2)];
-    const w = g.net.nearestEdge(b.cx, b.cz, 150);
+    // Ada waits on a street a van can drive away along (the data center's own stub of Spear St is a one-way dead end,
+    // which the Series A poaching van could only stop at): the nearest edge >= 40 m with a direction traffic may take,
+    // on the kerb to the right of that direction (where the van pulls up), clear of the junction boxes at its ends.
+    const net = g.net, traps = net.traps();
+    let w = null, bd = 150, side = 0;
+    for (const e of net.edges) {
+      if (e.len < 40) continue;
+      const open = (e.oneway ? [1] : [1, -1]).find((d) => !traps.has(`${e.id}:${d}`));
+      if (!open) continue;
+      const pr = net.project(e, b.cx, b.cz);
+      if (pr.d >= bd) continue;
+      const q = net.sample(e, Math.min(Math.max(pr.s, 14), e.len - 14), {});
+      bd = pr.d; w = { e, qx: q.x, qz: q.z, dx: q.dx, dz: q.dz }; side = open;
+    }
+    if (!w) { w = net.nearestEdge(b.cx, b.cz, 150); side = w ? Math.sign((b.cx - w.qx) * -w.dz + (b.cz - w.qz) * w.dx) || 1 : 1; }
     let px = w ? w.qx : b.cx, pz = w ? w.qz : b.cz;
-    if (w) { const sgn = Math.sign((b.cx - w.qx) * -w.dz + (b.cz - w.qz) * w.dx) || 1; px += -w.dz * sgn * (w.e.half + 2.2); pz += w.dx * sgn * (w.e.half + 2.2); }
+    if (w) {
+      const off = w.e.half + 2.2;
+      if (net.insideBuilding(px - w.dz * side * off, pz + w.dx * side * off, 0.6)) side = -side;
+      px += -w.dz * side * off; pz += w.dx * side * off;
+    }
     this.npcs.doomer = await NPC.create(g.scene, CAST.doomer, px, pz, 0);
     const rx = px + (w ? w.dx * 6 : 3), rz = pz + (w ? w.dz * 6 : 3);
     this.rackLoot = await Loot.create(g.scene, rx, rz, { pallet: true });

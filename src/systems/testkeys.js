@@ -4,6 +4,7 @@ import { input } from '../core/input.js';
 import { groundY } from '../core/physics.js';
 import { pedRegionAt } from '../world/pednav.js';
 import { Vehicle } from '../entities/vehicle.js';
+import { Poach } from './poach.js';
 
 export function setupTestKeys(game) {
   const net = game.net;
@@ -93,6 +94,51 @@ export function setupTestKeys(game) {
       game.founder.teleport(h.x + 2, groundY(h.x + 2, h.z) ?? h.y, h.z, 0);
       M.setStep('talkHype');
       log('4 demo day');
+    }
+    if (code === 'KeyO' || code === 'KeyI') {
+      // Series A talent war: Ada just joined (story jumped past the recruiter talk), the poaching van is starting 40 m
+      // back down her street. O: the founder sits in the parked car 14 m behind the van in its lane (beside it if the
+      // street is too short), facing the way it goes — the player still has to get past it and block it. I: the car
+      // already stands in the van's lane 30 m past Ada, as if the player had got ahead (the van picks her up, then
+      // meets the car). Positions only: the van's AI, the box-in gauge and the signing are untouched.
+      const M = game.missions;
+      M.stage = Math.max(M.stage, 2); M.showCrew();
+      if (!M.npcs.doomer) await M.spawnDoomer();
+      if (!M.crew.includes('Ada')) M.crew.push('Ada');
+      M.npcs.doomer.group.visible = true;
+      M.poach = M.poach || new Poach(M);
+      if (M.poach.van) M.poach.cleanup(true);
+      await M.poach.start();
+      M.setStep('poach');
+      const ai = M.poach.van.ai;
+      const s = ai.s - 14;
+      const p = s > 1 ? net.lanePose(ai.e, ai.dir, ai.lane, s, {}) : net.lanePose(ai.e, ai.dir, Math.max(0, ai.lane - 1), ai.s, {});
+      if (s <= 1 && !ai.e.oneway && net.lanesFor(ai.e, ai.dir) < 2) { const q = net.lanePose(ai.e, -ai.dir, 0, ai.e.len - ai.s, {}); p.x = q.x; p.z = q.z; }
+      if (code === 'KeyI') {
+        const P0 = M.poach, e = P0.adaEdge, d = P0.adaDir, a = M.npcs.doomer.pos, pr = net.project(e, a.x, a.z);
+        const sa = Math.min(e.len - 3, (d > 0 ? pr.s : e.len - pr.s) + 30);
+        const q = net.lanePose(e, d, net.lanesFor(e, d) - 1, sa, {});
+        p.x = q.x; p.z = q.z; p.fx = q.fx; p.fz = q.fz;
+      }
+      putInCar(game.parkedCar, p.x, p.z, Math.atan2(p.fx, p.fz));
+      game.rig.yaw = Math.atan2(p.fx, p.fz);
+      game.heat.heat = 0;
+      // logging only: the van's progress once a second until the beat resolves (POACH lines on the error console so
+      // the screenshot tool collects them)
+      const P = M.poach, r1 = (x) => Math.round(x * 10) / 10;
+      console.error(`POACH start ${JSON.stringify({ edge: ai.e.id, dir: ai.dir, carS: r1(s), signing: P.goal ? [r1(P.goal.x), r1(P.goal.z)] : null, reach: P.reach, vanS: r1(ai.s), len: r1(ai.e.len), route: Math.round(P.distLeft()) })}`);
+      clearInterval(game.poachLog);
+      const t0 = performance.now();
+      let last = '', n = 0;
+      game.poachLog = setInterval(() => {
+        const v = P.van, pc = game.player.car;
+        // a line on every change of state (pickup, box-in, rival, step), else every 15 s: the tool keeps few lines
+        const key = `${M.step}|${P.rival}|${P.adaIn}|${P.box > 0}`;
+        if (key === last && ++n % 15) return;
+        last = key; n = 0;
+        console.error(`POACH ${JSON.stringify({ t: r1((performance.now() - t0) / 1000), step: M.step, rival: P.rivalDef.name, adaIn: P.adaIn, van: v ? [r1(v.curP.x), r1(v.curP.z)] : null, spd: v ? r1(v.speed) : null, block: v ? v.ai.blockBy : null, dead: v ? !!v.ai.deadEnd : null, stall: v ? r1(v.ai.stallT || 0) : null, edge: v ? v.ai.e.id + ":" + v.ai.dir : null, box: r1(P.box), unstuck: P.unstuck || 0, left: v ? Math.round(P.distLeft()) : null, gap: v && pc ? r1(Math.hypot(pc.curP.x - v.curP.x, pc.curP.z - v.curP.z)) : null, cash: M.cash })}`);
+        if (M.step !== 'poach') clearInterval(game.poachLog);
+      }, 1000);
     }
     if (code === 'Digit5') {
       // pedestrian strike setup: in the parked car on the long 2nd Street straight, three people standing in its lane
