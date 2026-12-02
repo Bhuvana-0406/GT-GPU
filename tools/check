@@ -198,7 +198,7 @@ else {
 }
 
 // 5. no real people/companies/products/apps in visible text (string literals, not asset paths)
-const BANNED = ['nvidia', 'openai', 'google', 'apple', 'tesla', 'waymo', 'uber', 'lyft', 'twitter', 'facebook', 'instagram', 'tiktok', 'microsoft', 'amazon', 'salesforce', 'anthropic', 'chatgpt', 'gpt-4', 'claude', 'gemini', 'llama', 'elon', 'musk', 'altman', 'zuckerberg', 'bezos', 'jensen', 'h100', 'a100', 'b200', 'geforce', 'rtx', 'hopper', 'blackwell', 'cuda', 'golden gate', 'transamerica', 'sutro', 'moscone', 'bay bridge', 'ferry building', 'coit', 'linkedin', 'reddit', 'youtube', 'discord', 'slack', 'cruise', 'zoox', 'y combinator', 'sequoia', 'a16z', 'andreessen', 'wells fargo', 'starbucks'];
+const BANNED = ['nvidia', 'openai', 'google', 'apple', 'tesla', 'waymo', 'uber', 'lyft', 'twitter', 'facebook', 'instagram', 'tiktok', 'microsoft', 'amazon', 'salesforce', 'anthropic', 'chatgpt', 'gpt-4', 'claude', 'gemini', 'llama', 'elon', 'musk', 'altman', 'zuckerberg', 'bezos', 'jensen', 'h100', 'a100', 'b200', 'geforce', 'rtx', 'hopper', 'blackwell', 'cuda', 'golden gate', 'transamerica', 'sutro', 'moscone', 'bay bridge', 'ferry building', 'coit', 'linkedin', 'reddit', 'youtube', 'discord', 'slack', 'cruise', 'zoox', 'y combinator', 'sequoia', 'a16z', 'andreessen', 'wells fargo', 'starbucks', 'jeeves', 'perplexity'];
 for (const [f, s] of Object.entries(src)) {
   if (f.endsWith('.css')) continue;
   for (const m of s.matchAll(/(['"`])((?:\\.|(?!\1).)*?)\1/g)) {

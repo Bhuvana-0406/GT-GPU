@@ -552,7 +552,7 @@ player had to guess which corner breaks line of sight.
   (on its side > 2 s) also frees her ("VAN WRECKED").
 - Win: Ada steps out on the kerb beside the van, +$150,000, the van leaves as ordinary traffic, story goes on to the
   rack lift. Lose: the van reaches the signing, she signs, -$25,000 recruiter fee, and the next rival poaches her at
-  the door: the same van leaves for a new signing (ClosedAI -> MisAnthropic -> ShallowBrain -> Ask Jeeves -> ...),
+  the door: the same van leaves for a new signing (ClosedAI -> MisAnthropic -> ShallowBrain -> Hallucinity -> ...),
   so the chase continues instead of resetting the story.
 - Route: the van steers with a road network that answers `nextEdge` with the exit on the shortest legal route to
   the signing (one Dijkstra per signing over the drivable graph); everything else is the stock LaneAI (junction
