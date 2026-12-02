@@ -13,7 +13,8 @@
 // standing + 0.5 s (flicker: up-down-up), steps not grounded, steps pressed on a near-vertical face, and a drop —
 // feet more than 4 cm off the ground under the centre after standing on the other level, while still over it.
 
-// Kerb step-up for the pedestrian controller (Ped.fixedUpdate), the one step path on top of the KCC's autostep.
+// Kerb step-up for the pedestrian controller (Ped.fixedUpdate) and for the founder riding a bike or scooter
+// (Ride.step, same capsule size), the one step path on top of the KCC's autostep.
 //
 // The capsule (radius 0.3 m) can't stand on a 0.15 m kerb until its centre is over the slab: its round foot meets
 // the kerb corner 0.26 m short of the face. The old step lifted it 0.18 m in one move at first contact with its
@@ -37,8 +38,10 @@ const out = { y: 0, mx: 0, mz: 0 };
  * The kerb step for one fixed step of walker p at body (x, z), feet p.cur.y, wanting to move (mx, mz).
  * Returns null when not stepping (the caller applies gravity as usual), else { y, mx, mz } for the KCC (a reused
  * object): the vertical move and the (possibly nudged) horizontal move. Sets p.kstep while stepping and p.vy.
+ * offKerb: riding a kerb edge, a move leaving it more steeply than this (cosine to the kerb's inward normal) is
+ * stepping down off it, not onto it (walkers -0.34: 20 deg; a rider rolling off at a shallow angle passes -0.05).
  */
-export function kerbStepMove(p, x, z, mx, mz, dt, groundY) {
+export function kerbStepMove(p, x, z, mx, mz, dt, groundY, offKerb = -0.34) {
   const feet = p.cur.y, ml = Math.hypot(mx, mz);
   let k = p.kstep;
   out.mx = mx; out.mz = mz;
@@ -71,7 +74,7 @@ export function kerbStepMove(p, x, z, mx, mz, dt, groundY) {
     const hl = Math.hypot(hx, hz);
     // (not while stepping down off it: walking away from it at > 20 deg to the kerb line, the capsule rolls off the
     // corner in a few tenths of a second)
-    if (hl > 0.05 && (ml < 1e-6 || (mx * hx + mz * hz) / (ml * hl) > -0.34)) {
+    if (hl > 0.05 && (ml < 1e-6 || (mx * hx + mz * hz) / (ml * hl) > offKerb)) {
       hx /= hl; hz /= hl;
       const a = groundY(x + hx * 0.35, z + hz * 0.35, feet + 0.4, 0.8);
       if (a !== null && Math.abs(a - feet) < 0.05) {
@@ -84,8 +87,10 @@ export function kerbStepMove(p, x, z, mx, mz, dt, groundY) {
   if (ml > 1e-6) {
     // seen: the walk 0.45 m on is a step up, and the rise is abrupt (> 0.06 m within 0.15 m: steeper than 21 deg,
     // which no street or ramp is) — a kerb face, not a hill
-    const fx = mx / ml, fz = mz / ml;
-    const g3 = groundY(x + fx * STEP.probe, z + fz * STEP.probe, feet + 0.45, 0.9);
+    // (looking further at speed: a rider covers 0.14 m a step, and the lift must land before the capsule's round
+    // foot meets the corner 0.26 m short of the face; at walking pace this stays 0.45 m)
+    const fx = mx / ml, fz = mz / ml, probe = Math.max(STEP.probe, 0.3 + 2 * ml);
+    const g3 = groundY(x + fx * probe, z + fz * probe, feet + 0.45, 0.9);
     if (g3 !== null && g3 - feet > STEP.min && g3 - feet <= STEP.max) {
       const g1 = groundY(x + fx * 0.15, z + fz * 0.15, feet + 0.45, 0.9), g2 = groundY(x + fx * 0.3, z + fz * 0.3, feet + 0.45, 0.9);
       const a = g1 ?? feet, b = g2 ?? a;
