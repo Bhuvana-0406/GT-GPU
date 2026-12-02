@@ -7,7 +7,9 @@ import { angDiff, clamp } from '../utils/math.js';
 import { DrivePath } from './drivepath.js';
 
 const PAINTS = [0xE84A5F, 0x5B8DEF, 0xF2C14E, 0x2EC4B6, 0xF7F3E8, 0x9B6BFF, 0x3A3A55, 0xFF8FA3, 0x7FD1AE];
-const KINDS = ['taxi', 'suv', 'van', 'taxi', 'suv', 'compact'];
+// Fleet mix (weights by repetition): robotaxis and SUVs stay the most common, with vans, a cab, minis, classic
+// sedans and muscle cars, and the odd ambulance. Each kind on screen costs one instanced wheel draw call.
+const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle', 'vintage', 'cab', 'mini', 'muscle', 'cab', 'ambulance'];
 const _p = {};
 let nextPrio = 0; // per-car right-of-way rank for mutual blocks (lower goes first); fixed for the car's lifetime
 

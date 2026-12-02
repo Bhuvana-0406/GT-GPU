@@ -50,7 +50,8 @@ export function buildCableCar(game, edge, startS, spanBack, spanAhead) {
   phys.world.createCollider(R.ColliderDesc.cuboid(1.25, 1.4, 4.3).setTranslation(0, 1.6, 0).setCollisionGroups(groups(G.CAR, ALL)), body);
   // runs in the oncoming lane (toward the hero camera), from `spanAhead` m ahead to `spanBack` m behind the start
   const dir = edge.oneway ? 1 : -1;
-  const tram = { group, body, s: 0, speed: 0, curP: new THREE.Vector3(), heading: () => tram.yaw, yaw: 0, isTram: true, bellT: 0 };
+  // tpl.size: its footprint with the running boards, so Peds.hitCheck strikes people with it like any car (feedback.js)
+  const tram = { group, body, s: 0, speed: 0, curP: new THREE.Vector3(), heading: () => tram.yaw, yaw: 0, isTram: true, bellT: 0, tpl: { size: new THREE.Vector3(2.9, 3.2, 8.8) } };
   const pose = {};
   // path parameter u: distance travelled along the street toward the camera, walking across edge joins by name
   function poseAt(u) {
@@ -74,6 +75,17 @@ export function buildCableCar(game, edge, startS, spanBack, spanAhead) {
       const dx = o.curP.x - tram.curP.x, dz = o.curP.z - tram.curP.z;
       const f = dx * fx + dz * fz, l = Math.abs(dx * -fz + dz * fx);
       if (f > 0 && f < 14 && l < 2.0 && Math.abs(o.speed) < 4) block = Math.min(block, f);
+    }
+    // and for people in its lane ahead, the founder on foot included (traffic cars do the same): it ran on through
+    // anyone standing on the rails, and the founder in front of it was shoved down the street along its bumper
+    const people = game.peds ? game.peds.list : [];
+    const onFoot = !game.player?.car && game.founder?.enabled;
+    for (let i = -1; i < people.length; i++) {
+      const q = i < 0 ? (onFoot ? game.founder.cur : null) : !people[i].reacting && people[i].group.visible ? people[i].cur : null;
+      if (!q) continue;
+      const dx = q.x - tram.curP.x, dz = q.z - tram.curP.z;
+      const f = dx * fx + dz * fz, l = Math.abs(dx * -fz + dz * fx);
+      if (f > 0 && f < 14 && l < 1.9) block = Math.min(block, f);
     }
     const want = block < 10 ? 0 : 5.5;
     tram.speed += Math.max(-4 * dt, Math.min(1.2 * dt, want - tram.speed));

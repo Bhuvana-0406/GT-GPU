@@ -50,7 +50,7 @@ export function wireFeedback(game) {
   const onPedHit = (v, ped, sp) => {
     game.pedHits++;
     const lv = v.body.linvel();
-    v.body.applyImpulse({ x: -lv.x * v.mass * 0.03, y: 0, z: -lv.z * v.mass * 0.03 }, true);
+    if (!v.isTram) v.body.applyImpulse({ x: -lv.x * v.mass * 0.03, y: 0, z: -lv.z * v.mass * 0.03 }, true);
     if (v === game.player.car) { audio.play('crash', Math.min(0.8, 0.3 + sp * 0.02)); game.rig.shake(0.08, 0.2); }
   };
   game.feedback = {
@@ -60,7 +60,9 @@ export function wireFeedback(game) {
       // mission characters, and the founder on foot (not mid-dialogue or climbing into a car), are struck the same way
       const struck = Object.values(game.missions.npcs).filter((n) => n.group.visible);
       if (!game.player.car && !game.player.entering && game.mode === 'foot') struck.push(game.founder);
-      game.peds.hitCheck(game.vehicles, onPedHit, phys.step, struck);
+      // the cable car strikes people like a car does: with no entry here it was only a solid box, and the founder's
+      // character controller slid along its bumper as it pushed into them (carried down the street on ice)
+      game.peds.hitCheck(game.tram ? [...game.vehicles, game.tram] : game.vehicles, onPedHit, phys.step, struck);
       const map = byCollider();
       phys.events.drainCollisionEvents((h1, h2, started) => {
         if (!started) return;
