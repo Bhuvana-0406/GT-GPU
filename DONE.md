@@ -1166,6 +1166,40 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
 - **Tried and dropped:** a far car body from the same decimator: at 25 m the ambulance livery stripe went jagged and
   windows showed slivers.
 
+## Storefronts stand on the paving in front of the wall
+- **Cause:** the facade shader drew the shopfront band (door, kick plate, glass, fascia) at a height above
+  buildings.json `base_m`, and props.js hung awnings at base + 3.35 m and wall signs at base + 4.6 / 3.6 m. `base_m` is
+  one number per building; on any slope the paving in front of a wall is higher (median 0.53 m, worst 15 m on the Bush
+  St hill), so shopfronts sank into the sidewalk and awnings hung at knee height or under the paving.
+- **Fix (no new height system — the ground ray):** facades.js samples the ground ray (terrain, road or raised
+  sidewalk slab, as curb props use) 0.4 m in front of each wall every metre and reduces it to straight runs
+  (Douglas-Peucker, 8 cm). Each run is one wall quad carrying its street level over `base_m` and slope per vertex
+  (`aInfo.zw`) and its u span (`aRun`); the shader measures the band from there. Each 3.2 m bay stands on the paving
+  at the uphill edge of its door opening, so a sloping street steps bay by bay, a darker plinth filling the downhill
+  end. Walls reach 1 m below the lowest paving in front (and >= 4 m below `base_m`, as before). Footprints gain
+  `shopFloor(i, t)`; props.js hangs awnings and wall signs from the highest bay floor under their width and keeps
+  2.3 m over the paving under their lowest edge (the awning valance 1.15 m out, blade discs; ray with building
+  colliders skipped); a wall whose top is below the street gets none. main.js builds the facades after the first
+  physics step (rays see nothing before it, so the sidewalks were never built against buildings) and steps again.
+- **Measured** (test key Comma, FRONT lines: every street-facing wall every 2 m, 25,497 samples; main -> branch):
+  shopfront floor within 5 cm of the paving 5.2 % -> 85.1 %; buried > 10 cm 89.7 % -> 0.2 %, > 30 cm 69.8 % -> 0 %,
+  > 1 m 29.9 % -> 0 %; median -0.53 -> 0.00 m; worst -15.19 -> -0.51 m. Door-width samples (12,711): threshold
+  buried > 5 cm 11,987 -> 104 (worst -0.28 m, where a bay straddles two runs); step up > 30 cm 2 -> 50 (worst
+  0.83 m, 40 % grades); glass below the paving 6,651 -> 2. Awnings under 2.3 m 2,507 / 5,622 -> 0 / 5,543 (min
+  -11.73 -> 2.31 m; 79 dropped on buried walls); wall signs under 2.3 m 1,470 -> 2 at 2.30 m.
+- **Frontages** (test key Slash steps through them; before / after shots in the scratchpad): Bush St hill (whole
+  frontage 14 m under the paving -> stepped shops with awnings and signs), Stockton St 40 % grade (stepped), 2nd St
+  by Folsom (awnings at knee height -> above head, glass from the paving), Natoma and Tehama corners (glass cut by
+  the slab -> meets it). Spawn view: unchanged to the eye (flat block).
+- **Budget** (spawn, key 0, 3 fully streamed runs each): main 272-280 draws, 614-645 k triangles; branch 276-290
+  draws, 599-653 k triangles; 56 textures both; PASS. Facade quads 17,104 -> 24,844 city-wide (<= +15.5 k
+  triangles in all tiles, a few hundred in any view); same draw calls and materials.
+- Files: src/world/facades.js, src/world/props.js, src/main.js, src/world/city.js, src/core/physics.js (groundY
+  `skip`), src/world/frontage.js (audit + views, test mode only).
+- Gaps: a 1-2 m terrain cliff in front of a wall (De Boom St, 2.8 m in 1 m) leaves a tall plinth there; on 30-40 %
+  grades a door can stand up to 0.8 m above the paving at its downhill edge; the sidewalk slab itself is levelled
+  to the street polyline, not the terrain, so slab and paving behind it can still disagree (not touched here).
+
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
   foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
