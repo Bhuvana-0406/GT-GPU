@@ -1,0 +1,258 @@
+// Liveries for photo-textured car models (pure, Node-testable; vehicle.js calls it at load, nothing here is drawn).
+//
+// The ambulance's texture is a photo of a real van unfolded over a box of ~1,000 big triangles. One colour per face
+// turned the photo's shading into a different grey per facet and its red stripe into a staircase. A livery model
+// instead reads its texture as a few regions (white body, red livery, blue lamp, grey glass, black trim): each texel
+// is classed, a 7x7 majority filter removes the photo's grain and lettering, small islands (window reflections, the
+// text inside the stripe, papercraft fold lines) merge into what surrounds them, and glass is closed over the bars of
+// a blind; the red markings are never filtered away. Each region takes one colour (its mean over the texture), and a
+// body triangle is cut only where two regions meet inside it (liveryDetail), so panels stay big, flat and softly
+// shaded while the stripe, the cross and the windows keep straight outlines, for ~1,500 more triangles.
+
+export const LIV = { WHITE: 0, RED: 1, GLASS: 2, BLACK: 3, BLUE: 4 };
+// islands smaller than this (texels on a 512 x 512 map) merge into their surroundings; 0 = always kept
+// (red: specks of stray lettering, the cross is ~250 texels; black: lettering and rails under the stripe ~260)
+const KEEP = [1500, 40, 150, 400, 0];
+const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+const lin = (c) => LIN[c];
+
+/**
+ * Class map of a livery texture.
+ *
+ * Args:
+ *   d: RGBA bytes (sRGB), w x h, first row = v 0 (glTF).
+ *   w, h: size in texels.
+ * Returns:
+ *   { w, h, cls: Uint8Array (an LIV class per texel), mean: per class its mean linear [r, g, b] }
+ */
+export function liveryClasses(d, w, h) {
+  const n = w * h, raw = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], R = lin(r), G = lin(g), B = lin(b);
+    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b; // sRGB luma: window glass ~185, the shaded lower body ~210
+    raw[i] = R > 0.12 && R > 2.2 * G && R > 2.2 * B ? LIV.RED : B > 0.15 && B > 1.8 * R ? LIV.BLUE : y < 70 ? LIV.BLACK : y < 197 ? LIV.GLASS : LIV.WHITE;
+  }
+  // 7x7 majority (a window slid along each row), ties keep the texel's own class. Red neither votes nor is voted
+  // away: the filter would fill the cross's inner corners into a diamond. (The lettering inside the stripe is filled
+  // by the island pass below.)
+  const cls = new Uint8Array(n), cnt = new Int32Array(5), MR = 3;
+  const at = (x, y) => raw[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  for (let y = 0; y < h; y++) {
+    cnt.fill(0);
+    for (let dy = -MR; dy <= MR; dy++) for (let dx = -MR; dx <= MR; dx++) cnt[at(dx - 1, y + dy)]++;
+    for (let x = 0; x < w; x++) {
+      for (let dy = -MR; dy <= MR; dy++) { cnt[at(x - MR - 1, y + dy)]--; cnt[at(x + MR, y + dy)]++; }
+      const own = raw[y * w + x];
+      let best = own;
+      if (own !== LIV.RED) for (let c = 0; c < 5; c++) if (c !== LIV.RED && cnt[c] > cnt[best]) best = c;
+      cls[y * w + x] = best;
+    }
+  }
+  // 4-connected islands below their class's keep size take the class most common along their border
+  const seen = new Uint8Array(n), stack = new Int32Array(n), members = new Int32Array(n), border = new Int32Array(5), scale = n / (512 * 512);
+  for (let s = 0; s < n; s++) {
+    if (seen[s]) continue;
+    const c = cls[s];
+    let top = 0, len = 0;
+    stack[top++] = s; seen[s] = 1; border.fill(0);
+    const visit = (j) => {
+      if (cls[j] !== c) border[cls[j]]++;
+      else if (!seen[j]) { seen[j] = 1; stack[top++] = j; }
+    };
+    while (top) {
+      const i = stack[--top], x = i % w;
+      members[len++] = i;
+      if (x > 0) visit(i - 1);
+      if (x < w - 1) visit(i + 1);
+      if (i >= w) visit(i - w);
+      if (i < n - w) visit(i + w);
+    }
+    if (!KEEP[c] || len >= KEEP[c] * scale) continue;
+    let to = -1; // stays -1 for an island with no neighbours (a one-class texture)
+    for (let k = 0; k < 5; k++) if (border[k] && (to < 0 || border[k] > border[to])) to = k;
+    if (to >= 0) for (let q = 0; q < len; q++) cls[members[q]] = to;
+  }
+  // glass closed over gaps up to 2 * GR texels (dilate, then erode, a square of radius GR): the bars of a window's
+  // blind and the notches a reflection bites into its edge become glass; markings are never covered
+  const GR = 3, box = (src) => { // per texel: how many texels of src (0/1) lie in the square of radius GR round it
+    const I = new Int32Array((w + 1) * (h + 1)), out = new Int32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0, run = 0; x < w; x++) { run += src[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + run; }
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - GR), y1 = Math.min(h, y + GR + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - GR), x1 = Math.min(w, x + GR + 1);
+        out[y * w + x] = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
+      }
+    }
+    return out;
+  };
+  const isGlass = new Uint8Array(n), grown = new Uint8Array(n);
+  for (let i = 0; i < n; i++) isGlass[i] = cls[i] === LIV.GLASS ? 1 : 0;
+  const near = box(isGlass);
+  for (let i = 0; i < n; i++) grown[i] = near[i] > 0 && cls[i] !== LIV.RED && cls[i] !== LIV.BLUE ? 1 : 0;
+  const keep = box(grown);
+  for (let y = 0; y < h; y++) {
+    const ny = Math.min(h, y + GR + 1) - Math.max(0, y - GR);
+    for (let x = 0; x < w; x++) if (grown[y * w + x] && keep[y * w + x] === ny * (Math.min(w, x + GR + 1) - Math.max(0, x - GR))) cls[y * w + x] = LIV.GLASS;
+  }
+  // one colour per class: the mean of the texels it covers that were that class to begin with (the photo's shading
+  // averages out; the pink blur round the red doesn't wash out the red)
+  const sum = Array.from({ length: 5 }, () => [0, 0, 0, 0]);
+  for (let i = 0; i < n; i++) { if (raw[i] !== cls[i]) continue; const e = sum[cls[i]]; e[0] += lin(d[i * 4]); e[1] += lin(d[i * 4 + 1]); e[2] += lin(d[i * 4 + 2]); e[3]++; }
+  return { w, h, cls, mean: sum.map((e) => (e[3] ? [e[0] / e[3], e[1] / e[3], e[2] / e[3]] : [1, 0, 1])) };
+}
+
+// Distance (texels) from every texel to the nearest texel of class c, exact (two 1-D squared-distance passes,
+// Felzenszwalb & Huttenlocher). Kept on the map: liveryDetail cuts triangles where two of these are equal.
+function classDistance(m, c) {
+  m.dist = m.dist || [];
+  if (m.dist[c]) return m.dist[c];
+  const { w, h, cls } = m, INF = 1e12, f = new Float64Array(w * h);
+  for (let i = 0; i < w * h; i++) f[i] = cls[i] === c ? 0 : INF;
+  const N = Math.max(w, h), g = new Float64Array(N), out = new Float64Array(N), v = new Int32Array(N), z = new Float64Array(N + 1);
+  const pass = (n) => { // lower envelope of the parabolas over g[0..n) -> out
+    let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let q = 1; q < n; q++) {
+      let s;
+      while ((s = (g[q] + q * q - (g[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k])) <= z[k]) k--;
+      k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+    }
+    k = 0;
+    for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; out[q] = (q - v[k]) * (q - v[k]) + g[v[k]]; }
+  };
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) g[x] = f[y * w + x]; pass(w); for (let x = 0; x < w; x++) f[y * w + x] = out[x]; }
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) g[y] = f[y * w + x]; pass(h); for (let y = 0; y < h; y++) f[y * w + x] = out[y]; }
+  const d = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) d[i] = Math.sqrt(Math.min(f[i], 4 * N * N));
+  return (m.dist[c] = d);
+}
+
+/**
+ * Livery triangles. Each textured triangle takes the colour of the region it lies in. One that straddles two regions
+ * is cut along their border: the border is where the distances to the two regions are equal, so the cut runs
+ * through the points on its edges where that difference changes sign, a straight line that the neighbouring
+ * triangles continue (the stripe's edges come out straight, not stepped). Error is judged in square metres, not as a
+ * share of the triangle, so a big panel is as exact as a small one: a triangle stays whole when what its other regions
+ * cover is under leafArea, a cut is kept when it puts under cutArea on the wrong side, and otherwise (three regions,
+ * or the border bends inside it: the cross, window corners) it is halved across its longest edge, down to minEdge
+ * (markEdge where the red or blue markings are involved), where it takes its main region.
+ *
+ * Args:
+ *   src: { P, N, C (per vertex, 3 floats), K (per vertex aKind), UV (per vertex, 2 floats), T (per triangle: index
+ *     into maps, or -1 for untextured) } of a non-indexed triangle soup; normals already smoothed.
+ *   maps: livery maps from liveryClasses, each with `uvm` (the texture's 3x3 uv transform, column-major elements).
+ *   opts: { leafArea (m2, default 0.0016), cutArea (m2, 0.0025), minEdge (m, 0.15), markEdge (m, 0.05), kinds: aKinds
+ *     left whole (lights), default [3, 4, 5], glassMinY: below this height grey is body, not glass (a photo's shaded
+ *     sills and arches) }.
+ * Returns:
+ *   { P, N, C, K } (Float32Arrays), `counts` (triangles per LIV class) and `perTri` (output triangles per input).
+ */
+export function liveryDetail(src, maps, opts = {}) {
+  const leafArea = opts.leafArea ?? 0.0016, cutArea = opts.cutArea ?? 0.0025, minEdge = opts.minEdge ?? 0.15, markEdge = opts.markEdge ?? 0.05;
+  const whole = new Set(opts.kinds ?? [3, 4, 5]), glassMinY = opts.glassMinY;
+  const P = [], N = [], C = [], K = [], counts = [0, 0, 0, 0, 0];
+  const cnt = new Int32Array(5);
+  const vtx = (i) => ({
+    p: [src.P[i * 3], src.P[i * 3 + 1], src.P[i * 3 + 2]], n: [src.N[i * 3], src.N[i * 3 + 1], src.N[i * 3 + 2]],
+    uv: [src.UV[i * 2], src.UV[i * 2 + 1]],
+  });
+  const lerp = (a, b, s) => {
+    const n = [0, 1, 2].map((q) => a.n[q] + (b.n[q] - a.n[q]) * s), l = Math.hypot(...n) || 1;
+    return { p: [0, 1, 2].map((q) => a.p[q] + (b.p[q] - a.p[q]) * s), n: n.map((x) => x / l), uv: [0, 1].map((q) => a.uv[q] + (b.uv[q] - a.uv[q]) * s) };
+  };
+  const emit = (m, vs, c, k) => {
+    const col = m.mean[c], kk = c === LIV.GLASS ? 2 : k;
+    for (const v of vs) { P.push(...v.p); N.push(...v.n); C.push(...col); K.push(kk); }
+    counts[c]++;
+  };
+  const texel = (m, v) => { // uv -> continuous texel coordinates
+    const e = m.uvm, u = e[0] * v.uv[0] + e[3] * v.uv[1] + e[6], w = e[1] * v.uv[0] + e[4] * v.uv[1] + e[7];
+    return [u * m.w, w * m.h];
+  };
+  const below = (y) => glassMinY !== undefined && y < glassMinY;
+  // texel classes over the triangle on a barycentric grid about 1.5 texels apart (grey below glassMinY is body)
+  const tally = (m, vs) => {
+    const px = vs.map((v) => texel(m, v));
+    const L = Math.max(Math.hypot(px[1][0] - px[0][0], px[1][1] - px[0][1]), Math.hypot(px[2][0] - px[1][0], px[2][1] - px[1][1]), Math.hypot(px[0][0] - px[2][0], px[0][1] - px[2][1]));
+    const s = Math.min(96, Math.max(2, Math.ceil(L / 1.5)));
+    cnt.fill(0);
+    for (let i = 0; i <= s; i++) {
+      for (let j = 0; j <= s - i; j++) {
+        const a = i / s, b = j / s, c = 1 - a - b;
+        let x = px[0][0] * a + px[1][0] * b + px[2][0] * c, y = px[0][1] * a + px[1][1] * b + px[2][1] * c;
+        x = ((Math.floor(x) % m.w) + m.w) % m.w; y = ((Math.floor(y) % m.h) + m.h) % m.h;
+        const k = m.cls[y * m.w + x];
+        cnt[k === LIV.GLASS && below(vs[0].p[1] * a + vs[1].p[1] * b + vs[2].p[1] * c) ? LIV.WHITE : k]++;
+      }
+    }
+    let tot = 0;
+    for (let c = 0; c < 5; c++) tot += cnt[c];
+    const order = [0, 1, 2, 3, 4].sort((a, b) => cnt[b] - cnt[a]);
+    return { a: order[0], b: order[1], fa: cnt[order[0]] / tot, fb: cnt[order[1]] / tot };
+  };
+  // distance to the nearest texel of any class in `set`, bilinear at a vertex
+  const dist = (m, set, v) => {
+    const [tx, ty] = texel(m, v), x = tx - 0.5, y = ty - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const at = (xx, yy) => {
+      const i = (((yy % m.h) + m.h) % m.h) * m.w + (((xx % m.w) + m.w) % m.w);
+      let d = Infinity;
+      for (const c of set) d = Math.min(d, classDistance(m, c)[i]);
+      return d;
+    };
+    return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+  };
+  // the A/B cut of a triangle (fa: A's share of the two, ar: its area), or null if the border doesn't cross it or the
+  // straight cut puts more than cutArea on the wrong side (the border bends inside it)
+  const cut = (m, vs, A, B, fa, ar) => {
+    const low = below((vs[0].p[1] + vs[1].p[1] + vs[2].p[1]) / 3);
+    const set = (c) => (c === LIV.WHITE && low ? [LIV.WHITE, LIV.GLASS] : [c]);
+    const sA = set(A), sB = set(B);
+    const s = vs.map((v) => dist(m, sB, v) - dist(m, sA, v)); // > 0: on A's side
+    const pos = s.map((x) => x >= 0), nPos = pos.filter(Boolean).length;
+    if (nPos === 0 || nPos === 3) return null;
+    const lone = pos.findIndex((p) => (nPos === 1 ? p : !p));
+    const L = vs[lone], U = vs[(lone + 1) % 3], W = vs[(lone + 2) % 3];
+    const sL = s[lone], tU = sL / (sL - s[(lone + 1) % 3]), tW = sL / (sL - s[(lone + 2) % 3]);
+    const cL = pos[lone] ? A : B, cO = pos[lone] ? B : A;
+    if (Math.abs((cL === A ? tU * tW : 1 - tU * tW) - fa) * ar > cutArea) return null;
+    const LU = lerp(L, U, tU), LW = lerp(L, W, tW);
+    return [[[L, LU, LW], cL], [[LU, U, W], cO], [[LU, W, LW], cO]];
+  };
+  const area = (vs) => {
+    const [a, b, c] = vs.map((v) => v.p), u = [0, 1, 2].map((q) => b[q] - a[q]), w = [0, 1, 2].map((q) => c[q] - a[q]);
+    return Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2;
+  };
+  const split = (m, vs, k, depth) => {
+    const { a, b, fa, fb } = tally(m, vs), ar = area(vs);
+    if ((1 - fa) * ar <= leafArea) { emit(m, vs, a, k); return; } // what the other regions cover is too small to see
+    const len = [0, 1, 2].map((q) => { const p = vs[q].p, r = vs[(q + 1) % 3].p; return Math.hypot(r[0] - p[0], r[1] - p[1], r[2] - p[2]); });
+    const q = len.indexOf(Math.max(...len));
+    if (len[q] < markEdge) { emit(m, vs, a, k); return; } // a facet of a small detailed part (the roof lamp)
+    if ((1 - fa - fb) * ar <= leafArea) {
+      const parts = cut(m, vs, a, b, fa / (fa + fb), ar);
+      if (parts) { for (const [t, c] of parts) emit(m, t, c, k); return; }
+    }
+    const mark = a === LIV.RED || a === LIV.BLUE || b === LIV.RED || b === LIV.BLUE; // markings keep a finer outline
+    if (len[q] < (mark ? markEdge : minEdge) || depth >= 16) { emit(m, vs, a, k); return; }
+    const A = vs[q], B = vs[(q + 1) % 3], D = vs[(q + 2) % 3], ab = lerp(A, B, 0.5);
+    split(m, [A, ab, D], k, depth + 1);
+    split(m, [ab, B, D], k, depth + 1);
+  };
+  const tris = src.P.length / 9, perTri = new Int32Array(tris).fill(1);
+  for (let t = 0; t < tris; t++) {
+    const k = src.K[t * 3], ti = src.T[t];
+    if (ti < 0 || whole.has(k)) {
+      for (let c = 0; c < 3; c++) {
+        const i = t * 3 + c;
+        P.push(src.P[i * 3], src.P[i * 3 + 1], src.P[i * 3 + 2]); N.push(src.N[i * 3], src.N[i * 3 + 1], src.N[i * 3 + 2]);
+        C.push(src.C[i * 3], src.C[i * 3 + 1], src.C[i * 3 + 2]); K.push(src.K[i]);
+      }
+      continue;
+    }
+    const before = P.length;
+    split(maps[ti], [vtx(t * 3), vtx(t * 3 + 1), vtx(t * 3 + 2)], k, 0);
+    perTri[t] = (P.length - before) / 9;
+  }
+  return { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), counts, perTri };
+}
+

@@ -8,9 +8,11 @@ import { phys, G, groups, ALL, groundY } from '../core/physics.js';
 import { TUNE } from '../core/config.js';
 import { makeContactShadow, releaseContactShadow } from './shadowblob.js';
 import { clamp, floatGeometry } from '../utils/math.js';
+import { liveryClasses, liveryDetail } from './livery.js';
 
 // paint: material name(s) repainted per car; 'auto' finds the paint on a one-texture atlas car; null keeps a livery.
 // wheel: wheel mesh names, or 'auto' for models whose wheels are welded into one mesh (found by shape, loadTemplate).
+// livery: a photo-textured body read as clean colour regions, cut finer along their borders (livery.js).
 const CAR_MODELS = {
   suv: { url: 'vehicles-quaternius/objects/cars__SUV/cars__SUV.glb', paint: /^white$/i, wheel: /wheel/i },
   taxi: { url: 'vehicles-quaternius/objects/cars__Taxi/cars__Taxi.glb', paint: /^yellow$/i, wheel: /wheel/i },
@@ -20,7 +22,7 @@ const CAR_MODELS = {
   muscle: { url: 'vehicles-objaverse/objects/classic-muscle-car-641efc88/classic-muscle-car-641efc88.glb', paint: /^Material$/, wheel: 'auto' },
   vintage: { url: 'vehicles-objaverse/objects/fancy-car-780c75b7/fancy-car-780c75b7.glb', paint: 'auto', wheel: 'auto' },
   cab: { url: 'vehicles-objaverse/objects/taxi-sedan-210f95a0/taxi-sedan-210f95a0.glb', paint: null, wheel: 'auto' },
-  ambulance: { url: 'vehicles-objaverse/objects/ambulance-van-f3daf79e/ambulance-van-f3daf79e.glb', paint: null, wheel: 'auto', mass: 1.4 },
+  ambulance: { url: 'vehicles-objaverse/objects/ambulance-van-f3daf79e/ambulance-van-f3daf79e.glb', paint: null, wheel: 'auto', mass: 1.4, livery: true },
 };
 
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
@@ -195,6 +197,13 @@ function faceTexel(tex, pix, uv, a, out) {
   return out;
 }
 const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+// a livery model's class map per texture (livery.js), with the texture's uv transform
+const livCache = new WeakMap();
+function liveryMap(tex, pix) {
+  let m = livCache.get(pix);
+  if (!m) livCache.set(pix, (m = liveryClasses(pix.d, pix.w, pix.h)));
+  return { ...m, uvm: tex.matrix.elements.slice() };
+}
 
 /**
  * Flatten a car model into one triangle soup in model space: position, normal, linear colour (material colour x
@@ -204,10 +213,12 @@ const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
  *   root: the model scene (world matrices up to date).
  *   def: its CAR_MODELS entry.
  * Returns:
- *   { P, N, C, K (per vertex), M (per triangle mesh index), metas: [{ name, parent }] }
+ *   { P, N, C, K (per vertex), M (per triangle mesh index), metas: [{ name, parent }] }; a livery model (def.livery)
+ *   also keeps UV (per vertex) and T (per triangle: index into maps, its texture's livery map, or -1).
  */
 function soupOf(root, def) {
   const P = [], N = [], C = [], K = [], M = [], metas = [];
+  const UV = [], T = [], maps = [], mapIdx = new Map();
   const col = new THREE.Color(), tc = new THREE.Color(), ft = new THREE.Color();
   root.traverse((o) => {
     if (!o.isMesh) return;
@@ -227,6 +238,11 @@ function soupOf(root, def) {
       if (map) map.updateMatrix();
       const t0 = Math.floor(gr.start / 3), t1 = Math.floor(Math.min(n, gr.start + gr.count) / 3);
       const cut = m.transparent || m.alphaTest > 0; // decals: drop the faces that are see-through in the texture
+      let ti = -1;
+      if (def.livery && pix && uv) {
+        if (!mapIdx.has(map)) { mapIdx.set(map, maps.length); maps.push(liveryMap(map, pix)); }
+        ti = mapIdx.get(map);
+      }
       for (let t = t0; t < t1; t++) {
         const a = t * 3;
         if (pix && uv) { faceTexel(map, pix, uv, a, ft); if (cut && k !== 2 && ft.a < 0.5) continue; }
@@ -238,12 +254,16 @@ function soupOf(root, def) {
           if (vcol) col.multiply(tc.fromBufferAttribute(vcol, i));
           P.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); N.push(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]);
           C.push(col.r, col.g, col.b); K.push(k);
+          if (def.livery) UV.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
         }
         M.push(id);
+        if (def.livery) T.push(ti);
       }
     }
   });
-  return { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), M, metas };
+  const S = { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), M, metas };
+  if (def.livery) Object.assign(S, { UV: Float32Array.from(UV), T: Int32Array.from(T), maps });
+  return S;
 }
 
 const triBox = (S, t, b) => { for (let c = 0; c < 3; c++) { const i = (t * 3 + c) * 3; b.expandByPoint(_tv.set(S.P[i], S.P[i + 1], S.P[i + 2])); } return b; };
@@ -287,6 +307,34 @@ function buildGeo(S, tris, ox, oy, oz) {
   creaseNormals(g, (50 * Math.PI) / 180);
   g.computeBoundingSphere();
   return g;
+}
+
+/**
+ * A livery model's body (def.livery): buildGeo's geometry (normals already smoothed, so cut triangles shade exactly
+ * as the face they came from) recut and recoloured by liveryDetail along its texture's colour regions.
+ *
+ * Args:
+ *   g: buildGeo(S, tris, ...) output (disposed here).
+ *   S: the soup, with UV, T and maps.
+ *   tris: the same triangle list, in the same order.
+ *   opts: liveryDetail options (heights in the geometry's frame, ground at y = 0).
+ * Returns:
+ *   the new body geometry; userData.livery = { from, tris, counts } (triangles before, after, per livery class).
+ */
+function liveryGeo(g, S, tris, opts) {
+  const UV = new Float32Array(tris.length * 6), T = new Int32Array(tris.length);
+  tris.forEach((t, j) => { T[j] = S.T[t]; for (let q = 0; q < 6; q++) UV[j * 6 + q] = S.UV[t * 6 + q]; });
+  const a = g.attributes;
+  const L = liveryDetail({ P: a.position.array, N: a.normal.array, C: a.color.array, K: a.aKind.array, UV, T }, S.maps, opts);
+  g.dispose();
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(L.P, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(L.N, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(L.C, 3));
+  out.setAttribute('aKind', new THREE.BufferAttribute(L.K, 1));
+  out.computeBoundingSphere();
+  out.userData.livery = { from: tris.length, tris: L.P.length / 9, counts: L.counts };
+  return out;
 }
 
 /**
@@ -453,7 +501,9 @@ async function loadTemplate(kind) {
     const groundLine = allW.min.y;
     shadeBody(S, bodyTris, def, bodyBox);
     // body: shifted so the wheels' ground line is y = 0; wheel: centred on its own axle centre
-    const bodyGeo = buildGeo(S, bodyTris, 0, groundLine, 0);
+    let bodyGeo = buildGeo(S, bodyTris, 0, groundLine, 0);
+    // livery glass only above the lower 45 % of the body: windows sit on the upper half of every van and car
+    if (def.livery) bodyGeo = liveryGeo(bodyGeo, S, bodyTris, { glassMinY: (bodyBox.max.y - groundLine) * 0.45 });
     const wheelGeo = shadeWheel(buildGeo(S, pick.tris, wC.x, wC.y, wC.z), r);
     return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
   })();
