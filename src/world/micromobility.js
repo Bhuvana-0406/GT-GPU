@@ -317,7 +317,8 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
   // the sidewalk is open (plaza, lot): dumped scooters and bike-share stations stand against shop fronts, out of
   // the walking line in the middle of the sidewalk.
   const wallLat = (e, p, rx, rz) => {
-    for (let lat = e.half + Math.min(ZONE.walk + 0.2, WALK_W); lat < e.half + Math.max(WALK_W, 9); lat += 0.2) // to the shop front behind the band if (net.insideBuilding(p.x + rx * lat, p.z + rz * lat, 0)) return lat;
+    // from the walk line out to the shop front behind the band
+    for (let lat = e.half + Math.min(ZONE.walk + 0.2, WALK_W); lat < e.half + Math.max(WALK_W, 9); lat += 0.2) if (net.insideBuilding(p.x + rx * lat, p.z + rz * lat, 0)) return lat;
     return null;
   };
   // Bike-share station against the wall: 5 docks 0.9 m apart, bikes angled 30 deg off the wall with the front wheel

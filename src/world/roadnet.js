@@ -198,8 +198,10 @@ export class RoadNet {
     if (e.oneway) { const lw = Math.min(LANE_W, e.width / e.lanes); const o = (k + 0.5 - e.lanes / 2) * lw; return Math.max(-(e.half - 1.7), Math.min(e.half - 1.7, o)) * dir; }
     const per = Math.max(1, Math.floor(e.lanes / 2));
     const lw = Math.min(3.0, e.half / per);
-    // keep the kerbside lane's car edge >= ~0.6 m off the kerb (a 2.1 m car in a 2.5 m lane left 0.2 m)
-    return Math.min((k + 0.5) * lw, Math.max(lw * 0.5, e.half - 1.7));
+    // keep the kerbside lane's car edge >= ~0.6 m off the kerb (a 2.1 m car in a 2.5 m lane left 0.2 m). The limit
+    // wins on a narrowed street (half 1.8-3.4): there the old `max(lw / 2, half - 1.7)` floor put a 2.1 m car's
+    // right wheels past the kerb line down a one-lane-per-way ramp, and a turn into it cut the corner kerb.
+    return Math.min((k + 0.5) * lw, Math.max(0.2, e.half - 1.7));
   }
   lanesFor(e, dir) { if (e.oneway) return dir > 0 ? e.lanes : 0; return Math.max(1, Math.floor(e.lanes / 2)); }
 
@@ -271,8 +273,57 @@ export class RoadNet {
     return best;
   }
 
-  // Edges leaving node n other than `cur`, respecting oneway (an edge may also be a short stub: see nextEdge).
-  exits(n, cur) { return (this.adj.get(n) || []).filter((e) => e !== cur && (!e.oneway || e.from === n)); }
+  /**
+   * Can a car drive from `ea` round the node into `eb` without a wheel leaving the carriageway? Every lane-to-lane
+   * join is the curve traffic drives (lane entry point -> where the two lane lines meet -> exit lane, LaneAI
+   * buildPath): sampled at the car's wheel track, the ground under it must stay off the raised sidewalk band
+   * (RoadNet.rowClearance > 0). Cached per edge pair: 63 of 3,168 exit pairs city-wide had a lane join cut across a
+   * corner kerb (forks of one street, narrow one-lane-per-way ramps); a phantom kerb in the junction throat.
+   */
+  turnClear(ea, eb, n) {
+    this._turn = this._turn || new Map();
+    const key = `${ea.id}:${eb.id}:${n}`;
+    if (this._turn.has(key)) return this._turn.get(key);
+    const r = Math.max(3, this.nodeR.get(n) || 0);
+    let ok = true;
+    for (const dirA of ea.oneway ? [ea.to === n ? 1 : -1] : [1, -1]) {
+      if ((dirA > 0 ? ea.to : ea.from) !== n) continue;
+      for (const dirB of eb.oneway ? [eb.from === n ? 1 : -1] : [1, -1]) {
+        if ((dirB > 0 ? eb.from : eb.to) !== n) continue;
+        for (let ka = 0; ka < this.lanesFor(ea, dirA) && ok; ka++) {
+          const rIn = Math.min(r, ea.len * 0.45);
+          const pa = this.lanePose(ea, dirA, ka, Math.max(0.5, ea.len - rIn), {});
+          for (let kb = 0; kb < this.lanesFor(eb, dirB) && ok; kb++) {
+            const rOut = Math.min(r, eb.len * 0.45);
+            const pb = this.lanePose(eb, dirB, Math.min(kb, this.lanesFor(eb, dirB) - 1), rOut, {});
+            const den = pa.fx * pb.fz - pa.fz * pb.fx;
+            if (Math.abs(den) < 0.08) continue; // straight on: the lane itself is already clear of the band
+            const t = ((pb.x - pa.x) * pb.fz - (pb.z - pa.z) * pb.fx) / den, u = ((pb.x - pa.x) * pa.fz - (pb.z - pa.z) * pa.fx) / den;
+            if (!(t > 0 && u > 0 && t < 30 && u < 30)) continue;
+            const cx = pa.x + pa.fx * t, cz = pa.z + pa.fz * t;
+            for (let q = 1; q < 12 && ok; q++) {
+              const s = q / 12, w = 1 - s;
+              const x = w * w * pa.x + 2 * w * s * cx + s * s * pb.x, z = w * w * pa.z + 2 * w * s * cz + s * s * pb.z;
+              let tx = 2 * w * (cx - pa.x) + 2 * s * (pb.x - cx), tz = 2 * w * (cz - pa.z) + 2 * s * (pb.z - cz);
+              const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+              for (const off of [-0.95, 0, 0.95]) if (this.rowClearance(x - tz * off, z + tx * off) <= 0.05) { ok = false; break; }
+            }
+          }
+        }
+      }
+    }
+    this._turn.set(key, ok);
+    return ok;
+  }
+
+  // Edges leaving node n other than `cur`, respecting oneway (an edge may also be a short stub: see nextEdge). A turn
+  // whose lane join would leave the carriageway is not offered unless it is the only way on (then traffic keeps it:
+  // a stranded car is worse than a wide one).
+  exits(n, cur) {
+    const all = (this.adj.get(n) || []).filter((e) => e !== cur && (!e.oneway || e.from === n));
+    const ok = all.filter((e) => this.turnClear(cur, e, n));
+    return ok.length ? ok : all;
+  }
 
   // Dead ends for traffic ('edgeId:dir'): a street travelled in a direction whose far node has no way on (a cul-de-sac
   // or a one-way into a corner), and anything from which only such streets lead on. Traffic never turns into one when

@@ -12,7 +12,8 @@ const KERB_SPOTS = [[482, 478, 500, 478, 'South Park north curve'], [500, 478, 4
   // joint 6 m ahead of the founder (a degree-2 node, where the sidewalk used to stop 1 m short each side)
   [10, -86, 0, -96, '2nd / Natoma corner'], [-36, -131, -50, -146, '2nd St segment joint'],
   // a divided street (band.js dualInner): the two halves of Drumm St run 0.05 m apart here
-  [214.6, -842.7, 215.8, -834.9, 'Drumm Street divided']];
+  [214.6, -842.7, 215.8, -834.9, 'Drumm Street divided'],
+  [183.7, 114.4, 180.9, 117.2, 'Folsom Street divided (4 m median)']];
 
 export function setupTestKeys(game) {
   const net = game.net;

@@ -391,6 +391,9 @@ export function cornerKerbs(net) {
     for (let i = 0; i < sorted.length; i++) {
       const p = sorted[i], q = sorted[(i + 1) % sorted.length];
       if (p.e === q.e) continue;
+      // a street meeting itself (a fork where one way splits in two, or the two halves of a divided street) has no
+      // street corner between its own carriageways: a raised triangle there is what a car turning across the fork hits
+      if (p.e.name && p.e.name === q.e.name && Math.abs(p.e.half - q.e.half) < 0.05) continue;
       let span = ang(q) - ang(p); if (span <= 0) span += Math.PI * 2;
       if (span > Math.PI * 1.6) { skipped++; continue; }
       const kc = meet(p.kerb, p.d, q.kerb, q.d);
