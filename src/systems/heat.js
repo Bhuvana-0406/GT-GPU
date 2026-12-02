@@ -7,6 +7,19 @@ import { rayToi, G } from '../core/physics.js';
 import { angDiff, clamp } from '../utils/math.js';
 import { loadGLTF } from '../core/assets.js';
 import { toonifyObject } from '../core/toon.js';
+import { TUNE } from '../core/config.js';
+import { routePath } from './routepath.js';
+
+// pursuit line: lane paths smoothed over +-8 m through junctions (routepath.smoothPath); cornering at up to 6 m/s^2
+// sideways (a 90-degree junction turn, radius ~9 m, at ~7.5 m/s: the old flat 8 m/s corner speed), braking for it at 6
+const PATH_SMOOTH = 8, CORNER_ACC = 6, BRAKE_ACC = 6;
+
+// sharpest curvature (1/m) on a path between arc lengths s and s + len
+function bendWithin(path, s, len) {
+  let m = 0;
+  for (let i = 1; i < path.k.length - 1; i++) { const d = path.cum[i] - s; if (d < 0) continue; if (d > len) break; m = Math.max(m, path.k[i]); }
+  return m;
+}
 
 const barGeo = new THREE.BoxGeometry(1.1, 0.14, 0.32);
 function lightBar() {
@@ -91,7 +104,7 @@ export class Heat {
     v.role = 'pursuer'; v.ai = null;
     // responders are dispatched to the last reported sighting, not the player's live position
     const t = this.lastReport || this.targetPos();
-    v.chase = { state: 'INTERCEPT', route: null, routeT: 0, idx: 0, stuckT: 0, searchT: 0, last: { x: t.x, z: t.z } };
+    v.chase = { state: 'INTERCEPT', path: null, ps: 0, pathD: 0, routeT: 0, stuckT: 0, searchT: 0, last: { x: t.x, z: t.z } };
     // pace rises with heat: clearly slower than the player's car at low heat (a clean corner then opens a gap on the
     // next straight), parity only by heat 4-5. Engine power is what matters in city blocks: nobody reaches top speed.
     // Was 0.91x power at heat 2 (0.82 + 0.045 * heat): measured, a cruiser starting 10 m behind could never be
@@ -141,54 +154,89 @@ export class Heat {
     return true;
   }
 
+  /**
+   * (Re)plan the cruiser's line: the A* route over the street graph to `goal` (RoadNet.routeLegs, from where the
+   * cruiser is in the direction it's going), each street in its lane, smoothed through every junction (routePath).
+   * While the cruiser is on its current line, the street it's on comes from that line, not the nearest street (inside
+   * a junction box that flips between the two it joins). A moving target's street is followed on past it the way the
+   * target is going, so the line doesn't end at where the target was 1 s ago.
+   */
+  planPath(v, goal, seen) {
+    const c = v.chase, p = v.curP, net = this.g.net, h = v.heading();
+    let start = null;
+    if (c.path && c.pathD < 4) {
+      const pts = c.path.pts, cum = c.path.cum;
+      let i = 0; while (i < pts.length - 1 && cum[i + 1] <= c.ps) i++;
+      const leg = c.path.legs[pts[i].leg];
+      if (leg) start = { e: leg.e, dir: leg.dir };
+    }
+    let ext = 0;
+    if (seen) {
+      const tv = this.targetVel(), tn = net.nearestEdge(goal.x, goal.z, 80);
+      if (tn) ext = (e, dir) => (e === tn.e && (tv.x * tn.dx + tv.z * tn.dz) * dir > 2 ? 50 : 0);
+    }
+    const r = net.routeLegs(p.x, p.z, Math.sin(h), Math.cos(h), goal.x, goal.z, start, ext);
+    // the right-hand lane nearest the centre line on a two-way street (most room on either turn), mid one-way
+    const path = r && routePath(net, r.legs, (e, dir) => (e.oneway ? 0 : net.laneOffset(e, dir, 0)), PATH_SMOOTH);
+    if (!path) return;
+    c.path = path; c.ps = 0; c.pathD = 0;
+  }
+
   // fixed step: drive pursuers
   drive(v, dt) {
     const c = v.chase, t = this.targetPos(), p = v.curP;
     const d = Math.hypot(t.x - p.x, t.z - p.z);
-    let aim = null;
     const seen = v.seen;
+    // responding to a report (no sight yet) is brisk but not flat-out; full pace only once they've seen you
+    const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : seen ? 45 : 17;
+    // where it's going: the target in sight, else the last sighting; cooling down, an aimless drive on along lanes
+    let goal = seen ? t : c.last;
     if (c.state === 'COOLDOWN') {
-      // drive on along lanes calmly
-      if (!c.route || c.idx >= c.route.length) { c.route = this.g.net.route(p.x, p.z, p.x + (Math.random() - 0.5) * 600, p.z + (Math.random() - 0.5) * 600); c.idx = 0; }
-    } else if (seen && d < 45 && this.behindTarget(v) && this.onRoadLine(p, t)) {
-      // close and behind the target on open road: close in directly with a short lead (no cutting across from
-      // the side, and never across a corner plaza: round a corner the cruiser follows the route and brakes for it)
+      if (!c.calm) c.calm = { x: p.x + (Math.random() - 0.5) * 600, z: p.z + (Math.random() - 0.5) * 600 };
+      goal = c.calm;
+    } else c.calm = null;
+    if (c.path) {
+      const pr = c.path.project(p.x, p.z, c.ps);
+      c.ps = pr.s; c.pathD = pr.d;
+    }
+    // re-plan every 1 s with the target in sight (3 s otherwise), at once when knocked off the line or near its end
+    c.routeT -= dt;
+    if (goal && (!c.path || c.routeT <= 0 || c.pathD > 5 || (c.path.len - c.ps < 15 && Math.hypot(goal.x - p.x, goal.z - p.z) > 20))) {
+      this.planPath(v, goal, seen);
+      c.routeT = seen ? 1 : 3;
+      if (c.state === 'COOLDOWN' && c.path && c.path.len < 30) c.calm = null;
+    }
+    const path = c.path;
+    const sp = v.speed, as = Math.abs(sp);
+    // close and behind the target on open road with no bend between: close in directly with a short lead (boxing in
+    // from behind). Never round a corner: there the cruiser keeps to its lane line through the junction.
+    let aim = null;
+    c.mode = 'r';
+    if (seen && d < 45 && c.state !== 'COOLDOWN' && this.behindTarget(v) && this.onRoadLine(p, t) && (!path || bendWithin(path, c.ps, d + 6) < 0.035)) {
       const tv = this.targetVel();
       const lead = clamp(d / 30, 0, 0.6);
       aim = { x: t.x + tv.x * lead, z: t.z + tv.z * lead };
       if (!this.onRoadLine(p, aim)) aim = { x: t.x, z: t.z };
-      c.direct = true;
-    } else {
-      if (c.direct) { c.direct = false; c.routeT = 0; } // leaving direct pursuit: re-plan now, not on a stale route
-      const goal = seen ? t : c.last;
-      c.routeT -= dt;
-      if (goal && (c.routeT <= 0 || !c.route)) {
-        c.route = this.g.net.route(p.x, p.z, goal.x, goal.z); c.idx = 0; c.routeT = seen ? 1.2 : 4;
-      }
+      c.mode = 'd';
     }
-    if (!aim && c.route && c.route.length) {
-      while (c.idx < c.route.length - 1 && Math.hypot(c.route[c.idx].x - p.x, c.route[c.idx].z - p.z) < 9) c.idx++;
-      aim = c.route[Math.min(c.idx, c.route.length - 1)];
-      // look ahead along the route: a sharp turn coming up means braking for the corner (where getaways gain distance)
-      c.cornerAhead = false;
-      const i0 = Math.min(c.idx, c.route.length - 1), i1 = Math.min(i0 + 1, c.route.length - 1);
-      if (i1 > i0) {
-        const ax = c.route[i0].x - p.x, az = c.route[i0].z - p.z, bx = c.route[i1].x - c.route[i0].x, bz = c.route[i1].z - c.route[i0].z;
-        const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1;
-        if (la < 28 && (ax * bx + az * bz) / (la * lb) < 0.5) c.cornerAhead = true;
-      }
-    }
+    // otherwise pure pursuit along the line: a point a speed-dependent distance ahead by arc length
+    if (!aim && path) aim = path.at(c.ps + clamp(4 + as * 0.35, 5, 14), {});
     if (!aim) aim = t;
-    const want = Math.atan2(aim.x - p.x, aim.z - p.z);
-    let err = angDiff(v.heading(), want);
+    const dx = aim.x - p.x, dz = aim.z - p.z, ld = Math.hypot(dx, dz) || 1;
+    const err = angDiff(v.heading(), Math.atan2(dx, dz));
     const reversing = c.reverseT > 0;
     if (reversing) { c.reverseT -= dt; v.ctrl.steer = -clamp(err * 2, -1, 1); v.ctrl.throttle = 0; v.ctrl.brake = 1; return; }
-    v.ctrl.steer = clamp(err * 2.2, -1, 1);
-    const sharp = Math.abs(err) > 0.9 || c.cornerAhead;
-    // responding to a report (no sight yet) is brisk but not flat-out; full pace only once they've seen you
-    const cruise = c.state === 'COOLDOWN' ? 10 : c.state === 'SEARCH' ? 14 : seen ? 45 : 17;
-    // close in: match the target's pace, then box in and stop ~9 m short instead of shoving
-    let tgtSpeed = sharp ? 8 : cruise;
+    // steer the arc that reaches the aim point (pure pursuit: curvature 2 sin(err) / distance), as a share of the
+    // steering lock the car has at this speed — the lock narrows with speed, so a fixed gain on the angle error
+    // under-steered every fast bend and over-steered slow ones
+    const wb = Math.abs(v.tpl.frontZ - v.tpl.rearZ) || 2.6;
+    const lock = TUNE.maxSteer + (TUNE.maxSteerHighSpeed - TUNE.maxSteer) * clamp(as / 32, 0, 1);
+    v.ctrl.steer = clamp(Math.atan((2 * Math.sin(err) * wb) / ld) / lock, -1, 1);
+    // speed: what every bend on the line ahead allows (sideways grip, and braking in time to reach it), instead of a
+    // flat 8 m/s whenever the next route point turned > 60 deg; facing well away from the line (turning round) slowly
+    let tgtSpeed = path ? path.speedLimit(c.ps, CORNER_ACC, BRAKE_ACC, 70, cruise) : cruise;
+    if (Math.abs(err) > 1.2) tgtSpeed = Math.min(tgtSpeed, 6);
+    if (path && c.mode === 'r' && path.len - c.ps < 3) tgtSpeed = 0; // at the end of the line (searching): wait there
     // braking envelope: never arrive faster than can stop ~9 m short (6 m/s^2), so cruisers box in instead of
     // ramming. The target's speed only helps when it moves AWAY from the cruiser: its velocity along the
     // cruiser->target line is negative for a player driving head-on at an oncoming cruiser, which then stops short
@@ -199,10 +247,12 @@ export class Heat {
       tgtSpeed = Math.min(tgtSpeed, Math.max(0, away + Math.sqrt(2 * 6 * Math.max(0, d - 9))));
     }
     if (d < 8.5) tgtSpeed = 0; // box in, never shove
-    const sp = v.speed;
-    v.ctrl.throttle = sp < tgtSpeed - 0.5 ? 1 : 0;
-    v.ctrl.brake = sp > tgtSpeed + 1.0 ? 1 : 0;
-    v.ctrl.drift = sharp && sp > 14;
+    // graded pedals (was on/off: full throttle and full brake in turn, which pitched the car through every bend), and
+    // no handbrake: the old 'sharp' turns flicked the handbrake on above 14 m/s, and the slide skated the apex
+    const dv = tgtSpeed - sp;
+    v.ctrl.throttle = dv > 0.3 ? clamp(dv / 3, 0.3, 1) : 0;
+    v.ctrl.brake = dv < -0.8 ? clamp(-dv / 3, 0.3, 1) : 0;
+    v.ctrl.drift = false;
     // stuck -> reverse briefly
     if (Math.abs(sp) < 0.8 && v.ctrl.throttle) c.stuckT += dt; else c.stuckT = Math.max(0, c.stuckT - dt);
     if (c.stuckT > 1.6) { c.reverseT = 1.1; c.stuckT = 0; c.stuckCount = (c.stuckCount || 0) + 1; }
