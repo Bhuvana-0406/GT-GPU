@@ -11,6 +11,7 @@ import { angDiff } from '../utils/math.js';
 import { HitReaction, launchVelocity } from '../entities/hitreaction.js';
 import { FootGraph } from '../world/footgraph.js';
 import { findPedPath, snapToPedMesh, pedRegionAt, pedRegionNear, relaxPath } from '../world/pednav.js';
+import { kerbWatch, kerbVisWatch, kerbSummary, KERB_STATS_EMPTY } from './kerbstep.js';
 
 export { FootGraph };
 
@@ -106,6 +107,10 @@ function navLeft(p) {
   const n = p.nav, w = n.pts[n.i];
   return Math.hypot(w.x - p.cur.x, w.z - p.cur.z) + n.tail[n.i];
 }
+
+// KERB telemetry (test mode, see kerbstep.js): kerb events since the last key ; dump
+let kerbS = null;
+const kerbStats = () => (kerbS ||= KERB_STATS_EMPTY());
 
 export class Ped {
   static async create(scene, type, edge, s, dir) {
@@ -409,6 +414,7 @@ export class Ped {
     this.prev.copy(this.cur);
     this.cur.set(t.x + m.x, t.y + m.y - HALF - RADIUS - OFF, t.z + m.z);
     const walked = Math.hypot(m.x, m.z);
+    if (TEST_MODE) kerbWatch(this, dt, groundY, kerbStats()); // KERB telemetry (key ;)
     // legs follow their own walking, not a stagger (a push sideways is a stumble, not steps)
     this.planar = Math.max(0, m.x * Math.sin(this.yaw) + m.z * Math.cos(this.yaw) - px * Math.sin(this.yaw) - pz * Math.cos(this.yaw)) / dt;
     if (nav) {
@@ -460,6 +466,7 @@ export class Ped {
       this.avatar.root.rotation.x = L.pitch * e; this.avatar.root.rotation.z = L.roll * e;
     } else this.avatar.root.rotation.z = 0;
     if (this.hop) this.group.position.y += 0.12 * Math.sin(Math.PI * Math.min(1, this.hop.t / 0.3));
+    if (TEST_MODE) kerbVisWatch(this, this.group.position.y, dt, kerbStats());
     this.avatar.tickGesture(dt);
     this.avatar.updateLoco(this.planar || 0, dt);
   }
@@ -749,6 +756,11 @@ export class Peds {
         if ((inB || onRoad) && st.trace.log.length < 8) st.trace.log.push({ at: [Math.round(x * 10) / 10, Math.round(z * 10) / 10], what: inB ? 'bld' : 'road', mode: p.nav ? 'mesh' : 'graph', crossingEdge: !p.nav && !!(p.edge && p.edge.crossing), rc: Math.round(net.rowClearance(x, z) * 100) / 100, leg: p.nav ? `${p.nav.i}/${p.nav.pts.length}` : null, t: p.nav ? Math.round(p.nav.t * 10) / 10 : null, prop: p.nav ? p.nav.dodgedProps || 0 : null });
       }
       // no-progress: positions at 0.5 s ticks, counted only while they were walking the whole 3 s
+      // sole vs the ground under the body, as the self-test's ped_sole check, on every grounded walker (KERB line)
+      if (p.grounded && p.avatar.root.visible) {
+        const gy = groundY(x, z, p.cur.y + 2, 4);
+        if (gy !== null) { const e = p.avatar.soleWorldY() - gy, S = kerbStats().sole; S.n++; if (Math.abs(e) > 0.03) S.bad++; if (Math.abs(e) > Math.abs(S.worst)) S.worst = e; }
+      }
       if (busy || p.waitPlan) { p._ph = null; p._stuckT = 0; continue; }
       (p._ph ||= []).push({ x, z });
       if (p._ph.length > 7) p._ph.shift();
@@ -779,6 +791,8 @@ export class Peds {
       paths: st.paths, trace: st.trace, prog: { ...st.prog, pct: st.prog.n ? +((100 * st.prog.none) / st.prog.n).toFixed(2) : null },
     }));
     this.st = null;
+    console.error('KERB ' + JSON.stringify(kerbSummary(kerbStats())));
+    kerbS = null;
   }
 
   /**
