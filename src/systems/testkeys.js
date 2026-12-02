@@ -6,6 +6,9 @@ import { pedRegionAt } from '../world/pednav.js';
 import { Vehicle } from '../entities/vehicle.js';
 import { Poach } from './poach.js';
 
+// Extra kerb-view spots for key G: [x, z, toward x, toward z, label] (curved blocks)
+const KERB_SPOTS = [[482, 478, 500, 478, 'South Park north curve'], [500, 478, 482, 478, 'South Park north curve, other way'], [395, -975, 415, -935, 'The Embarcadero curve']];
+
 export function setupTestKeys(game) {
   const net = game.net;
   const log = (s) => console.log('TEST ' + s);
@@ -278,6 +281,24 @@ export function setupTestKeys(game) {
       game.rig.yaw = yaw;
       game.micro.stream(game.founder.cur, true);
       log(`B behind the parked ${it.kind} at ${it.x.toFixed(1)},${it.z.toFixed(1)}`);
+    }
+    if (code === 'KeyG') {
+      // kerb views on curved blocks (positions only): each press moves to the next spot — the parked car at rest in
+      // the kerbside lane just before a bend, the founder on the pavement 9 m on, looking back at it along the kerb
+      const spots = [[-44, -218, -32, -206, 'Anthony St bend'], [-80, -253, -32, -206, 'Anthony St west bend'], ...KERB_SPOTS];
+      game.kerbSpot = ((game.kerbSpot ?? -1) + 1) % spots.length;
+      const [x, z, hx, hz, name] = spots[game.kerbSpot];
+      const p = lanePoseToward(x, z, hx, hz, 0, false);
+      const yaw = Math.atan2(p.fx, p.fz);
+      if (game.player.car) game.player.exitCar();
+      game.parkedCar.teleport(p.x, p.z, yaw);
+      const n = net.nearestEdge(p.x + p.fx * 9, p.z + p.fz * 9, 40), c = net.sample(n.e, n.s, {});
+      const side = (p.x - c.x) * -c.dz + (p.z - c.z) * c.dx >= 0 ? 1 : -1, off = n.e.half + 1.4;
+      const fx = c.x - c.dz * side * off, fz = c.z + c.dx * side * off;
+      const back = Math.atan2(p.x - fx, p.z - fz);
+      game.founder.teleport(fx, groundY(fx, fz) ?? p.y, fz, back);
+      game.rig.yaw = back;
+      console.error(`KERBVIEW ${game.kerbSpot} ${name}: car ${p.x.toFixed(1)},${p.z.toFixed(1)} rc ${net.rowClearance(p.x, p.z).toFixed(2)}, founder ${fx.toFixed(1)},${fz.toFixed(1)} on ${n.e.name || 'edge ' + n.e.id}`);
     }
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
