@@ -25,6 +25,10 @@ export class Telemetry {
       sideN: 0, wrongSide: 0, againstOneway: 0, wrongLog: [], offN: 0, offRoad: 0, offLog: [],
       pedN: 0, pedRoadStill: 0, stillT: new WeakMap(), pedStuck: new Set(), pedStuckLog: [],
       fHits: 0, fHitLog: [], fWatch: null,
+      // pursuit cornering: every cruiser sample and the player car's, with carriageway clearance (rowClearance, > 0.5
+      // = centre on the pavement; > -1.0 = the car's side over the kerb line, a ~2 m wide car), and the same restricted to the junction boxes they pass through (within 30 m of a
+      // degree-3+ node); deepest clearance; time in sight, closest approach
+      pur: { n: 0, pave: 0, kerb: 0, maxRc: -9, jn: 0, jPave: 0, jKerb: 0, jMaxRc: -9, log: [] }, ply: { n: 0, pave: 0, kerb: 0, maxRc: -9, jn: 0, jPave: 0, jKerb: 0, jMaxRc: -9 },
     };
   }
 
@@ -109,6 +113,16 @@ export class Telemetry {
       }
     }
     for (const [k, t] of a.pairs) if (this.t - t > 1) a.pairs.delete(k);
+    // pursuit cornering samples (see aud.pur)
+    const inJunction = (x, z) => { const n = net.nearestEdge(x, z, 40); if (!n) return false; for (const nd of [n.e.from, n.e.to]) { const q = net.nodePos(nd); if ((net.nodeR.get(nd) || 0) > 0 && q && Math.hypot(q.x - x, q.z - z) < 30) return true; } return false; };
+    const sample = (o, p, isPur) => {
+      const rc = net.rowClearance(p.x, p.z), j = inJunction(p.x, p.z);
+      o.n++; if (rc > 0.5) o.pave++; if (rc > -1) o.kerb++; o.maxRc = Math.max(o.maxRc, rc);
+      if (j) { o.jn++; if (rc > 0.5) o.jPave++; if (rc > -1) o.jKerb++; o.jMaxRc = Math.max(o.jMaxRc, rc); }
+      if (isPur && rc > 0.5 && o.log.length < 10) o.log.push({ t: r2(this.t), at: [r2(p.x), r2(p.z)], rc: r2(rc) });
+    };
+    for (const v of g.heat.pursuers) if (v.chase && v.chase.state !== 'COOLDOWN') sample(a.pur, v.curP, true);
+    if (g.player.car) sample(a.ply, g.player.car.curP, false);
     // people standing still on the carriageway (not on a crossing, not mid hit-reaction) for > 3 s
     for (const p of g.peds.list) {
       if (!p.group.visible || p.reacting) continue;
@@ -147,6 +161,7 @@ export class Telemetry {
       secs: r2(this.t), spawns: a.spawns, skySpawn: a.skySpawn, maxDrop: r2(a.maxDrop), spawnedInView: a.inView, inViewLog: a.inViewLog || [],
       crashes: a.crashes, crashLog: a.crashLog,
       sideSamples: a.sideN, wrongSide: a.wrongSide, againstOneway: a.againstOneway, wrongLog: a.wrongLog,
+      pursuit: { ...a.pur, maxRc: r2(a.pur.maxRc), jMaxRc: r2(a.pur.jMaxRc) }, player: { ...a.ply, maxRc: r2(a.ply.maxRc), jMaxRc: r2(a.ply.jMaxRc) },
       aiSamples: a.offN, aiOnPavement: a.offRoad, aiOnPavementLog: a.offLog,
       aiOnPavementMoving: Object.values(a.offSpots || {}).reduce((s, c) => s + c.moving, 0),
       aiOnPavementSpots: Object.entries(a.offSpots || {}).sort((x, y) => y[1].n - x[1].n).slice(0, 8).map(([k, c]) => ({ at: k, ...c })),
@@ -198,7 +213,9 @@ export class Telemetry {
       }).join(''),
       // cars stalled > 15 s with nothing ahead ('n'): where, how far onto the pavement, what speed they aim for
       stallN: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 15 && v.ai.blockBy === 'none').map((v) => ({ at: [Math.round(v.curP.x), Math.round(v.curP.z)], rc: r2(g.net.rowClearance(v.curP.x, v.curP.z)), tgt: r2(v.ai.tgt || 0), thr: r2(v.ctrl.throttle), steer: r2(v.ctrl.steer), w: [0, 1, 2, 3].map((i) => (v.vc.wheelIsInContact(i) ? 1 : 0)).join(''), dead: v.ai.deadEnd ? 1 : 0, ps: r2(v.ai.ps), plen: v.ai.path ? r2(v.ai.path.len) : 0 })),
-      purs: heat.pursuers.map((v) => [Math.round(Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z)), v.seen ? 1 : 0, v.chase ? v.chase.state.slice(0, 3) : '-', r2(Math.abs(v.speed))]),
+      // per cruiser: distance to target, in sight, state, speed, then position, carriageway clearance and drive mode
+      purs: heat.pursuers.map((v) => [Math.round(Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z)), v.seen ? 1 : 0, v.chase ? v.chase.state.slice(0, 3) : '-', r2(Math.abs(v.speed)),
+        Math.round(v.curP.x * 10) / 10, Math.round(v.curP.z * 10) / 10, r2(g.net.rowClearance(v.curP.x, v.curP.z)), v.chase ? (v.chase.mode || (v.chase.direct ? 'd' : 'r')) : '-']),
     };
     if (car) {
       const p = car.curP, n = g.net.nearestEdge(p.x, p.z, 40), lv = car.body.linvel();

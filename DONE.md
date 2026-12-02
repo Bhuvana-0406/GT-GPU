@@ -484,6 +484,7 @@ player had to guess which corner breaks line of sight.
   clothing recolour (shader tint, no textures; never the founder's lime). 28 people show 21-25 distinct looks (was
   5). Eleven is the texture budget: 24 bodies measured 75-91 textures against the self-test's 60.
 
+<<<<<<< HEAD
 ## Wayfinding: map, route to the objective, trip meter, drift feet
 - Minimap restyled like a phone maps app: light land, pale building blocks, white streets with a soft casing, warm
   arterials (primary/secondary), blue bay. The water comes from the terrain mesh where it dips below the sea plane
@@ -579,6 +580,53 @@ player had to guess which corner breaks line of sight.
   (traffic/ped variance; the 304 `budget_draw_calls` flake shows on both). During the beat: one van (the existing
   `van` kind, no new textures) + one MeshBasic marker + the 2-mesh signing ring: +0 textures, ~+4-6 draw calls.
 >>>>>>> worktree-agent-abcea38c6d51d68ba
+=======
+## Pursuit turns with the street (road-graph routing, lane-line following)
+Cruisers still route with A* over the street graph (no NavMesh). What changed is the line they drive along that route.
+Before, they aimed at the first route point 9 m or more away. Those points are street centrelines, so at every junction
+the aim jumped from corner to corner and the cruiser cut across the apex. A stale `cornerAhead` flag also held them at
+8 m/s with the handbrake on.
+- `RoadNet.routeLegs`: A* as street legs, starting where the cruiser is and in the direction it is going. The old
+  `route()` started from the nearer end of the street, which could be behind the car. Turning round costs a 25 m
+  penalty. The street a cruiser is on is pinned from its current line, so re-planning inside a junction box no longer
+  flips between streets. The last leg runs on past a moving target, in the direction the target is going.
+- `src/systems/routepath.js`: each leg sits in its right-hand inner lane (one-ways use the middle). The legs are joined
+  where the lane lines cross and smoothed with a ±8 m moving average. A 90° junction becomes one arc of about 9 m
+  radius. Offline, over 400 random routes, 0.2 % of path samples put a car's side over a kerb line and 0 % put its
+  centre near one.
+- `Heat.drive`: re-plans every 1 s (3 s out of sight). Steering is pure pursuit 5–14 m ahead by arc length, scaled to
+  the steering lock the car has at its speed. Speed comes from the bends ahead: 6 m/s² sideways, braking at 6 m/s².
+  Pedals are graded and the handbrake is no longer used. The cruiser closes directly on the target only when the line
+  between them has no bend. Sight, heat, pace, spawning and capture are unchanged.
+- Measurement tooling (test only): keys J/K/L run the key-2 chase while a test driver presses W/A/S/D through
+  `input.sim` in game time. J turns left onto Folsom, K turns right onto Folsom, L goes straight on along 2nd.
+  H/U are J/K seen from a fixed camera over the junction. Telemetry now logs each cruiser's position, clearance and
+  mode, and AUDIT sums kerb and pavement samples for cruisers and the player.
+
+**Measured** (same driver inputs, 13 s each, old = 7b1fea2 heat.js, new = this commit; clearance is `rowClearance`,
+> −1 m = the car's side over the kerb line, > 0.5 m = centre on the pavement; player clearance −1.72 to −1.84 m in
+every run except old K2, where the player reached +1.59):
+| run | cruiser samples over kerb line | on pavement | at 2nd/Folsom (25 m) over kerb / deepest | gap at 10 s |
+|---|---|---|---|---|
+| J left ×4, old → new | 87 → 8 (of ~730) | 65 → 0 | 10 → 5 / +0.38 → −0.74 m | 9,50,9,52 → 50,50,50,51 m |
+| K right ×4, old → new | 57 → 3 | 39 → 0 | 2 → 0 / +7.29 → −1.39 m | 68,25,69,67 → 53,55,55,55 m |
+| L straight, old ×1 → new ×2 | 50 → 0 | 36 → 0 | 0 → 0 | 9 → 8,8 m |
+Closest approach is unchanged (J 8–11 → 13–14 m, K 14–15 → 14–15 m). The old far-responder pavement runs ended
+parked on a corner plaza 3.5 m off the road; none did in the new runs. Burst `newturn` (key H, fixed camera): both
+cruisers come down 2nd, swing through the junction box on the carriageway and follow the player onto Folsom.
+
+**Render budget (spawn view, cold load, self-test key 0; values printed by temporarily switching the self-test's
+`console.log` to `console.error`, reverted).** main 9b58379: 230 / 276 / 256 draw calls, 491k / 615k / 578k triangles.
+This branch: 284 / 278 / 282 draw calls, 599k / 638k / 675k triangles. Asset textures are 56 on both, GPU textures
+64–142 on both. The change adds no meshes, materials or textures. The pursuit code doesn't run at spawn (no heat) and
+the test driver doesn't run without a key, so the spread is the traffic and crowd in view, which differ run to run.
+The ranges overlap (276 vs 278).
+
+**Limits.** All runs are at heat 2.5 with two staged cruisers. The 13 s runs don't reach a loss of sight, so
+escapability is judged by the gap after the turn, which is as large or larger than before. A cruiser is still most
+likely to cross the kerb line on a left-turn exit (5 samples in 4 runs, never onto the pavement). Self-test: no
+failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on the tooling commit before this change).
+>>>>>>> worktree-agent-a205b140a58cf7ba6
 
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on

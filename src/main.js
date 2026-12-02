@@ -32,6 +32,7 @@ import { buildBounds } from './world/bounds.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { installSelfTest } from './systems/selftest.js';
 import { Telemetry } from './systems/telemetry.js';
+import { ChaseBot } from './systems/chasebot.js';
 import { wireFeedback } from './systems/feedback.js';
 import { buildCableCar } from './world/cablecar.js';
 
@@ -134,7 +135,7 @@ wireFeedback(game);
 game.pause = new PauseMenu(game);
 if (TEST_MODE) setupTestKeys(game);
 installSelfTest(game);
-if (TEST_MODE) game.telemetry = new Telemetry(game);
+if (TEST_MODE) { game.telemetry = new Telemetry(game); game.chaseBot = new ChaseBot(game); }
 
 input.onKey((code) => {
   game.audio.unlock();
@@ -193,9 +194,11 @@ renderer.setAnimationLoop(() => {
   game.missions.update(dt);
   game.heat.update(gdt);
   game.telemetry?.update(dt);
+  game.chaseBot?.update(dt);
   const talkNpc = game.missions.dialog ? game.missions.dialog.npc.pos : null;
   rig.exclude = car ? car.collider : null;
   rig.update(dt, focus, { mode: game.mode, heading: car ? car.heading() : 0, speed: car ? Math.abs(car.speed) : 0, other: talkNpc });
+  game.chaseBot?.watchCam(camera); // test only: a fixed camera over the junction (keys H / U)
   camera.updateMatrixWorld();
   projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   frustum.setFromProjectionMatrix(projM);

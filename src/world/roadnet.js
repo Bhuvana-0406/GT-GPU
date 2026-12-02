@@ -357,6 +357,73 @@ export class RoadNet {
     return pts;
   }
 
+  /**
+   * A* route as street legs [{e, dir, s0, s1}] (s along the direction of travel), for a car at (x0, z0) heading
+   * (hx, hz) to the point (x1, z1). Unlike route(), it starts from where the car is on its street, in the direction
+   * it is going: the first leg runs from the car to the junction ahead (or, with a 25 m penalty, back the other way —
+   * a turn-round), not from whichever end of the street is nearer, which could be behind the car. `start` ({e, dir})
+   * pins the street the car is on (a car crossing a junction box is nearest to whichever street, which flips). The last
+   * leg runs on `ext(e, dir)` metres past the target along its street (a number, or a function of the last street and
+   * the direction it is driven: so it only runs on the way a moving target is going). One-way rules are
+   * ignored (pursuers). Returns { legs, key } or null.
+   */
+  routeLegs(x0, z0, hx, hz, x1, z1, start = null, ext = 0, maxIter = 4000) {
+    let a;
+    if (start) {
+      const pr = this.project(start.e, x0, z0);
+      a = { e: start.e, dir: start.dir, s: start.dir > 0 ? pr.s : start.e.len - pr.s };
+    } else {
+      const n = this.nearestEdge(x0, z0, 80);
+      if (!n) return null;
+      const dir = hx * n.dx + hz * n.dz >= 0 ? 1 : -1;
+      a = { e: n.e, dir, s: dir > 0 ? n.s : n.e.len - n.s };
+    }
+    const b = this.nearestEdge(x1, z1, 80);
+    if (!b) return null;
+    const UTURN = 25, ea = a.e, eb = b.e, extOf = typeof ext === 'function' ? ext : () => ext;
+    const nodeAhead = a.dir > 0 ? ea.to : ea.from, nodeBehind = a.dir > 0 ? ea.from : ea.to;
+    const goalOf = new Map([[eb.from, { extra: b.s, dir: 1 }], [eb.to, { extra: eb.len - b.s, dir: -1 }]]);
+    if (eb.from === eb.to) goalOf.set(eb.from, { extra: b.s, dir: 1 });
+    let best = null; // { cost, legs }
+    const consider = (cost, legs) => { if (!best || cost < best.cost) best = { cost, legs }; };
+    // target on the car's own street: straight ahead, or behind (turn round)
+    if (ea === eb) {
+      const tS = a.dir > 0 ? b.s : eb.len - b.s;
+      if (tS >= a.s) consider(tS - a.s, [{ e: ea, dir: a.dir, s0: a.s, s1: tS + extOf(ea, a.dir) }]);
+      else consider(a.s - tS + UTURN, [{ e: ea, dir: -a.dir, s0: ea.len - a.s, s1: ea.len - tS + extOf(ea, -a.dir) }]);
+    }
+    // through the graph from the junction ahead (or behind, turning round first)
+    const g = new Map(), came = new Map(), open = new Map(), first = new Map();
+    const h = (n) => { const p = this.nodePos(n); return p ? Math.hypot(p.x - x1, p.z - z1) : 0; };
+    const seed = (n, cost, leg) => { if (cost < (g.get(n) ?? Infinity)) { g.set(n, cost); first.set(n, leg); open.set(n, cost + h(n)); } };
+    seed(nodeAhead, ea.len - a.s, { e: ea, dir: a.dir, s0: a.s, s1: ea.len });
+    seed(nodeBehind, a.s + UTURN, { e: ea, dir: -a.dir, s0: ea.len - a.s, s1: ea.len });
+    let it = 0;
+    while (open.size && it++ < maxIter) {
+      let cur = null, f = Infinity;
+      for (const [n, v] of open) if (v < f) { f = v; cur = n; }
+      if (best && f >= best.cost) break;
+      open.delete(cur);
+      const gl = goalOf.get(cur);
+      if (gl) {
+        const legs = [];
+        let n = cur;
+        while (came.has(n)) { const c = came.get(n); legs.push({ e: c.e, dir: c.e.from === c.n ? 1 : -1, s0: 0, s1: c.e.len }); n = c.n; }
+        legs.push(first.get(n));
+        legs.reverse();
+        legs.push({ e: eb, dir: gl.dir, s0: 0, s1: gl.extra + extOf(eb, gl.dir) });
+        consider(g.get(cur) + gl.extra, legs);
+      }
+      for (const e of this.adj.get(cur) || []) {
+        const nb = e.from === cur ? e.to : e.from;
+        const ng = g.get(cur) + e.len;
+        if (ng < (g.get(nb) ?? Infinity)) { g.set(nb, ng); came.set(nb, { n: cur, e }); first.delete(nb); open.set(nb, ng + h(nb)); }
+      }
+    }
+    if (!best) return null;
+    return { legs: best.legs, key: best.legs.map((l) => `${l.e.id}:${l.dir}`).join(',') };
+  }
+
   randomLaneSpot(rnd = Math.random) {
     const traps = this.traps();
     for (let k = 0; k < 50; k++) {
