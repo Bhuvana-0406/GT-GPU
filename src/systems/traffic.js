@@ -10,6 +10,10 @@ const PAINTS = [0xE84A5F, 0x5B8DEF, 0xF2C14E, 0x2EC4B6, 0xF7F3E8, 0x9B6BFF, 0x3A
 // Fleet mix (weights by repetition): robotaxis and SUVs stay the most common, with vans, a cab, minis, classic
 // sedans and muscle cars, and the odd ambulance. Each kind on screen costs one instanced wheel draw call.
 const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle', 'vintage', 'cab', 'mini', 'muscle', 'cab', 'ambulance'];
+// The occasional police sedan on patrol: plain traffic (lane AI, no siren), taking the place of the kind drawn for
+// a car spawned out of sight, at most one in the traffic ring at a time. Never in the start-up fill, so the spawn
+// view's fleet is as before.
+const POLICE_SHARE = 1 / 10;
 const _p = {};
 let nextPrio = 0; // per-car right-of-way rank for mutual blocks (lower goes first); fixed for the car's lifetime
 
@@ -236,9 +240,15 @@ export class Traffic {
       if (d < minD || d > maxD) continue;
       if (!visibleOk && this.seen(pose.x, pose.z)) continue;
       if (this.g.vehicles.some((v) => Math.hypot(v.curP.x - pose.x, v.curP.z - pose.z) < 9)) continue;
-      return this.spawnAt(sp, pose);
+      return this.spawnAt(sp, pose, visibleOk ? undefined : this.patrolKind());
     }
     return null;
+  }
+
+  // kind drawn for a car spawned out of sight: the fleet mix, or now and then the one police patrol car
+  patrolKind() {
+    const cop = Math.random() < POLICE_SHARE && !this.g.vehicles.some((v) => v.kind === 'police' && v.role === 'traffic');
+    return cop ? 'police' : undefined;
   }
 
   async spawnAt(sp, pose = this.g.net.lanePose(sp.e, sp.dir, sp.lane, sp.s, {}), kind) {
@@ -298,7 +308,7 @@ export class Traffic {
       const pose = net.lanePose(sp.e, sp.dir, sp.lane, sp.s, {});
       if (this.seen(pose.x, pose.z)) continue;
       if (g.vehicles.some((v) => Math.hypot(v.curP.x - pose.x, v.curP.z - pose.z) < 12)) continue;
-      return this.spawnAt(sp, pose);
+      return this.spawnAt(sp, pose, this.patrolKind());
     }
     return this.spawnOne(center, 60, TUNE.trafficRing - 20);
   }
