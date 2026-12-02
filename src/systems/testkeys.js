@@ -317,6 +317,44 @@ export function setupTestKeys(game) {
       game.founder.teleport(fx, groundY(fx, fz) ?? p.y, fz, back);
       game.rig.yaw = back;
       console.error(`KERBVIEW ${game.kerbSpot} ${name}: car ${p.x.toFixed(1)},${p.z.toFixed(1)} rc ${net.rowClearance(p.x, p.z).toFixed(2)}, founder ${fx.toFixed(1)},${fz.toFixed(1)} on ${n.e.name || 'edge ' + n.e.id}`);
+    if (code === 'BracketRight') { // ] : car close-ups (V is the loose-props walker test)
+      // car close-ups (positions and a fixed test camera only): one of each car kind parked nose to tail along 2nd St
+      // through the 2nd/Folsom junction, the ambulance in the middle. Each press moves the camera to the next view
+      // of the ambulance, standing in Folsom St at eye height: 15 m and 25 m broadside, 15 m (35 deg) and 25 m (15 deg)
+      // toward the front, 15 m from the rear quarter (50 deg), 8 m front three-quarter. Shift+] drops the camera back
+      // to the player's.
+      if (input.down('ShiftLeft') || input.down('ShiftRight')) { game.testCam = null; return; }
+      const J = { x: 197.96, z: 103.34 }, n = net.nearestEdge(166, 72, 40);
+      const ax = n.dx, az = n.dz, yaw = Math.atan2(ax, az);
+      if (game.carRowBusy) return; // still loading the row
+      if (!game.carRow) {
+        const kinds = ['vintage', 'muscle', 'compact', 'suv', 'ambulance', 'taxi', 'van', 'cab', 'mini'];
+        game.carRowBusy = true;
+        const row = [];
+        for (let i = 0; i < kinds.length; i++) {
+          const o = (i - 4) * 6.8, x = J.x + ax * o, z = J.z + az * o;
+          const v = await Vehicle.create(game.scene, kinds[i], x, z, yaw, { paint: 0x4F8FE8, role: 'test' });
+          game.vehicles.push(v); row.push(v);
+        }
+        game.carRow = row; game.carRowBusy = false; game.carRowShot = -1;
+        // logging only: triangles drawn per car (body + 4 wheels), and the livery cut of a livery body
+        const tris = Object.fromEntries(game.carRow.map((v) => [v.kind, v.tpl.bodyGeo.attributes.position.count / 3 + 4 * (v.tpl.wheelGeo.attributes.position.count / 3)]));
+        console.error('CARTRIS ' + JSON.stringify({ tris, livery: game.carRow[4].tpl.bodyGeo.userData.livery || null }));
+      }
+      // the whole row back in its slots (traffic shunts it between presses)
+      game.carRow.forEach((v, i) => v.teleport(J.x + ax * (i - 4) * 6.8, J.z + az * (i - 4) * 6.8, yaw));
+      const amb = game.carRow[4];
+      const shots = [[15, 0], [25, 0], [15, 35], [25, 15], [15, -50], [8, 35]]; // [m, deg toward the front]; 25 m at 35 deg is inside a corner block
+      const [D, deg] = shots[(game.carRowShot = (game.carRowShot + 1) % shots.length)];
+      // the side of the row that looks down Folsom (carriageway, not a facade)
+      let sx = -az, sz = ax;
+      if (net.rowClearance(J.x + sx * 20, J.z + sz * 20) > net.rowClearance(J.x - sx * 20, J.z - sz * 20)) { sx = -sx; sz = -sz; }
+      const a = (deg * Math.PI) / 180, dx = sx * Math.cos(a) + ax * Math.sin(a), dz = sz * Math.cos(a) + az * Math.sin(a);
+      const cx = J.x + dx * D, cz = J.z + dz * D, cy = (groundY(cx, cz, amb.curP.y + 2, 4) ?? amb.curP.y) + 1.7; // street level, never a roof
+      if (game.player.car) game.player.exitCar();
+      game.founder.teleport(cx + dx * 3, groundY(cx + dx * 3, cz + dz * 3) ?? cy - 1.7, cz + dz * 3, 0); // streams the area, out of shot
+      game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(amb.curP.x, amb.curP.y + 1.1, amb.curP.z); cam.updateMatrixWorld(); };
+      log(`V car row: ambulance from ${D} m, ${deg} deg off broadside (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
     }
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines

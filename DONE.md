@@ -973,6 +973,54 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
   in a burst; the camera's own behaviour). The fleet's per-instance culling sometimes draws ~2x the triangles
   (MICROCOST 14.6k vs 29.6k for the same 30 machines, on b4e8536 too). It depends on bake order and was not
   investigated here.
+## Ambulance: a van with markings, not a gemstone of coloured facets
+- **Why it looked like that:** the pack has one ambulance (objaverse `ambulance-van-f3daf79e`; the catalog lists no
+  other). Its texture is a photo of a real van unfolded over a box of ~1,000 big triangles, and the bake gave every
+  face the one texel colour covering most of it: the photo's shading became a different grey per facet, the red
+  stripe a staircase of red/white faces, and fold-line texels black wedges along the roof and nose.
+- **Livery bake (src/entities/livery.js, new, pure; `livery: true` on the ambulance in CAR_MODELS):** the texture is
+  read once at load as five regions: white body, red markings, grey glass, black trim, blue lamp (texel classes by
+  colour, a 7x7 majority filter, islands under a size merged into their surroundings, glass closed over the bars of
+  the rear blind; red is never filtered, so the cross keeps its arms and the "03" stays). Each region takes one colour
+  (its mean, from texels that were that class before filtering). Body triangles are cut only where two regions meet,
+  along the zero line of the difference of their distance fields, so stripe and window edges come out straight;
+  errors are judged in square metres (a triangle stays whole when what it hides is < 16 cm2, a straight cut is kept
+  when it misplaces < 25 cm2, else it is halved, down to 15 cm, or 5 cm for the red/blue markings). Grey below 45 %
+  of the body height is body, not glass (the photo's shaded sills). Glass leaves take aKind 2 like every other car's
+  windows; lights keep the existing head/tail detection. Same carMaterial, vertex colours + aKind, the texture is
+  discarded after the bake as before.
+- **Triangles per ambulance** (test key ] `CARTRIS` log): body 2,076 -> 3,383 (+1,307); whole car 6,412 -> 7,719
+  (the 4 wheels, 4 x 1,084, unchanged). The fleet for reference: suv 3,774, taxi 3,758, van 7,851, vintage 7,196,
+  mini 11,586, compact 13,640. An earlier version (majority leaves, 4.5 cm cells) cost 17,892 body triangles and a
+  fractional-error cut 6,887; both were dropped.
+- **Render cost, same frame A/B** (temporary self-test hook, reverted: the spawn frame drawn with the livery body
+  and again with the old body swapped in): +2,614 triangles per ambulance on screen (body in the main and shadow
+  passes), 0 draw calls, 0 textures. Runs: 1 ambulance +2,614, 3 ambulances +7,842, none in view +0.
+- **Spawn view (cold load, self-test key 0, 3 runs each, values via a temporary console.error, reverted):**
+  b4e8536: draws 269 / 279 / 278, triangles 682k / 677k / 688k, asset textures 56 / 56 / 56 (one `tyre_gap` FAIL);
+  this branch: draws 278 / 275 / 278, triangles 726k / 704k / 714k, asset textures 53 / 56 / 56, no FAIL. No
+  ambulance was on screen in those 3 runs, so the delta there is 0; traffic and crowd move the totals by 30-90k run
+  to run. Earlier runs of this branch with no ambulance on screen hit 755k and 769k (`budget_triangles` FAIL):
+  the spawn view already crosses 750k on its own sometimes, before any livery cost.
+- **Close-ups (test key ], ?test=1):** one of each kind parked nose to tail through the 2nd/Folsom junction, the
+  ambulance in the middle, a fixed render-only camera in Folsom St at eye height; each press: 15 m and 25 m
+  broadside, 15 m (35 deg) and 25 m (15 deg) toward the front, 15 m rear quarter, 8 m. Before: grey facet patchwork,
+  stepped stripe, black wedges on the roof edge and nose. After: flat white panels with soft toon shading, one
+  straight red stripe, readable red cross, dark windows, black bumper/grille; at 25 m the same reads as a white van
+  with a red band and a cross. Traffic still crosses the junction and shunts the row between presses (each press
+  puts the row back in its slots); the 25 m three-quarter view came out wrong in the last capture (the ambulance
+  seen nose-on from ~40 m), so the 25 m proof is the broadside.
+- Checks: build ok; `node tools/check` ok (75 asset refs); self-test 3/3 no FAIL on the final build (the `ped_sole`
+  flake did not show; `tyre_gap` showed once on b4e8536).
+- Files: src/entities/livery.js (new), src/entities/vehicle.js (soup keeps UVs for a livery model, liveryGeo after
+  buildGeo, `livery` flag in CAR_MODELS; nothing in fixedUpdate or Vehicle.create), src/systems/testkeys.js (key ]),
+  src/main.js (one line: the key-V test camera).
+- Gaps: at 8 m the stripe's lower edge and the windscreen's top edge wobble a little (the photo's own edges, majority
+  filtered), and the nose under the grille is a ragged black; the cross is the texture's size (~25 cm), small at
+  25 m; the black lettering/rail under the stripe and the door-mirror smudge are dropped. The cab (`taxi-sedan`,
+  also a photo livery) still bakes per face; `livery: true` would need its yellow classed (thresholds are tuned for
+  white/red/glass). The ambulance wheels are 1,084 triangles each (96 irregular spokes): an angular decimation was
+  tried and saved almost nothing, so it was dropped.
 
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
