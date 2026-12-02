@@ -56,6 +56,15 @@ export function setupTestKeys(game) {
       await startChase(2.5);
       log('2 medium-heat chase 50 m before Folsom St');
     }
+    // the key-2 chase driven by the test chase driver (keys only, see chasebot.js): J left onto Folsom, K right onto
+    // Folsom, L straight on along 2nd; telemetry records 13 s of game time and flushes. H / U: J / K seen from a fixed
+    // camera above the junction
+    const bot = { KeyJ: 'left', KeyK: 'right', KeyL: 'straight', KeyH: 'left', KeyU: 'right' }[code];
+    if (bot && game.chaseBot) {
+      await startChase(2.5);
+      game.chaseBot.start(bot, 13, code === 'KeyH' || code === 'KeyU');
+      log(`${code} chase driver: ${bot} at 2nd/Folsom`);
+    }
     if (code === 'Digit7') {
       // the same chase during the mission's escape step, so the escape-corner nav is live from the first frame
       await startChase(2.5);
