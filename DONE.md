@@ -509,6 +509,38 @@ player had to guess which corner breaks line of sight.
   triangles 571k/611k/631k, asset textures 54/56/56; this branch 260/269/287, 602k/608k/698k, 56/56/56. The runs vary
   more with traffic and crowd than with this change; structurally it is +1 draw call while chevrons are showing,
   +12 triangles at spawn (3 chevrons, max 160), 0 textures.
+## Near-misses stay on the ground; street chatter
+- **Who counts as in a car's path (Peds.hitCheck):** someone reacts only if their body lies inside the car's swept
+  width along its current arc (the yaw rate bends the predicted path) and the car is < 1.2 s away at > 5 m/s. It used
+  to be anyone within 0.8 m of the car's side line, 2-10 m ahead at > 7 m/s, so people on the pavement beside a
+  kerb-lane car took a 4.5 m/s sideways dive through the air. Real contact at >= 4 m/s still launches (HitReaction
+  unchanged: backflip, spin, splat, bounce).
+- **The near-miss reaction is grounded (Ped.dodge / NPC.dodge):** 55 % sidestep just far enough to clear the car's
+  side (0.6-1.8 m, through the character controller, so walls and kerbs still block) with a 0.12 m visual hop; the
+  rest flinch where they stand and are launched if the car keeps coming. Then a beat facing the car with a nervous
+  Rocketbox clip.
+- **More emotion clips on gameplay events (avatar.js emoteClip):** bumped on foot picks an annoyed clip (angry, deny,
+  shrug; was one clip), near-miss a nervous one (listen/idle/talk nervous, stressed), getting up after a launch a
+  recovery one (dusting off, shaking arms, rolling the head, scratching the head). Mission characters rotate through
+  talking gestures every 3-4.5 s mid-dialogue, after their own talk clip.
+- **Proof, test key K** (positions only: in the parked car at rest in the kerbside lane, right side 0.5 m off the
+  kerb, six people standing on the pavement 0.3-2.4 m behind the kerb, 25-60 m ahead; hold W). Before: 1 dive and 1
+  freeze from the two nearest people (car side 0.5 and 0.8 m from them; no contact). After, two runs: all six passed,
+  0 reactions, 0 m moved each. Then key 5 (three people standing in the lane, a deliberate run at them): 2 sidesteps,
+  1 flinch, and the flincher was launched at 14.7 m/s (burst: a dodger standing beside the lane with a line in a
+  bubble, then a body in the air). The AUDIT line (key 9) now reports peds {launch, dodge, flinch, log} with each
+  event's gap to the car side and pavement clearance.
+- **Street chatter (systems/chatter.js):** short lines in a speech bubble over the speaker (two pooled DOM elements,
+  so no draw calls, meshes or textures), in the satire voice: bumps (40 %), near-misses (50 %), getting up after a
+  launch (60 %), at most one reaction line per 6 s; overheard lines when the founder walks within 3.5 m of someone (at
+  most one per 22 s) or drives past slowly (2-13 m/s, within 6 m, at most one per 30 s); nobody repeats a passing
+  line within 90 s; lines dealt from a shuffled deck per kind. Mission characters have their own bump/hit lines. No
+  lines during dialogue. Measured: 2 lines in 167 s of walking past the key-P row and on along 2nd St (0.7/min:
+  a Vance bump line and an overheard rent line); 2 lines in the kerb-pass + lane-clip drive (a near-miss line and a
+  passing-car line). The AUDIT line reports chatter {lines, by kind, last}.
+- **Budget (cold-load spawn view, self-test key 0), main 9b58379 vs this branch:** draw calls 250 / 254 / 275 vs
+  277 / 278, triangles 551k / 611k / 614k vs 590k / 617k, asset textures 56 vs 56. The spread is traffic and people
+  in view; the change adds no meshes, materials or textures (bubbles are DOM; emotion clips are animation-only GLBs).
 
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is

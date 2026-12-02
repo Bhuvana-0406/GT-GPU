@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { phys } from '../core/physics.js';
 import { Guide } from './guide.js';
+import { Chatter } from './chatter.js';
 
 // '0.4 mi' (or feet under a tenth of a mile)
 const dist = (m) => (m < 161 ? `${Math.round(m * 3.28084)} ft` : `${(m / 1609.34).toFixed(1)} mi`);
@@ -13,6 +14,7 @@ export function wireFeedback(game) {
   const { hud, audio, fx, events } = game;
   const M = game.missions;
   const lastVel = new Map();
+  game.chatter = new Chatter(game); // rare street lines in speech bubbles (bumps, near-misses, passing by)
   const byCollider = () => { const m = new Map(); for (const v of game.vehicles) m.set(v.collider.handle, v); return m; };
 
   events.on('toast', (a, b) => hud.toast(a, b || ''));
@@ -117,6 +119,7 @@ export function wireFeedback(game) {
         hud.pursuit(t, c);
       }
       hud.update(dt);
+      game.chatter.update(dt);
       // off-screen objective arrow
       const t = M.target;
       hud.arrow(0, game.camera, t ? { x: t.x, y: (t.y ?? f.cur.y) + 1.5, z: t.z } : null);

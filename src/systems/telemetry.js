@@ -152,6 +152,11 @@ export class Telemetry {
       aiOnPavementSpots: Object.entries(a.offSpots || {}).sort((x, y) => y[1].n - x[1].n).slice(0, 8).map(([k, c]) => ({ at: k, ...c })),
       pedSamples: a.pedN, pedRoadStillSamples: a.pedRoadStill, pedStuckOver3s: a.pedStuck.size, pedStuckLog: a.pedStuckLog,
       founderHits: a.fHits, founderHitLog: a.fHitLog,
+      // cars vs people since the game started (Peds.hitCheck): launches, near-miss reactions, and each event's gap
+      // (m, car side to body; < 0 overlapping) and pavement clearance (m, > 0 on the sidewalk)
+      peds: this.g.peds.stats || null,
+      // street lines said so far (Chatter): total and by kind
+      chatter: this.g.chatter ? this.g.chatter.stats : null,
       // car footprints (m): width and length per model, against the lane spacing they must fit
       sizes: Object.fromEntries(this.g.vehicles.map((v) => [v.kind, [r2(v.tpl.size.x), r2(v.tpl.size.z)]])),
     };
