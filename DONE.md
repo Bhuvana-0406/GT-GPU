@@ -8,7 +8,7 @@ foggy at night. You are a founder in a lime shirt with an idea and no compute.
 |---|---|
 | WASD / arrows | move (camera-relative) · drive |
 | Mouse (click to capture) | look |
-| Shift | sprint (on foot, ~2× jog) |
+| Shift | sprint (on foot, ~2× jog) · ride faster (bike / scooter) · boost (car: more engine force, higher top speed) |
 | Z / CapsLock | toggle walk |
 | E | talk / grab / advance dialogue |
 | F (or Enter) | get in / out of a car (walks to the driver door, exit raycasts for clearance) |
@@ -756,6 +756,76 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
 - Gaps: wheels don't spin and pedals don't turn (one static mesh per model); arms on the scooters hang at the sides;
   no lane-keeping beyond the sidewalk speed limit; bikes don't go back into docks; peds walking into a parked machine
   turn round as they do at other furniture; the HUD speedometer shows only for cars.
+
+## Riding polish: spinning wheels and pedals, hands on the bars, redocking, Shift on wheels
+- **Wheels and pedals turn** (src/world/micromobility.js). The bake now reads each rideable's wheel centres and radii,
+  its crank (bottom bracket, arm length, pedal offset) and its handlebar grips off the GLB parts, and also builds a
+  body-only variant of the model without those spin parts. The parked fleet stays one static BatchedMesh. When a
+  machine is ridden, its instance switches to the body-only variant, and a small ride rig follows it. The rig is
+  one InstancedMesh of two spoked wheels (tyre ring, hub, three radial spokes), plus on the bike one InstancedMesh of
+  two crank arms and two pedals that stay level. Wheels turn by distance / radius every frame, and the crank turns
+  geared down 2.4:1. The rig is created on the first mount and hidden on hop-off, so the spawn view does not draw it.
+  Measured (rig phase vs rolled distance, same ride): bike 13.6 vs 12.4 turns, e-scooter 125.1 vs 112.8, kick 49.2
+  vs 47.6. The drawn turns run a few % ahead because the rig integrates frame time and rolling is physics distance.
+- **Hands on the bars** (src/systems/ride.js `poseArms`). After the mixer writes the pose each frame, the three spine
+  bones pitch the rider forward (bike 0.6 rad, e-scooter 0.32, kick 0.8). Then two-bone IK puts each wrist on its
+  captured grip, with elbows out and down. Each bone takes the smallest turn from its animated direction, so the arms
+  keep their natural twist, and the pose blends in over 0.25 s. Segment lengths are measured in world metres (the
+  skeleton sits under a scaled root). The bike rider's seat offset drops from 0.47 to 0.15 m: the seated clip put the
+  pelvis near 1.3 m against a 0.95 m saddle, which left the bars 0.79 m below the shoulders. Measured worst
+  wrist-to-grip after the first second of riding: bike 0.0 cm, e-scooter 0.6 cm (3.1 cm in a Shift sprint and
+  turn), kick scooter 5.7 cm in a turn (its bars are only 0.99 m high; it was 16-20 cm upright). On the kick
+  scooter the rider also stands 10 cm further forward. Before this, the scooter arms hung at the sides.
+- **Redock** (micromobility.js `nearestDock`/`redock`, ride.js `tryDock`, player.js F verb). Docks now know whether
+  a bike is in them. Taking a docked share bike frees its dock, and a car knocking one out frees it too. Riding a
+  bike to within 2.6 m of an empty dock changes the prompt to "F Return the bike to the dock". F puts the bike in
+  the jaw, posed the way the stations place them (30 deg off the wall, front axle in the jaw). The bike rejoins the
+  share fleet, the founder steps off to whichever side has room, and a "DOCKED $x billed to the burn rate" toast
+  shows. Scooters are dockless, so their prompt stays "Hop off". Proof (test key B while riding places the rider 3.2 m
+  out from the nearest empty dock; then W 1.5 s, F): `REDOCK bike into the dock at -34.4,-185.4; station 5 docks,
+  5 filled` (`DOCKAPPROACH ... 4 filled` before). Screens: prompt, then DOCKED with the bike in the fifth jaw and
+  "F Ride the bike".
+- **Shift on wheels.** Bike / scooter (ride.js): Shift raises the carriageway cap (bike 8.5 -> 11, e-scooter
+  7.2 -> 9.5, kick 4.8 -> 6.5 m/s) and modestly raises the sidewalk walking-pace cap (bike 3.2 -> 3.7, scooters
+  3.0 -> 3.5). Street rules, acceleration and crash thresholds are unchanged, and there is no stamina. Car
+  (vehicle.js, config.js `boostForce` 1.45 / `boostTop` 1.3): PlayerControl sets `ctrl.boost` from Shift like the
+  on-foot sprint, and the vehicle AI never sets it. While it is held the engine force is x1.45 and the top speed x1.3.
+  This is physics only; no new HUD. On-foot Shift sprint is untouched.
+  Measured, same machine and same spot (key B / Shift+B kerbside lane on 2nd St; key M for the car):
+  | | W only | W + Shift |
+  |---|---|---|
+  | e-scooter top speed | 7.2 m/s (32.0 m in 6.6 s) | 9.5 m/s (88.6 m in 12.1 s) |
+  | kick scooter top speed | 4.8 m/s | 6.5 m/s |
+  | SUV 0-15 m/s | 3.40 s | 2.07 s |
+  | SUV 0-20 m/s | not reached (top 19.8 m/s at 8.8 s) | 3.05 s (top 26.4 m/s) |
+- **Bug fixed on the way: rides that never started.** From a standstill, the first throttle steps ask the character
+  controller for under a millimetre. Rapier returns that as no movement against the ground, and the head-on rule
+  then cut the speed to what was made (0), every step. Measured: throttle held 4.4 s, 0.0 m ridden, the only
+  contact the road (group 1). The head-on cut now applies only above 0.3 m/s. Whether a ride got going had depended
+  on the first step, so earlier proof runs sometimes worked and sometimes did not.
+- **Budget (spawn view, self-test key 0 after a 20 s settle, 3 runs each, interleaved on one machine):**
+  this branch 287 / 282 / 276 draw calls, 742.9k / 709.5k / 702.5k triangles, 56 asset textures;
+  b4e8536 271 / 274 / 280 calls, 711.0k / 692.9k / 737.7k triangles, 56 asset textures. That is within the
+  run-to-run traffic and crowd swing. The fleet's own A/B (`MICROCOST`) is unchanged: 1 call, and it was bimodal
+  (~14.6k or ~29.6k triangles) on both builds. The rig draws nothing at spawn. While riding: +1 draw and 408 rig
+  triangles on a scooter, +2 draws and 456 on the bike, and the ridden instance drops to its body-only variant (bike
+  1764 -> 1128, e-scooter 1083 -> 699, kick 764 -> 380), a net drop in triangles. No new textures; vertex colours,
+  toon material.
+- Self-test: 6 runs (3 per build), one `SELFTEST FAIL ped_sole` on this branch (run 2, 0.225 m at a pedestrian; the
+  known pre-existing flake); the others PASS. One more on the final build (after the last stance and spoke tweaks):
+  PASS, 279 calls, 722k triangles, 56 asset textures. `node tools/check` ok.
+- Test keys (positions/state only): B while riding = dock approach (3.2 m out from the nearest empty dock, facing
+  it); Shift+B = like B but stages the nearest kick scooter. Test-mode proof lines: `RIDE end` (top speed, Shift
+  seconds, wheel turns drawn vs rolled, worst wrist-to-grip), `REDOCK`, `DOCKAPPROACH`, `DRIVE end` (0-15 / 0-20 m/s,
+  boost seconds); MICRO has each rig's captured geometry and triangle counts.
+- Files: src/world/micromobility.js, src/systems/ride.js, src/systems/player.js, src/entities/founder.js (moveBy
+  reports contact groups), src/entities/vehicle.js (3 lines), src/core/config.js, src/systems/testkeys.js, src/main.js
+  (test-mode proof lines only).
+- Gaps: the feet don't follow the pedals (the seated clip's feet sit near the pedal circle, not on it). A private bike
+  docked keeps its own colour. Under heavy load the drive cam can swing behind a wall in a tight sidewalk turn (seen
+  in a burst; the camera's own behaviour). The fleet's per-instance culling sometimes draws ~2x the triangles
+  (MICROCOST 14.6k vs 29.6k for the same 30 machines, on b4e8536 too). It depends on bake order and was not
+  investigated here.
 
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
