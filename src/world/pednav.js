@@ -68,6 +68,8 @@ export function buildPedNavMesh(data) {
     // the first three contour points can be collinear (T-junction vertices): set the plane directly, flat at y = 0
     poly.plane.normal.set(0, 1, 0); poly.plane.constant = 0;
     poly.ni = r;
+    // the rectangle's bounds, for pedRegionNear's quick test
+    poly.x0 = x0 + i * cell; poly.x1 = x0 + (i + w) * cell; poly.z0 = z0 + j * cell; poly.z1 = z0 + (j + h) * cell;
     poly.computeCentroid();
     regions.push(poly);
     let e = poly.edge;
@@ -169,13 +171,13 @@ export function findPedPath(nav, ax, az, bx, bz, maxExpand = Infinity) {
 
 /**
  * Moves each inner corner of a funnel path `off` m out of its turn (along the bisector, away from the mesh corner the
- * path wraps round), where the corner and both legs to it (sampled every 0.75 m) stay on the mesh; else half that;
+ * path wraps round), where the corner and both legs to it (sampled every 0.5 m) stay on the mesh; else half that;
  * else leaves it. The funnel's corners are mesh-border vertices, 0.3 m off a kerb line or building, so a walker
  * following it brushed every wall corner and kerb corner it turned round. In place; returns pts.
  */
 export function relaxPath(nav, pts, off = 0.6) {
   const legOn = (a, b) => {
-    const L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / 0.75);
+    const L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / 0.5);
     for (let k = 1; k < n; k++) if (!pedRegionAt(nav, a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n)) return false;
     return true;
   };
@@ -216,3 +218,12 @@ export function snapToPedMesh(nav, x, z, maxR = 4) {
 
 /** The mesh region containing (x, z), or null. */
 export function pedRegionAt(nav, x, z) { return nav.getRegionForPoint(new Vector3(x, 0, z), 0.01); }
+
+/**
+ * pedRegionAt with a hint: the region (x, z) was last in. Regions are axis-aligned rectangles, so staying inside
+ * the hint is a bounds test (a walker spends many steps in one region); else the spatial-index lookup.
+ */
+export function pedRegionNear(nav, x, z, hint) {
+  if (hint && x >= hint.x0 - 0.01 && x <= hint.x1 + 0.01 && z >= hint.z0 - 0.01 && z <= hint.z1 + 0.01) return hint;
+  return pedRegionAt(nav, x, z);
+}

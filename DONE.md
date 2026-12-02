@@ -757,6 +757,71 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
   no lane-keeping beyond the sidewalk speed limit; bikes don't go back into docks; peds walking into a parked machine
   turn round as they do at other furniture; the HUD speedometer shows only for cars.
 
+## The street crowd walks the Yuka pedestrian NavMesh
+- **Rollout:** every street walker now wanders the NavMesh (src/world/pednav.js): one path after another to a
+  sidewalk point 20-80 m away (FootGraph sidewalk spots bucketed in 20 m cells, mostly ahead of them, inside the
+  crowd ring, snapped onto the mesh), the next path planned while they are within 6 m of the end of the current
+  one, so they walk straight on into it. Crossings are the only carriageway on the mesh, so streets are crossed
+  there. The FootGraph is what they walk until the mesh has loaded (~1.5 s after start) and the fallback: someone
+  joins the mesh where they stand on it (or within 1 m); a walk that fails (12 s without progress, or three failed
+  searches at a path's end) hands them to the FootGraph for 4 s. Loiterers and mission characters are unchanged.
+- **Walking a path:** they aim 1.5 m ahead along the path (as FootGraph walkers aim 1.2 m along their line), not
+  at the next corner, so sidesteps work and anyone pushed off the path walks back onto it rather than cutting the
+  corner. Funnel corners are moved 0.6 m out of their turn where the legs stay on the mesh (they brushed every wall
+  and kerb corner). A step that would take a walker off the mesh slides along its border or is dropped (shoves,
+  dodges and hits still move them anywhere). Street furniture, parked bikes and cars (not in the mesh): rays 2 m
+  ahead at 0.2 and 0.45 m at the centre and both shoulders every 0.15 s, and a sidestep to the clearer side, only
+  onto the mesh. No progress for 2 s: wider sidesteps (0.8, 1.4, 2.0 m); for 4 s, or bumped twice by the founder on
+  one path: they turn back on a new path planned the other way.
+- **Crowd behaviours kept:** sidestep to pass, bump / pause / gesture, near-miss dodge, car launch and recovery
+  (a new path from wherever they land), recycling + reskin (the walk-graph spot snapped onto the mesh). The first
+  recycle pass now waits 0.4 s: on frame 1 the centre is still the world origin, so people were recycled into a
+  ring round (0, 0) and a self-test landing before the next frame measured their fresh bodies (ped_sole -8.4 m).
+- **Search cost:** findPedPath runs Yuka's A* + funnel over typed arrays and the half-edge twins, capped at 4,000
+  regions for crowd searches (Node, 1,643 random 25-80 m queries on the 86,839-region mesh: Yuka median 0.10 ms /
+  worst 71.6 ms; capped median 0.01 ms / worst 1.9 ms, no existing path cut off). One search a frame at most, most
+  urgent first; each person >= 1 s between searches.
+- **Telemetry (test mode):** key G prints a `PEDNAV` line (walkers on mesh paths, planner counts and ms, crowd step
+  ms, planned-path audit every 0.5 m, walk-trace audit every 0.5 s, no-progress counts) and draws every current
+  crowd path as lime lines; key T sets the storefront loiterers walking (state only) so all 28 people are walkers.
+- **Measured** (scripted play, test mode: T, then 60 s standing at spawn, W 10 s + 50 s, A 3 s + W 8 s + 50 s, a
+  PEDNAV line per minute; 28 walkers). FootGraph baseline = this build with the rollout switched off
+  (`MESH_CROWD = false`), same script:
+
+  | per 3 minutes, 28 walkers | FootGraph | NavMesh crowd |
+  |---|---|---|
+  | walker-samples on a mesh path | 0 % | 99-100 % (90-96 % in the first 12 s while people join) |
+  | trace samples (every 0.5 s) inside a building | 0 / 9,812 | 0 / 9,674 |
+  | trace samples on a carriageway outside the crossing corridors | 126 / 9,812 (1.3 %) | 1 / 9,674 (0.01 %; rc -0.38) |
+  | planned paths sampled every 0.5 m: off mesh / building / carriageway | - | 0 / 0 / 0 of 12,718 (105 paths, 6.2 km) |
+  | no-progress samples (< 0.75 m in 3 s while walking) | 211 / 9,445 (2.2 %) | 99 / 9,028 (1.1 %) |
+  | stuck >= 5 s episodes | 1 | 1 |
+  | 12 s give-ups to the FootGraph | - | 0 |
+  | crowd fixed step, mean (all 28 controllers) | 2.6-2.8 ms | 2.3-2.9 ms |
+
+  Planner: ~35 searches a minute for 28 people (0.6/s), median 0.3 ms, p95 <= 0.9 ms, worst 2.5 ms; planner work
+  per frame worst 3.2 ms (includes the test-mode audit). Spot grid 4-9 ms, once, during loading. Frame rate in these runs
+  swung between 15 and 60 fps median for both builds alike (the machine was shared with other builds); the crowd
+  step and planner timings above are the like-for-like comparison. Key N proof still works: 66-92 m paths, 0
+  samples off the mesh or in a building, carriageway only at crossings. Earlier runs before the last two fixes put
+  walkers in the road for 20-80 samples a minute (bump stumbles over the border, sliding round kerbside furniture),
+  which is what the border clamp and the bump rule fixed.
+- **Budget (spawn view, self-test key 0 after a 20 s settle, 7 runs each, vs b4e8536 built from source):** builds of
+  this work 263-292 draw calls (mean 275), 658-750k triangles (mean 704k), 56 asset textures; b4e8536 259-290 (mean
+  277), 669-740k (mean 715k), 54-56. **Delta: none beyond run-to-run noise (-2 calls, -11k triangles, +0
+  textures)**; nothing is drawn by this change (the G lines are test-only). One branch run hit 750,164 triangles
+  (budget 750k) with 10+ people and heavy traffic in view; base peaked at 740k, so the spawn view sits at the
+  triangle cap in both. Self-test via tools/screenshot: 9 clean runs of the last 9 after the recycle fix.
+- Files: src/world/pednav.js (bounded A*, snapToPedMesh, relaxPath, pedRegionNear), src/systems/peds.js (crowd
+  planner, path following, border clamp, furniture probe, audit), src/systems/testkeys.js (G, T),
+  src/systems/telemetry.js (follows the key-N walker; mesh walkers on a crossing are not "standing in the road").
+- Gaps: people spawned at load start on FootGraph spots and join the mesh where they stand (the mesh loads 1.5 s
+  later); recycled people are placed on it. Narrow sidewalks with a food cart and a locked bike (e.g. -68, -51)
+  still hold a walker for 5 s before they turn back. The mesh doesn't know street furniture, so paths run through
+  it and walkers step round it (rays, sidesteps), not plan round it. Walkers knocked into the road walk back by
+  the FootGraph; a car-dodge sidestep can still leave someone a metre off the mesh until they walk back onto it.
+  Crossing timing is unchanged: walkers cross without waiting for a gap in traffic (near-miss dodges as before).
+
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
   foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
@@ -764,8 +829,8 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
   the user's requested rival name; it was a real brand, so swap it if the no-real-companies rule is applied strictly.
 - The 101 buildings left 2.8-3.6 m off the carriageway, and the 16 dropped footprints leave open lots.
 - Billboards sit on 9-32 m roofs, so the downtown canyon at spawn hides them; they read best on lower SoMa blocks.
-- Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
-  derived from streets.json (joined to the nearest footway node).
+- Pedestrians walk the Yuka NavMesh (see above); the FootGraph (paths.json footways, plus kerbside walk lines derived
+  from streets.json where a street has no mapped sidewalk) is the fallback and the source of spawn spots.
 - Cable car shuttle is wired (`src/world/cablecar.js`); older notes saying it was not built are stale.
 - Wayfinding: the driving route ignores one-way rules and can point back behind the car (no U-turn penalty); the
   street label can hold the previous street for a few metres around a corner; exploration and trip stats reset on reload.

@@ -279,6 +279,26 @@ export function setupTestKeys(game) {
       game.micro.stream(game.founder.cur, true);
       log(`B behind the parked ${it.kind} at ${it.x.toFixed(1)},${it.z.toFixed(1)}`);
     }
+    // crowd on the NavMesh: G prints the planner / walk-audit counters (logging only); T sets every storefront
+    // loiterer walking too (state only), so all 28 people are mesh walkers for a frame-time measurement
+    if (code === 'KeyG') {
+      game.peds.dumpNavStats();
+      // and every crowd walker's current mesh path drawn as one lime line set, 0.3 m above the ground (test only)
+      if (game.crowdLines) { game.scene.remove(game.crowdLines); game.crowdLines.geometry.dispose(); }
+      const v = [];
+      for (const p of game.peds.list) {
+        if (!p.nav) continue;
+        const q = p.nav.pts.slice(p.nav.i - 1);
+        for (let i = 1; i < q.length; i++) for (const a of [q[i - 1], q[i]]) v.push(new THREE.Vector3(a.x, (groundY(a.x, a.z) ?? 0) + 0.3, a.z));
+      }
+      game.crowdLines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(v), new THREE.LineBasicMaterial({ color: 0xB6F03C }));
+      game.scene.add(game.crowdLines);
+    }
+    if (code === 'KeyT') {
+      let n = 0;
+      for (const p of game.peds.list) if (p.loiter && !p.reacting) { p.rejoin = true; p.restYaw = undefined; n++; } // onto the nearest sidewalk line, walking
+      log(`T ${n} loiterers walking`);
+    }
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
   });

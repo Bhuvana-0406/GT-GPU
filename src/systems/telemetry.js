@@ -4,6 +4,7 @@
 // pursuit state. Logging only — it never touches tuning, assists or game state.
 import { angDiff } from '../utils/math.js';
 import { phys, groundY, rayToi, G } from '../core/physics.js';
+import { pedRegionAt } from '../world/pednav.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -127,7 +128,8 @@ export class Telemetry {
     for (const p of g.peds.list) {
       if (!p.group.visible || p.reacting) continue;
       a.pedN++;
-      const inRoad = net.rowClearance(p.cur.x, p.cur.z) < -0.5 && !(p.edge && p.edge.crossing && !p.loiter);
+      // a mesh walker's path is on the carriageway only in a crossing corridor
+      const inRoad = net.rowClearance(p.cur.x, p.cur.z) < -0.5 && !(p.nav && g.pedNav ? pedRegionAt(g.pedNav, p.cur.x, p.cur.z) : p.edge && p.edge.crossing && !p.loiter);
       const still = (p.planar || 0) < 0.25;
       const t = inRoad && still ? (a.stillT.get(p) || 0) + 0.2 : 0;
       a.stillT.set(p, t);
@@ -249,7 +251,7 @@ export class Telemetry {
     // the ped NavMesh walker (test key N): corner i of n, distance left along the path, time and distance walked,
     // time stuck, what it touches (collision-group bits), sidesteps round obstacles, done / failed (gave up and
     // rejoined the walk graph); position, height, and clearance from the nearest carriageway edge (< 0 = in the road)
-    const nw = g.peds.list.find((p) => p.nav || p.lastNav);
+    const nw = g.peds.proof; // the key-N walker (the whole crowd walks mesh paths now)
     if (nw) {
       const nv = nw.nav || nw.lastNav;
       let rem = nv.done ? 0 : Math.hypot(nv.pts[nv.i].x - nw.cur.x, nv.pts[nv.i].z - nw.cur.z);
