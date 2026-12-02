@@ -4,11 +4,33 @@
 // corner slab on these curves.
 import { WALK_W } from './roadnet.js';
 
-// The along-street span [s0, s1] that gets a sidewalk slab (clipped at junction radii), or null.
+// The along-street span [s0, s1] that gets a sidewalk slab, or null: clipped at junction radii (the corner kerb takes
+// over there) and at dead ends, but run right to the node where the street just continues as another edge (a
+// degree-2 node: OSM splits one street into several ways), so the sidewalk joins the next one (joinAt).
 export function slabSpan(net, e) {
   const r0 = net.nodeR.get(e.from) || 0, r1 = net.nodeR.get(e.to) || 0;
-  const s0 = Math.min(e.len / 2, r0 + 1), s1 = Math.max(e.len / 2, e.len - r1 - 1);
+  const s0 = joinAt(net, e, true) ? 0 : Math.min(e.len / 2, r0 + 1), s1 = joinAt(net, e, false) ? e.len : Math.max(e.len / 2, e.len - r1 - 1);
   return s1 - s0 < 2 ? null : [s0, s1];
+}
+
+/**
+ * Where a street ends at a degree-2 node and simply continues as one other street (turning by at most ~90 deg), the
+ * join: { o, tin, tout, turn } with tin the direction into the node along e and tout the direction out along o.
+ * Before, every sidewalk stopped 1 m short of such a node and closed with a kerb face: a 2 m notch of bare ground
+ * across the pavement at each of the city's 686 joints (6,900 m2), two of them 60 m ahead of the spawn view.
+ */
+export function joinAt(net, e, atFrom) {
+  const n = atFrom ? e.from : e.to;
+  if ((net.deg.get(n) || 0) !== 2) return null;
+  const list = net.adj.get(n);
+  if (!list || list.length !== 2 || list[0] === list[1]) return null;
+  const o = list[0] === e ? list[1] : list[0], P = e.pts, Q = o.pts;
+  const a = atFrom ? P[1] : P[P.length - 2], b = atFrom ? P[0] : P[P.length - 1];
+  const c = o.from === n ? Q[0] : Q[Q.length - 1], d = o.from === n ? Q[1] : Q[Q.length - 2];
+  const li = Math.hypot(b.x - a.x, b.z - a.z) || 1, lo = Math.hypot(d.x - c.x, d.z - c.z) || 1;
+  const tin = [(b.x - a.x) / li, (b.z - a.z) / li], tout = [(d.x - c.x) / lo, (d.z - c.z) / lo];
+  const turn = Math.acos(Math.max(-1, Math.min(1, tin[0] * tout[0] + tin[1] * tout[1])));
+  return turn > 1.6 ? null : { o, tin, tout, turn };
 }
 
 // Float slack (m) when a sidewalk edge is built exactly on a carriageway edge: rounding only, not an allowance.
@@ -121,6 +143,31 @@ function sideStations(net, e, s0, s1, side, step = 4, reach = WALK_W + 1.2) {
     // a plain station inside a concave vertex's mitre zone would fold the slab back: skip (keeping the span ends)
     if (s !== s0 && s !== s1 && verts.some((q) => !q.convex && Math.abs(q.s - s) < q.keep)) continue;
     out.push(at(s));
+  }
+  // span ends at a degree-2 joint: meet the next street's sidewalk the way a bend inside one street does (above), each
+  // street taking half: on the outside of the turn a half fan to the bisector, on the inside the shared mitre station
+  for (const atFrom of [true, false]) {
+    if ((atFrom ? s0 : s1) !== (atFrom ? 0 : e.len)) continue;
+    const j = joinAt(net, e, atFrom);
+    if (!j || j.turn < 1e-3) continue;
+    const end = atFrom ? out[0] : out[out.length - 1];
+    const ne = [end.ox, end.oz];
+    const sg0 = Math.sign(ne[0] * -j.tin[1] + ne[1] * j.tin[0]) || 1; // this side is sg0 * right of the travel into the node
+    const no = [-j.tout[1] * sg0, j.tout[0] * sg0];
+    const bx = ne[0] + no[0], bz = ne[1] + no[1], bl = Math.hypot(bx, bz) || 1;
+    if (ne[0] * j.tout[0] + ne[1] * j.tout[1] < 0) { // outside of the turn: circumscribed half fan, ending on the bisector
+      const half = j.turn / 2, m = Math.max(1, Math.ceil(half / (Math.PI / 18))), dA = half / m;
+      const a0 = Math.atan2(ne[1], ne[0]);
+      let dir = Math.atan2(bz, bx) - a0; while (dir > Math.PI) dir -= 2 * Math.PI; while (dir < -Math.PI) dir += 2 * Math.PI;
+      const fan = [];
+      for (let k = 0; k < m; k++) { const ang = a0 + Math.sign(dir) * dA * (k + 0.5), f = 1 / Math.cos(dA / 2); fan.push({ ...end, ox: Math.cos(ang) * f, oz: Math.sin(ang) * f }); }
+      fan.push({ ...end, ox: bx / bl, oz: bz / bl });
+      if (atFrom) out.unshift(...fan.reverse()); else out.push(...fan);
+    } else { // inside: the mitre point both kerb lines meet at; plain stations that would fold back behind it go
+      const f = 1 / Math.cos(j.turn / 2), keep = (e.half + reach) * Math.tan(j.turn / 2);
+      end.ox = (bx / bl) * f; end.oz = (bz / bl) * f;
+      for (let k = out.length - 1; k >= 0; k--) if (out[k] !== end && Math.abs(out[k].s - end.s) < keep && out.length > 2) out.splice(k, 1);
+    }
   }
   return out;
 }
