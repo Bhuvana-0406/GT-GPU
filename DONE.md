@@ -374,6 +374,23 @@ cruiser's line of sight holds heat.
   3.05 for 11.4 s of telemetry; after, it drains at 0.42/s from 1.2 s to 0 in ~6 s, and the first cruiser to arrive
   re-locks it. 59.9 fps, no page errors.
 
+## Demo insurance: the chase shows you the corner to take
+`escape` cleared the objective target, so during the getaway there was no arrow, no marker and no instruction — the
+player had to guess which corner breaks line of sight.
+- While escaping in a car with heat, the objective arrow and minimap now point at the next junction ahead, and the
+  game picks the branch whose exit (22 m around the corner) no cruiser can see, judged with the same 85 m sight rule
+  the pursuit uses. An amber ring and floating marker sit on the corner and the objective reads e.g. "TURN LEFT onto
+  Folsom Street — a building between you and them".
+- The search walks past plain bends and short connector stubs to the first real junction (2nd/Folsom is reached
+  through an 8 m stub; the next one on 2nd is 187 m away), and holds the same corner while it is still ahead, so the
+  instruction does not flip left/right as the network snaps between junction nodes or cruisers move.
+- It hides on foot, when the corner is behind, and when heat is lost (objective advances to the garage).
+- Measured (test key 7 = the key-2 chase during the escape step): `turn` telemetry reads `left Folsom Street` from
+  the first frame, moves to `right Harrison Street` after driving through the junction, and the screenshot shows the
+  amber ring/marker on the corner with the HUD line. Key 6 with the drone and no cruiser sight: heat 3.05 → 0 at
+  t 7.0 s, nav clears, "HEAT LOST", objective advances. Self-test clean 9 of 10 runs (one unrelated `ped_sole`
+  0.27 m flake), `tools/check` OK, 59.9 fps.
+
 **Still open (next):**
 - A human plain-keyboard pass of the cold escape (Definition of Done 1), ideally a few tries, judged by eye.
 - L5: the 3.6 m sidewalk band still runs under ~1,000 buildings' walls (storefront bases); 19 buildings still stand in

@@ -31,6 +31,8 @@ export class Telemetry {
       t: r2(this.t), heat: r2(heat.heat), state: heat.state, gauge: r2(heat.gauge),
       // eyes on the target right now: a cruiser with line of sight, and a drone overhead with line of sight
       drone: heat.drones.length, dseen: heat.droneSees ? 1 : 0,
+      // escape nav: the turn the objective arrow points at ('right Folsom Street'), empty outside the escape step
+      turn: g.missions.escapePick ? `${g.missions.escapePick.dir} ${g.missions.escapePick.street}` : '',
       // traffic cars making no progress for > 5 s / > 15 s (deadlock indicator), and the traffic count
       stall5: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 5).length,
       stall15: g.vehicles.filter((v) => v.ai && (v.ai.stallT || 0) > 15).length,

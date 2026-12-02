@@ -22,6 +22,8 @@ export class Missions {
     this.g = game; this.spawn = spawn; this.cash = 1200; this.gpus = 0; this.stage = 0; this.crew = [];
     this.step = null; this.npcs = {}; this.dialog = null; this.loot = [];
     this.target = null; this.zone = null;
+    // escape nav: the corner the chase wants you to take, and its marker (made on first use)
+    this.escapePick = null; this.escapeNav = null; this.escapeT = 0;
   }
 
   // positions derived from the spawn street (kerbside on our side / the far side)
@@ -82,6 +84,8 @@ export class Missions {
     for (const n of Object.values(this.npcs)) n.marker.visible = false;
     if (this.zone && this.zone !== this.hqMarker) { g.scene.remove(this.zone); this.zone = null; }
     this.hqMarker.visible = false;
+    if (this.escapeNav) this.escapeNav.visible = false;
+    this.escapePick = null;
     const S = {
       talkVC: () => { this.npcs.vc.marker.visible = true; this.target = this.npcs.vc.pos; return ['Talk to the VC', 'Walk up to <b>Vance</b> and press <b>E</b>'] },
       grabGPU: () => { this.target = this.dockGPU.pos; this.dockGPU.respawn(); return ['Steal the GPU off the loading dock', 'Cross the street · <b>E</b> to grab'] },
@@ -159,6 +163,71 @@ export class Missions {
 
   addCash(n, why) { this.cash += n; this.g.events.emit('cash', n, why); }
 
+  // Escape nav: the chase is won by breaking line of sight, so the objective points at the junction ahead on the
+  // player's street and picks the branch whose exit no cruiser can see (a building in the way). Candidates are the
+  // branches at that junction; each is judged by a line-of-sight ray from every cruiser to a point 22 m around its
+  // corner, using the same 85 m sight rule the pursuit itself uses.
+  pickEscapeTurn(here, fwd) {
+    const g = this.g, net = g.net;
+    const n = net.nearestEdge(here.x, here.z, 40);
+    if (!n) return null;
+    const sgn = fwd.x * n.dx + fwd.z * n.dz < 0 ? -1 : 1; // which way along the street the player is heading
+    // walk past plain bends and short connector stubs to the first real junction: a degree-2 node's only branch is
+    // the street continuing, which is not a turn worth pointing at (2nd/Folsom is reached through an 8 m stub)
+    let node = sgn > 0 ? n.e.to : n.e.from, prev = n.e, branches = [];
+    for (let k = 0; k < 16; k++) {
+      const list = (net.adj.get(node) || []).filter((e) => e !== prev);
+      const usable = list.filter((e) => e.len >= 12);
+      if ((net.deg.get(node) || 0) >= 3 && usable.length) { branches = usable; break; }
+      if (list.length !== 1) { branches = usable; break; } // dead end, or only stubs to choose from
+      prev = list[0]; node = list[0].from === node ? list[0].to : list[0].from;
+    }
+    const np = net.nodePos(node);
+    if (!np) return null;
+    const inx = sgn * n.dx, inz = sgn * n.dz;
+    let best = null, fewest = Infinity;
+    for (const e2 of branches) {
+      if (e2 === n.e || e2.len < 12) continue;
+      const s = e2.from === node ? Math.min(22, e2.len - 2) : Math.max(e2.len - 22, 2);
+      const q = net.sample(e2, s, {});
+      const qy = groundY(q.x, q.z) ?? np.y;
+      let seen = 0;
+      for (const p of g.heat.pursuers) if (g.heat.hasLOS(p.curP, { x: q.x, y: qy, z: q.z }, p.collider)) seen++;
+      if (seen >= fewest) continue;
+      const ox = q.x - np.x, oz = q.z - np.z, l = Math.hypot(ox, oz) || 1;
+      const cross = inx * (oz / l) - inz * (ox / l); // > 0: the branch bends right of the player's heading
+      fewest = seen;
+      best = { node, x: np.x, y: np.y, z: np.z, seen, street: e2.name, dir: cross > 0.3 ? 'right' : cross < -0.3 ? 'left' : 'straight' };
+    }
+    // a dead end with no branch to take: still mark the corner, without a direction
+    return best || { node, x: np.x, y: np.y, z: np.z, seen: 0, street: '', dir: 'either' };
+  }
+
+  // Re-picked a few times a second, but holds the corner while it is still ahead of the player: near a junction the
+  // road network snaps between tiny connector nodes, so a fresh pick each time flipped the instruction left/right
+  // every couple of seconds. Once the corner is behind, the next junction ahead is picked.
+  escapeNavUpdate(dt, here, fwd) {
+    this.escapeT -= dt;
+    if (this.escapeT > 0 && this.escapePick) return;
+    this.escapeT = 0.8;
+    const cur = this.escapePick;
+    const ahead = cur ? (cur.x - here.x) * fwd.x + (cur.z - here.z) * fwd.z : -1;
+    const dist = cur ? Math.hypot(cur.x - here.x, cur.z - here.z) : 0;
+    const pick = cur && ahead > 2 && dist < 260 ? cur : this.pickEscapeTurn(here, fwd);
+    if (!pick) {
+      this.escapePick = null; if (this.escapeNav) this.escapeNav.visible = false; this.target = null;
+      return;
+    }
+    this.escapePick = pick;
+    const p = pick;
+    // street-node y is a map datum, not the ground: everything here wants the paving height
+    const gy = groundY(p.x, p.z) ?? p.y;
+    if (!this.escapeNav) this.escapeNav = this.makeZone({ x: p.x, z: p.z, y: gy }, 0xF2C14E);
+    this.escapeNav.position.set(p.x, gy, p.z);
+    this.escapeNav.visible = true;
+    this.target = { x: p.x, y: gy, z: p.z };
+  }
+
   advanceStage() { this.stage++; this.g.events.emit('stage', this.stageName()); }
 
   // per frame
@@ -170,6 +239,7 @@ export class Missions {
     for (const n of Object.values(this.npcs)) n.update(dt, f, this.dialog && this.dialog.npc === n);
     for (const l of this.loot) l.update(dt);
     if (this.hqMarker.visible) this.hqMarker.userData.mk.rotation.y += dt * 2;
+    if (this.escapeNav && this.escapeNav.visible) this.escapeNav.userData.mk.rotation.y += dt * 2;
     // dialogue
     if (this.dialog) {
       const d = this.dialog;
@@ -212,8 +282,22 @@ export class Missions {
     }
     if (st === 'escape') {
       if (g.heat.heat <= 0) this.setStep('deliver1');
-      else this.objSub = g.player.car ? (g.heat.anySeen ? 'They see you — <b>corners, alleys, drifts</b> break their sight'
-        : g.heat.droneSees ? 'The drone watches, but heat still drains — <b>keep moving</b>' : 'Out of sight… heat draining') : 'Get in your car (<b>F</b>) · break line of sight';
+      else {
+        const car = g.player.car;
+        if (car) {
+          const v = car.body.linvel();
+          const fwd = Math.hypot(v.x, v.z) > 1.5 ? v : { x: Math.sin(car.heading()), z: Math.cos(car.heading()) };
+          this.escapeNavUpdate(dt, here, fwd);
+        } else {
+          this.escapePick = null; if (this.escapeNav) this.escapeNav.visible = false; this.target = null;
+        }
+        const p = this.escapePick;
+        const turn = car && p && p.dir !== 'either' ? `<b>TURN ${p.dir.toUpperCase()}</b>${p.street ? ' onto ' + p.street : ''}` : null;
+        this.objSub = !car ? 'Get in your car (<b>F</b>) · break line of sight'
+          : g.heat.anySeen ? (turn ? `${turn} — a building between you and them` : 'They see you — <b>corners, alleys, drifts</b> break their sight')
+            : g.heat.droneSees ? 'The drone watches, but heat still drains — <b>keep moving</b>'
+              : 'Out of sight… heat draining';
+      }
     }
     const inZone = (p) => near(p, 4.2) && (!g.player.car || Math.abs(g.player.car.speed) < 4);
     if ((st === 'deliver1' || st === 'deliver2' || st === 'deliver3') && inZone(this.hq)) {

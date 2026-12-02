@@ -31,25 +31,34 @@ export function setupTestKeys(game) {
       game.rig.yaw = Math.atan2(p.fx, p.fz);
       log('1 parked car on long straight');
     }
-    if (code === 'Digit2') {
-      // medium-heat wheeled chase already under way: in the car at ~9 m/s on 2nd St, ~50 m before the wide
-      // 2nd/Folsom 90-degree intersection, two cruisers following 30 m and 45 m behind at the same pace
+    // wheeled chase already under way: in the car at ~9 m/s on 2nd St, ~50 m before the wide 2nd/Folsom
+    // 90-degree intersection (kerbside lane: room for the right turn), two cruisers following 30 m and 45 m
+    // behind at the same pace
+    const startChase = async (heat) => {
       const inter = { x: 197.96, z: 103.34 };
-      // start ~45 m from the junction centre (~38 m before its kerb line)
-      const p = lanePoseToward(166, 72, inter.x, inter.z, 0, false); // kerbside lane: room for the right turn
+      const p = lanePoseToward(166, 72, inter.x, inter.z, 0, false);
       const yaw = Math.atan2(p.fx, p.fz);
       putInCar(game.parkedCar, p.x, p.z, yaw);
       const roll = (v, sp) => v.body.setLinvel({ x: p.fx * sp, y: 0, z: p.fz * sp }, true); // initial state only
       roll(game.parkedCar, 9);
       game.rig.yaw = yaw;
-      game.heat.heat = 2.5; game.heat.unseenT = 0;
+      game.heat.heat = heat; game.heat.unseenT = 0;
       for (const back of [30, 45]) {
         const q = { x: p.x - p.fx * back, z: p.z - p.fz * back };
         const v = await Vehicle.create(game.scene, 'suv', q.x, q.z, yaw, { paint: 0x2E2A44, role: 'pursuer' });
         game.heat.adopt(v);
         roll(v, 9);
       }
+    };
+    if (code === 'Digit2') {
+      await startChase(2.5);
       log('2 medium-heat chase 50 m before Folsom St');
+    }
+    if (code === 'Digit7') {
+      // the same chase during the mission's escape step, so the escape-corner nav is live from the first frame
+      await startChase(2.5);
+      game.missions.setStep('escape');
+      log('7 escape chase 50 m before Folsom St');
     }
     if (code === 'Digit6') {
       // heat-3 getaway on the long straight: rolling in the car, heat 3.05 so a drone joins overhead, no cruiser
@@ -59,6 +68,7 @@ export function setupTestKeys(game) {
       putInCar(game.parkedCar, p.x, p.z, yaw);
       game.rig.yaw = yaw;
       game.heat.heat = 3.05; game.heat.unseenT = 0;
+      game.missions.setStep('escape');
       log('6 heat-3 drone over the long straight, no cruiser in sight');
     }
     if (code === 'Digit3') {
