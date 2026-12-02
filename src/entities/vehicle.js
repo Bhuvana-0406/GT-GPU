@@ -9,11 +9,18 @@ import { TUNE } from '../core/config.js';
 import { makeContactShadow, releaseContactShadow } from './shadowblob.js';
 import { clamp, floatGeometry } from '../utils/math.js';
 
+// paint: material name(s) repainted per car; 'auto' finds the paint on a one-texture atlas car; null keeps a livery.
+// wheel: wheel mesh names, or 'auto' for models whose wheels are welded into one mesh (found by shape, loadTemplate).
 export const CAR_MODELS = {
   suv: { url: 'vehicles-quaternius/objects/cars__SUV/cars__SUV.glb', paint: /^white$/i, wheel: /wheel/i },
   taxi: { url: 'vehicles-quaternius/objects/cars__Taxi/cars__Taxi.glb', paint: /^yellow$/i, wheel: /wheel/i },
-  van: { url: 'vehicles-objaverse/objects/french-delivery-van-a350a422/french-delivery-van-a350a422.glb', paint: /^body$/i, wheel: /wheel_/i },
+  van: { url: 'vehicles-objaverse/objects/french-delivery-van-a350a422/french-delivery-van-a350a422.glb', paint: /^body$/i, wheel: /wheel_/i, mass: 1.3 },
   compact: { url: 'vehicles-objaverse/objects/british-compact-car-low-poly-model-e9dd83b4/british-compact-car-low-poly-model-e9dd83b4.glb', paint: /^miner_body$/i, wheel: /^wheel_/i },
+  mini: { url: 'vehicles-objaverse/objects/british-compact-car-low-poly-model-f1e9c43c/british-compact-car-low-poly-model-f1e9c43c.glb', paint: /_BODY$/, wheel: /^(tier|rim)/i, mass: 0.85 },
+  muscle: { url: 'vehicles-objaverse/objects/classic-muscle-car-641efc88/classic-muscle-car-641efc88.glb', paint: /^Material$/, wheel: 'auto' },
+  vintage: { url: 'vehicles-objaverse/objects/fancy-car-780c75b7/fancy-car-780c75b7.glb', paint: 'auto', wheel: 'auto' },
+  cab: { url: 'vehicles-objaverse/objects/taxi-sedan-210f95a0/taxi-sedan-210f95a0.glb', paint: null, wheel: 'auto' },
+  ambulance: { url: 'vehicles-objaverse/objects/ambulance-van-f3daf79e/ambulance-van-f3daf79e.glb', paint: null, wheel: 'auto', mass: 1.4 },
 };
 
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
@@ -42,7 +49,8 @@ function beam() {
   return m;
 }
 
-// One toon program for every car: aKind 0 trim (vertex colour), 1 paint, 2 glass, 3 headlight, 4 taillight.
+// One toon program for every car: aKind 0 trim (vertex colour), 1 paint (vertex colour = shading ratio), 2 glass,
+// 3 headlight, 4 taillight, 5 lidar ring.
 function carMaterial(paint) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.userData.uPaint = { value: new THREE.Color(paint) };
@@ -59,13 +67,15 @@ function carMaterial(paint) {
       vertWorld: OCCLUDER_FADE.vertWorld + '\n#ifdef USE_INSTANCING\nvOccFade *= 1.0 - aNoFade;\n#endif\n',
       fragPars: 'uniform vec3 uSunView; uniform vec3 uPaint; uniform float uBrake; uniform float uFadeOff; varying float vKind;' + OCCLUDER_FADE.fragPars,
       afterColor: 'if (uFadeOff < 0.5) ' + OCCLUDER_FADE.afterColor + `
-        if (vKind > 0.5 && vKind < 1.5) diffuseColor.rgb = uPaint;
+        if (vKind > 0.5 && vKind < 1.5) diffuseColor.rgb = uPaint * diffuseColor.r; // paint x baked panel shading
         else if (vKind > 1.5 && vKind < 2.5) diffuseColor.rgb = vec3(0.16, 0.17, 0.27);
         else if (vKind > 2.5 && vKind < 3.5) diffuseColor.rgb = vec3(0.95, 0.92, 0.8);
-        else if (vKind > 3.5) diffuseColor.rgb = vec3(0.6, 0.08, 0.1);`,
+        else if (vKind > 3.5 && vKind < 4.5) diffuseColor.rgb = vec3(0.6, 0.08, 0.1);
+        else if (vKind > 4.5) diffuseColor.rgb = vec3(0.24, 0.9, 1.0);`,
       emissive: `
         if (vKind > 2.5 && vKind < 3.5) totalEmissiveRadiance += vec3(1.0, 0.88, 0.62) * (0.15 + uNight * 3.2);
-        if (vKind > 3.5) totalEmissiveRadiance += vec3(1.0, 0.12, 0.15) * (0.2 + uBrake * 2.6 + uNight * 1.3);`,
+        if (vKind > 3.5 && vKind < 4.5) totalEmissiveRadiance += vec3(1.0, 0.12, 0.15) * (0.2 + uBrake * 2.6 + uNight * 1.3);
+        if (vKind > 4.5) totalEmissiveRadiance += vec3(0.5, 2.0, 2.4); // robotaxi lidar ring`,
       beforeOutput: `{
         vec3 V = normalize(vViewPosition);
         vec3 R = reflect(-V, normalize(normal));
@@ -77,15 +87,6 @@ function carMaterial(paint) {
       }`,
     },
   });
-}
-
-function kindOf(m, def) {
-  const name = (m.name || '').toLowerCase();
-  if (def.paint.test(m.name || '')) return 1;
-  if (/window|glass/.test(name)) return 2;
-  if (/tail/.test(name)) return 4;
-  if (/headlight|light/.test(name)) return 3;
-  return 0;
 }
 
 /**
@@ -132,34 +133,273 @@ function creaseNormals(g, crease) {
   g.attributes.normal.needsUpdate = true;
 }
 
-// Bake a list of meshes (world matrices relative to `rel`) into one geometry with colour + aKind.
-function bake(list, def, rel) {
-  const parts = [];
-  const inv = new THREE.Matrix4().copy(rel).invert();
-  for (const o of list) {
-    const mats = [].concat(o.material);
-    const geo = o.geometry;
+// Material name -> aKind. Lights go by where they sit: some models use one "headlights" material for both ends.
+function kindOf(m, def) {
+  const name = (m.name || '').toLowerCase();
+  if (def.paint instanceof RegExp && def.paint.test(m.name || '')) return 1;
+  if (/window|glass/.test(name)) return 2;
+  if (/tail|backlight/.test(name)) return 4;
+  if (/headlight|light/.test(name)) return 3;
+  return 0;
+}
+
+// ---- texture colours -> vertex colours ----
+// Cars draw with no textures (one shared toon program, budget), so a textured part's colour is read from its texture
+// on the CPU at load. Each face takes the colour that covers most of it (the most common of seven texels spread over
+// the face), flat across the face: a per-vertex read smeared a livery's stripe into saw teeth across the big low-poly
+// faces, and a flat face colour is the toon look anyway. Before this, a textured part took its material's flat
+// factor, so the van's tyres came out light grey and every single-material atlas car was one flat colour.
+const SRGB_LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+const pixCache = new WeakMap();
+function texPixels(tex) {
+  const img = tex && tex.image;
+  if (!img || !img.width || typeof document === 'undefined') return null;
+  let p = pixCache.get(img);
+  if (p) return p;
+  const s = Math.min(1, 512 / Math.max(img.width, img.height)); // a 512 copy is plenty for per-vertex reads
+  const w = Math.max(1, Math.round(img.width * s)), h = Math.max(1, Math.round(img.height * s));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(img, 0, 0, w, h);
+  p = { w, h, d: cx.getImageData(0, 0, w, h).data, srgb: tex.colorSpace === THREE.SRGBColorSpace };
+  pixCache.set(img, p);
+  return p;
+}
+function sampleTex(tex, pix, u, v, out) {
+  const e = tex.matrix.elements; // KHR_texture_transform (identity for most)
+  let uu = e[0] * u + e[3] * v + e[6], vv = e[1] * u + e[4] * v + e[7];
+  uu -= Math.floor(uu); vv -= Math.floor(vv); // glTF textures are flipY = false: v = 0 is the image's first row
+  const x = Math.min(pix.w - 1, (uu * pix.w) | 0), y = Math.min(pix.h - 1, (vv * pix.h) | 0);
+  const i = (y * pix.w + x) * 4, d = pix.d;
+  out.a = d[i + 3] / 255;
+  return pix.srgb ? out.setRGB(SRGB_LIN[d[i]], SRGB_LIN[d[i + 1]], SRGB_LIN[d[i + 2]]) : out.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+}
+// barycentric spots: centre first (wins ties), then toward each corner, then toward each edge
+const SPOTS = [[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6], [0.1, 0.45, 0.45], [0.45, 0.1, 0.45], [0.45, 0.45, 0.1]];
+const _sc = new THREE.Color();
+// The dominant texel colour over triangle a (vertex index of its first corner); out.a = its alpha.
+function faceTexel(tex, pix, uv, a, out) {
+  const votes = new Map();
+  let best = null;
+  for (const [w0, w1, w2] of SPOTS) {
+    const u = uv.getX(a) * w0 + uv.getX(a + 1) * w1 + uv.getX(a + 2) * w2, v = uv.getY(a) * w0 + uv.getY(a + 1) * w1 + uv.getY(a + 2) * w2;
+    sampleTex(tex, pix, u, v, _sc);
+    const key = `${Math.round(Math.sqrt(_sc.r) * 10)},${Math.round(Math.sqrt(_sc.g) * 10)},${Math.round(Math.sqrt(_sc.b) * 10)}`;
+    let e = votes.get(key);
+    if (!e) votes.set(key, (e = { n: 0, r: 0, g: 0, b: 0, a: 0 }));
+    e.n++; e.r += _sc.r; e.g += _sc.g; e.b += _sc.b; e.a += _sc.a;
+    if (!best || e.n > best.n) best = e;
+  }
+  out.setRGB(best.r / best.n, best.g / best.n, best.b / best.n);
+  out.a = best.a / best.n;
+  return out;
+}
+const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+/**
+ * Flatten a car model into one triangle soup in model space: position, normal, linear colour (material colour x
+ * texel x vertex colour), aKind, and per triangle the mesh it came from.
+ *
+ * Args:
+ *   root: the model scene (world matrices up to date).
+ *   def: its CAR_MODELS entry.
+ * Returns:
+ *   { P, N, C, K (per vertex), M (per triangle mesh index), metas: [{ name, parent }] }
+ */
+function soupOf(root, def) {
+  const P = [], N = [], C = [], K = [], M = [], metas = [];
+  const col = new THREE.Color(), tc = new THREE.Color(), ft = new THREE.Color();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const id = metas.length;
+    metas.push({ name: o.name || '', parent: o.parent?.name || '' });
+    const mats = [].concat(o.material), geo = o.geometry;
     const groupsList = geo.groups.length ? geo.groups : [{ start: 0, count: geo.index ? geo.index.count : geo.attributes.position.count, materialIndex: 0 }];
-    const ng = floatGeometry(geo).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    const ng = floatGeometry(geo).applyMatrix4(o.matrixWorld);
     if (!ng.attributes.normal) ng.computeVertexNormals();
-    creaseNormals(ng, (50 * Math.PI) / 180);
-    const n = ng.attributes.position.count;
-    const col = new Float32Array(n * 3), kind = new Float32Array(n);
+    const pos = ng.attributes.position.array, nor = ng.attributes.normal.array, n = pos.length / 3;
+    const vcol = ng.attributes.color;
     for (const gr of groupsList) {
       const m = mats[gr.materialIndex] || mats[0];
-      const c = (m.color ? m.color.clone() : new THREE.Color(1, 1, 1));
-      if (m.map) c.multiplyScalar(0.8);
       const k = kindOf(m, def);
-      for (let i = gr.start; i < Math.min(n, gr.start + gr.count); i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; kind[i] = k; }
+      const map = m.map, pix = map ? texPixels(map) : null;
+      const uv = map ? ng.attributes[map.channel ? 'uv' + map.channel : 'uv'] : null;
+      if (map) map.updateMatrix();
+      const t0 = Math.floor(gr.start / 3), t1 = Math.floor(Math.min(n, gr.start + gr.count) / 3);
+      const cut = m.transparent || m.alphaTest > 0; // decals: drop the faces that are see-through in the texture
+      for (let t = t0; t < t1; t++) {
+        const a = t * 3;
+        if (pix && uv) { faceTexel(map, pix, uv, a, ft); if (cut && k !== 2 && ft.a < 0.5) continue; }
+        for (let c = 0; c < 3; c++) {
+          const i = a + c;
+          col.copy(m.color || tc.setRGB(1, 1, 1));
+          if (pix && uv) col.multiply(ft);
+          else if (map) col.multiplyScalar(0.8);
+          if (vcol) col.multiply(tc.fromBufferAttribute(vcol, i));
+          P.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); N.push(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]);
+          C.push(col.r, col.g, col.b); K.push(k);
+        }
+        M.push(id);
+      }
     }
-    for (const key of Object.keys(ng.attributes)) if (!['position', 'normal'].includes(key)) ng.deleteAttribute(key);
-    ng.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    ng.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
-    parts.push(ng);
-  }
-  const g = mergeGeometries(parts, false);
+  });
+  return { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), M, metas };
+}
+
+const triBox = (S, t, b) => { for (let c = 0; c < 3; c++) { const i = (t * 3 + c) * 3; b.expandByPoint(_tv.set(S.P[i], S.P[i + 1], S.P[i + 2])); } return b; };
+const _tv = new THREE.Vector3();
+
+// Connected pieces (triangles sharing a vertex position, to 1 mm) of the given triangles, each with its box.
+function islands(S, tris) {
+  const parent = new Int32Array(tris.length).map((_, i) => i);
+  const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  const seen = new Map();
+  tris.forEach((t, j) => {
+    for (let c = 0; c < 3; c++) {
+      const i = (t * 3 + c) * 3;
+      const key = `${Math.round(S.P[i] * 1000)},${Math.round(S.P[i + 1] * 1000)},${Math.round(S.P[i + 2] * 1000)}`;
+      const o = seen.get(key);
+      if (o === undefined) seen.set(key, j); else { const a = find(o), b = find(j); if (a !== b) parent[a] = b; }
+    }
+  });
+  const by = new Map();
+  tris.forEach((t, j) => { const r = find(j); let g = by.get(r); if (!g) by.set(r, (g = { tris: [], box: new THREE.Box3() })); g.tris.push(t); triBox(S, t, g.box); });
+  return [...by.values()];
+}
+
+// Geometry from a triangle subset, moved by -(ox, oy, oz), with colour and aKind; crease-smoothed normals.
+function buildGeo(S, tris, ox, oy, oz) {
+  const n = tris.length * 3;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), K = new Float32Array(n);
+  tris.forEach((t, j) => {
+    for (let c = 0; c < 3; c++) {
+      const i = t * 3 + c, o = j * 3 + c;
+      P[o * 3] = S.P[i * 3] - ox; P[o * 3 + 1] = S.P[i * 3 + 1] - oy; P[o * 3 + 2] = S.P[i * 3 + 2] - oz;
+      for (let q = 0; q < 3; q++) { N[o * 3 + q] = S.N[i * 3 + q]; C[o * 3 + q] = S.C[i * 3 + q]; }
+      K[o] = S.K[i];
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  g.setAttribute('aKind', new THREE.BufferAttribute(K, 1));
+  creaseNormals(g, (50 * Math.PI) / 180);
   g.computeBoundingSphere();
   return g;
+}
+
+/**
+ * Paint, lights and two-tone shading on the body triangles (model space, ground at groundLine).
+ * Paint (aKind 1) stores a brightness ratio in its colour instead of a colour: the shader multiplies the car's paint
+ * by it, so a texture's panel shading survives the repaint, and the lower body is up to 18 % darker than the
+ * shoulder line, which reads as form on a flat-painted body. def.paint 'auto' finds the paint on a single-texture
+ * atlas car (the largest same-colour area on its upper body); null keeps a livery as authored (ambulance, cab).
+ */
+function shadeBody(S, tris, def, box) {
+  const H = box.max.y - box.min.y, L = box.max.z - box.min.z;
+  const cen = (t, q) => (S.P[t * 9 + q] + S.P[t * 9 + 3 + q] + S.P[t * 9 + 6 + q]) / 3;
+  const tcol = (t) => [S.C[t * 9], S.C[t * 9 + 1], S.C[t * 9 + 2]];
+  const area = (t) => { const a = t * 9; const ux = S.P[a + 3] - S.P[a], uy = S.P[a + 4] - S.P[a + 1], uz = S.P[a + 5] - S.P[a + 2], vx = S.P[a + 6] - S.P[a], vy = S.P[a + 7] - S.P[a + 1], vz = S.P[a + 8] - S.P[a + 2]; return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; };
+  const setK = (t, k) => { for (let c = 0; c < 3; c++) S.K[t * 3 + c] = k; };
+  let ref = null;
+  if (def.paint === 'auto') {
+    const bins = new Map();
+    for (const t of tris) {
+      if (S.K[t * 3] !== 0 || cen(t, 1) < box.min.y + H * 0.3) continue;
+      const [r, g, b] = tcol(t);
+      if (lum(r, g, b) < 0.02) continue;
+      const key = [r, g, b].map((x) => Math.round(Math.sqrt(x) * 6)).join(',');
+      const w = area(t), e = bins.get(key) || { w: 0, r: 0, g: 0, b: 0 };
+      e.w += w; e.r += r * w; e.g += g * w; e.b += b * w; bins.set(key, e);
+    }
+    const top = [...bins.values()].sort((a, b) => b.w - a.w)[0];
+    if (top) ref = [top.r / top.w, top.g / top.w, top.b / top.w];
+  }
+  // the paint's reference colour (ratio 1): the dominant swatch, or the mean of the named paint material
+  let base = 0;
+  if (ref) base = lum(...ref);
+  else {
+    let w = 0;
+    for (const t of tris) if (S.K[t * 3] === 1) { const a = area(t); w += a; base += lum(...tcol(t)) * a; }
+    base = w > 0 ? base / w : 0;
+  }
+  let hasLights = false;
+  for (const t of tris) if (S.K[t * 3] >= 3) hasLights = true;
+  for (const t of tris) {
+    const cz = cen(t, 2), cy = cen(t, 1);
+    let k = S.K[t * 3];
+    const [r, g, b] = tcol(t), l = lum(r, g, b);
+    if (k === 0 && ref) {
+      const d = Math.max(...[r, g, b].map((x, q) => Math.abs(Math.sqrt(x) - Math.sqrt(ref[q]))));
+      if (d < 0.1) setK(t, (k = 1));
+    }
+    if (k >= 3) setK(t, (k = cz > (box.min.z + box.max.z) / 2 ? 3 : 4));
+    else if (k === 0 && !hasLights) {
+      // lights painted into a texture: a bright pale face on the nose, a red one on the tail
+      const nz = S.N[t * 9 + 2] + S.N[t * 9 + 5] + S.N[t * 9 + 8], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      const midH = cy > box.min.y + H * 0.2 && cy < box.min.y + H * 0.75;
+      if (midH && cz > box.max.z - L * 0.08 && nz > 1.5 && l > 0.5 && mn > mx * 0.6) setK(t, (k = 3));
+      else if (midH && cz < box.min.z + L * 0.08 && nz < -1.5 && r > 0.12 && r > 2.2 * g && r > 2.2 * b) setK(t, (k = 4));
+    }
+    if (k === 1) {
+      for (let c = 0; c < 3; c++) {
+        const i = t * 3 + c, y = S.P[i * 3 + 1];
+        let ratio = base > 0 ? Math.min(1.15, Math.max(0.55, l / base)) : 1;
+        const s = clamp((y - box.min.y - H * 0.18) / (H * 0.32), 0, 1);
+        ratio *= 0.82 + 0.18 * s * s * (3 - 2 * s);
+        S.C[i * 3] = S.C[i * 3 + 1] = S.C[i * 3 + 2] = ratio;
+      }
+    }
+  }
+}
+
+/**
+ * Wheel colours: a rubber tyre round a metal rim, so a wheel reads as a wheel at any distance instead of one dark
+ * disc (the SUV's rims were 0.2 grey under a black tyre and the whole wheel shaded to one blob; the welded-in wheels
+ * of the atlas cars are a black cylinder with fan caps). Every face is cut at 66 % of the radius: outside is tyre
+ * (tread and sidewall, rubber), inside is rim, kept as authored unless near-black, which becomes brushed grey with
+ * a darker hub. Every wheel face is aKind 0 (vertex colour), so the wheel pool's paint never touches it.
+ *
+ * Args:
+ *   g: wheel geometry centred on its axle (non-indexed, colour attribute).
+ *   R: tyre radius.
+ * Returns:
+ *   a new geometry with the cut faces.
+ */
+function shadeWheel(g, R) {
+  const T = 0.66, RUBBER = [0.035, 0.034, 0.04], RIM = [0.36, 0.37, 0.4], HUB = [0.16, 0.165, 0.18];
+  const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array;
+  const oP = [], oN = [], oC = [];
+  const vert = (i) => ({ p: [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], n: [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]], c: [C[i * 3], C[i * 3 + 1], C[i * 3 + 2]] });
+  const mix = (A, B, s) => {
+    const n = A.n.map((x, q) => x + (B.n[q] - x) * s), l = Math.hypot(...n) || 1;
+    return { p: A.p.map((x, q) => x + (B.p[q] - x) * s), n: n.map((x) => x / l), c: A.c.map((x, q) => x + (B.c[q] - x) * s) };
+  };
+  const rad = (v) => Math.hypot(v.p[1], v.p[2]) / R;
+  const face = (vs, outer) => {
+    const l = vs.reduce((s, v) => s + lum(...v.c), 0) / 3;
+    const rr = vs.reduce((s, v) => s + rad(v), 0) / 3;
+    const col = outer ? RUBBER : l < 0.1 ? (rr < 0.22 ? HUB : RIM) : null;
+    for (const v of vs) { oP.push(...v.p); oN.push(...v.n); oC.push(...(col || v.c)); }
+  };
+  for (let a = 0; a < P.length / 3; a += 3) {
+    const vs = [vert(a), vert(a + 1), vert(a + 2)], r = vs.map(rad), out = r.map((x) => x >= T);
+    const nOut = out.filter(Boolean).length;
+    if (nOut === 0 || nOut === 3) { face(vs, nOut === 3); continue; }
+    const lone = out.findIndex((o) => (nOut === 1 ? o : !o)); // the corner alone on its side of the cut
+    const L = vs[lone], A = vs[(lone + 1) % 3], B = vs[(lone + 2) % 3], rL = r[lone];
+    const LA = mix(L, A, clamp((T - rL) / (r[(lone + 1) % 3] - rL), 0, 1)), LB = mix(L, B, clamp((T - rL) / (r[(lone + 2) % 3] - rL), 0, 1));
+    face([L, LA, LB], out[lone]);
+    face([LA, A, B], !out[lone]); face([LA, B, LB], !out[lone]);
+  }
+  const ng = new THREE.BufferGeometry();
+  ng.setAttribute('position', new THREE.BufferAttribute(new Float32Array(oP), 3));
+  ng.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(oN), 3));
+  ng.setAttribute('color', new THREE.BufferAttribute(new Float32Array(oC), 3));
+  ng.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(oP.length / 3), 1));
+  ng.computeBoundingSphere();
+  return ng;
 }
 
 async function loadTemplate(kind) {
@@ -169,44 +409,75 @@ async function loadTemplate(kind) {
     const g = await loadGLTF(def.url);
     const root = g.scene.clone(true);
     root.updateMatrixWorld(true);
-    const wheels = [], bodyBox = new THREE.Box3(), bodies = [];
-    root.traverse((o) => {
-      if (!o.isMesh) return;
-      const box = new THREE.Box3().setFromObject(o);
-      if (def.wheel.test(o.name) || def.wheel.test(o.parent?.name || '')) wheels.push({ o, box });
-      else { bodyBox.union(box); bodies.push(o); }
-    });
-    const size = bodyBox.getSize(new THREE.Vector3());
+    const S = soupOf(root, def);
+    const all = S.M.map((_, t) => t);
     const C = () => new THREE.Vector3();
-    const fronts = wheels.filter((w) => w.box.getCenter(C()).z > 0);
-    const flList = fronts.filter((w) => w.box.getCenter(C()).x > 0);
-    const flBox = flList.reduce((b, w) => b.union(w.box), new THREE.Box3());
-    const all = wheels.reduce((b, w) => b.union(w.box), new THREE.Box3());
-    const frontZ = flList.length ? flBox.getCenter(C()).z : size.z * 0.32;
-    const rears = wheels.filter((w) => w.box.getCenter(C()).z <= 0);
-    const rearZ = rears.length ? rears.reduce((b, w) => b.union(w.box), new THREE.Box3()).getCenter(C()).z : -size.z * 0.32;
-    // Wheel units (a tyre with its rim and hub share a parent node). The drawn wheel is copied from the straightest
-    // single left-hand wheel: some models come with their front wheels turned (the van's are steered ~20 deg) and
-    // some pair a whole axle in one mesh (SUV, taxi rears). Copying the van's steered front wheel to all four
-    // corners made every van wheel wobble round a skewed axis as it spun.
-    const units = new Map();
-    for (const w of wheels) { const k = w.o.parent || w.o; if (!units.has(k)) units.set(k, { list: [], box: new THREE.Box3() }); const u = units.get(k); u.list.push(w.o); u.box.union(w.box); }
-    const singles = [...units.values()].map((u) => ({ ...u, c: u.box.getCenter(C()), s: u.box.getSize(C()) })).filter((u) => u.s.x < 0.6 * u.s.y && Math.abs(u.c.x) > 0.2);
+    // Wheels: meshes named like one (def.wheel), or with def.wheel 'auto' the model's tyre-shaped pieces (round in
+    // side view, thin across, at the four corners, touching the ground) plus whatever sits inside them (rim, hub):
+    // several models are one mesh with the wheels welded in, and their pieces are the only way to find the wheels.
+    let wheelTris;
+    if (def.wheel instanceof RegExp) wheelTris = all.filter((t) => { const m = S.metas[S.M[t]]; return def.wheel.test(m.name) || def.wheel.test(m.parent); });
+    else {
+      const isl = islands(S, all);
+      const floor = isl.reduce((y, i) => Math.min(y, i.box.min.y), Infinity);
+      const tyres = isl.filter((i) => { const s = i.box.getSize(C()), c = i.box.getCenter(C()); return s.y > 0.3 && s.y < 1.5 && s.x < 0.6 * s.y && Math.abs(s.y - s.z) < 0.25 * s.y && Math.abs(c.x) > 0.3 && i.box.min.y < floor + 0.12; });
+      const boxes = tyres.map((i) => i.box.clone().expandByScalar(0.03));
+      wheelTris = isl.filter((i) => tyres.includes(i) || boxes.some((b) => b.containsBox(i.box))).flatMap((i) => i.tris);
+    }
+    const isWheel = new Uint8Array(S.M.length);
+    for (const t of wheelTris) isWheel[t] = 1;
+    const bodyTris = all.filter((t) => !isWheel[t]);
+    // Wheel units (a tyre with its rim and hub): the wheel pieces clustered by position. The drawn wheel is copied
+    // from the straightest single left-hand unit: some models come with their front wheels turned (the van's are
+    // steered ~20 deg) and some pair a whole axle in one mesh (SUV, taxi rears). Copying the van's steered front
+    // wheel to all four corners made every van wheel wobble round a skewed axis as it spun.
+    const units = [];
+    for (const i of islands(S, wheelTris)) {
+      const c = i.box.getCenter(C());
+      const u = units.find((q) => q.box.distanceToPoint(c) < 0.05 || q.box.containsBox(i.box) || i.box.containsBox(q.box));
+      if (u) { u.tris.push(...i.tris); u.box.union(i.box); } else units.push({ tris: [...i.tris], box: i.box.clone() });
+    }
+    for (const u of units) { u.c = u.box.getCenter(C()); u.s = u.box.getSize(C()); }
+    const bodyBox = bodyTris.reduce((b, t) => triBox(S, t, b), new THREE.Box3());
+    const size = bodyBox.getSize(C());
+    const allW = units.reduce((b, u) => b.union(u.box), new THREE.Box3());
+    const singles = units.filter((u) => u.s.x < 0.6 * u.s.y && Math.abs(u.c.x) > 0.2);
     const pick = singles.filter((u) => u.c.x > 0).sort((a, b) => a.s.x / a.s.y - b.s.x / b.s.y)[0];
-    const wheelList = pick ? pick.list : flList.map((w) => w.o);
-    const wBox = pick ? pick.box : flBox, wC = wBox.getCenter(C());
-    const r = (wBox.max.y - wBox.min.y) / 2 || 0.33;
-    const wwid = Math.max(0.15, wBox.max.x - wBox.min.x);
-    const halfTrack = singles.length >= 2 ? singles.reduce((s, u) => s + Math.abs(u.c.x), 0) / singles.length
-      : wheels.length ? (all.max.x - all.min.x) / 2 - wwid / 2 : size.x * 0.42;
-    const groundLine = wheels.length ? all.min.y : bodyBox.min.y;
-    // body: shift so the wheels' ground line is y = 0; wheel: centred on its own axle centre
-    const bodyGeo = bake(bodies, def, new THREE.Matrix4().makeTranslation(0, groundLine, 0));
-    const wheelGeo = bake(wheelList, def, new THREE.Matrix4().makeTranslation(wC.x, wC.y, wC.z));
+    if (!pick) throw new Error(`car model ${kind}: no wheel found`);
+    const fronts = units.filter((u) => u.c.z > 0), rears = units.filter((u) => u.c.z <= 0);
+    const meanZ = (l, d) => (l.length ? l.reduce((s, u) => s + u.c.z, 0) / l.length : d);
+    const frontZ = meanZ(fronts, size.z * 0.32), rearZ = meanZ(rears, -size.z * 0.32);
+    const wC = pick.c;
+    const r = pick.s.y / 2 || 0.33;
+    const halfTrack = singles.length >= 2 ? singles.reduce((s, u) => s + Math.abs(u.c.x), 0) / singles.length : (allW.max.x - allW.min.x) / 2 - pick.s.x / 2;
+    const groundLine = allW.min.y;
+    shadeBody(S, bodyTris, def, bodyBox);
+    // body: shifted so the wheels' ground line is y = 0; wheel: centred on its own axle centre
+    const bodyGeo = buildGeo(S, bodyTris, 0, groundLine, 0);
+    const wheelGeo = shadeWheel(buildGeo(S, pick.tris, wC.x, wC.y, wC.z), r);
     return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
   })();
   templates.set(kind, p);
   return p;
+}
+
+// Robotaxi roof puck: base, glowing ring and fin merged (it was three meshes, three draw calls per taxi).
+let _puck = null;
+function puckGeo() {
+  if (_puck) return _puck;
+  const part = (g, x, y, z, k, hex) => {
+    const ng = floatGeometry(g).translate(x, y, z), n = ng.attributes.position.count, c = new THREE.Color(hex);
+    for (const a of Object.keys(ng.attributes)) if (a !== 'position' && a !== 'normal') ng.deleteAttribute(a);
+    ng.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).map((_, i) => [c.r, c.g, c.b][i % 3]), 3));
+    ng.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(n).fill(k), 1));
+    return ng;
+  };
+  _puck = mergeGeometries([
+    part(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 10), 0, 0, 0, 0, 0x2A2638),
+    part(new THREE.CylinderGeometry(0.235, 0.235, 0.05, 12), 0, 0.05, 0, 5, 0x3EE6FF),
+    part(new THREE.BoxGeometry(0.06, 0.12, 0.3), 0.2, 0.16, 0, 0, 0x2A2638),
+  ], false);
+  return _puck;
 }
 
 let wheelFilter = null;
@@ -235,7 +506,7 @@ export function syncWheels(scene, vehicles) {
       p.im.setMatrixAt(p.n++, w.mark.matrixWorld);
     }
   }
-  for (const p of wheelPools.values()) { p.im.count = p.n; p.im.instanceMatrix.needsUpdate = true; p.noFade.needsUpdate = true; }
+  for (const p of wheelPools.values()) { p.im.count = p.n; p.im.visible = p.n > 0; p.im.instanceMatrix.needsUpdate = true; p.noFade.needsUpdate = true; }
 }
 export class Vehicle {
   // y: the street height there when known (lane poses carry it). The ground ray then starts just above the street,
@@ -268,13 +539,8 @@ export class Vehicle {
       Object.assign(v.wheels[v.wheels.length - 1], { piv, spin });
     }
     if (kind === 'taxi') {
-      // robotaxi: spinning roof lidar puck with a cyan ring
-      const puck = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 10), mat);
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.05, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3EE6FF).multiplyScalar(2.2) }));
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.3), new THREE.MeshBasicMaterial({ color: 0x2A2638 }));
-      ring.position.y = 0.05; fin.position.set(0.2, 0.16, 0);
-      puck.add(base, ring, fin);
+      // robotaxi: spinning roof lidar puck with a cyan ring (aKind 5), one mesh in the car's own material
+      const puck = new THREE.Mesh(puckGeo(), mat);
       puck.position.set(0, tpl.size.y + 0.08, -0.2);
       v.group.add(puck); v.puck = puck;
     }
@@ -298,7 +564,7 @@ export class Vehicle {
     const hx = tpl.size.x / 2 - 0.05, hz = tpl.size.z / 2 - 0.05;
     const y0 = 0.26, y1 = Math.max(y0 + 0.5, tpl.beltY);
     const hy = (y1 - y0) / 2, rr = 0.12;
-    const mass = TUNE.carMass * (this.kind === 'van' ? 1.3 : 1);
+    const mass = TUNE.carMass * (CAR_MODELS[this.kind].mass || 1);
     const cd = R.ColliderDesc.roundCuboid(hx - rr, hy - rr, hz - rr, rr).setTranslation(0, y0 + hy, 0)
       .setFriction(0.04).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.15) // bodywork glances off walls instead of sticking
       // Chassis ignores WALK sidewalk tops (the wheels carry the car; its floor at 0.26 m clears the 0.15 m kerb).

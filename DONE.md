@@ -494,8 +494,28 @@ player had to guess which corner breaks line of sight.
   with its ends is a car strike (>= 4 m/s: knocked flying; slower: knock aside); its long flank knocks you clear
   sideways instead of launching you along it through its own body. Same three cases after: in front, struck once,
   thrown 6.2 m and the tram stops 7.7 m short of where you land; walking into the nose, the tram brakes from 5.5 to
-  1.8 m/s, you are knocked 1.65 m out to its side and it stops; walking into the flank, knocked 0.8 m outward, 1.4 m
+  1.8 m/s, you are knocked 1.65 m out to its side and it stops; walking into the flank, knocked 1.5 m outward, 1.4 m
   along (was 4.6 m along, pinned).
+
+## Cars that read: texture colours, two-tone paint, rubber-and-rim wheels, nine kinds
+- Bake (src/entities/vehicle.js): a textured part used to take its material's flat factor (the van's tyres came out
+  light grey; a one-texture atlas car would be one colour). Each face now takes the colour covering most of it in
+  its texture (7 texels voted, read on the CPU at load from a 512 copy; still no textures drawn). See-through decal
+  faces are dropped. Paint keeps the texture's shading as a ratio times the car's paint, with the lower body up to
+  18 % darker than the shoulder; 'auto' paint finds the paint swatch on an atlas car; liveries (cab, ambulance)
+  stay as authored. Lights painted into a texture become head/tail lights by position.
+- Wheels: every face is cut at 66 % of the radius; outside is rubber, inside is rim (near-black rims become brushed
+  grey with a darker hub), so wheels read as tyre + rim at any distance, not one dark disc.
+- Wheels welded into one mesh are found by shape (round, thin, at the corners, touching the ground) plus what sits
+  inside them; wheel units cluster by position, not by parent node.
+- Fleet (traffic.js KINDS): suv, robotaxi, van, compact, plus mini, muscle, vintage, cab and ambulance from the pack
+  (low-poly hatch, bus, police sedan, mini truck and fire truck tried or rejected: smeared detail texture, 12 m
+  length, pursuit look-alike, 27k triangles, welded wheels).
+- The robotaxi's lidar puck is one mesh in the car's material (aKind 5 ring), was three meshes (-2 draws per taxi);
+  an empty wheel pool is hidden.
+- Spawn view (cold load, self-test key 0), vs 9b58379 measured the same way: draw calls 262-276 (was 281-302),
+  triangles 623-646k (was 674-677k), asset textures 56 (was 56). Self-test passes 3/3; tools/check ok (60 asset refs).
+  One 9-kind fleet census: suv 3, van 2, compact 5, muscle 3, mini 4, taxi 3, vintage 2, cab 1.
 
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
