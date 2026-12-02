@@ -22,6 +22,7 @@ const { footprintsFrom } = await import(path.join(ROOT, 'src/world/setback.js'))
 const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
 const { FootGraph } = await import(path.join(ROOT, 'src/world/footgraph.js'));
 const band = await import(path.join(ROOT, 'src/world/band.js')).catch(() => null);
+const { ZONE, dualInner, isInner, medianStrips, laneLines } = band || {};
 const OLD = process.argv.includes('--old') || !band;
 // sections to run (default all): node tools/band-audit.mjs paint walk
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -74,10 +75,13 @@ for (const t of roadJoinFans(net)) asphalt.add([[t.c[0], t.c[2]], t.a, t.b], 'fa
 
 // ---------- raised slab, exactly as buildStreets builds it ----------
 const slab = new PolyGrid();
+const asphaltWithMedian = new PolyGrid();
+for (const q of medianStrips(net)) asphaltWithMedian.add([[q[0][0], q[0][1]], [q[1][0], q[1][1]], [q[2][0], q[2][1]], [q[3][0], q[3][1]]], 'median');
 const { sides } = sidewalkPieces(net);
 for (const S of sides) for (const run of S.runs) for (const p of run) slab.add([offPt(p.a, S.e.half), offPt(p.b, S.e.half), offPt(p.b, S.e.half + WALK_W), offPt(p.a, S.e.half + WALK_W)]);
 const { corners } = cornerKerbs(net);
 if (!process.argv.includes('--old')) for (const t of cornerFills(net, corners)) asphalt.add([[t.c[0], t.c[2]], t.a, t.b], 'corner');
+const asphaltBase = asphalt; // before the median strips: what the mesh covers without them
 const cornerCells = new PolyGrid();
 for (const c of corners) for (let k = 0; k < c.kerb.length - 1; k++) {
   const qd = [c.kerb[k], c.kerb[k + 1], c.outer[k + 1], c.outer[k]].map((p) => [p.x, p.z]);
@@ -189,6 +193,38 @@ if (want('paint')) {
     }
   }
   out('paint', { formula: OLD ? 'old' : 'band', dividers: n, offsetErr_p50: q(errs, 0.5), offsetErr_p90: q(errs, 0.9), offsetErr_max: q(errs, 1), carClear_p10: q(clr, 0.1), underACar: under, underACarBy20cm: deep, lanePairsNarrowerThan2_22m: narrow, underACar_km: +(lenUnder / 1000).toFixed(2), of_km: +(len / 1000).toFixed(2), streets: [...streetsUnder].slice(0, 8) });
+}
+
+// ---------- dual carriageways ----------
+if (want('dual')) {
+  const inner = dualInner(net);
+  let edges = 0, innerM = 0;
+  for (const m of inner.values()) for (const side of [1, -1]) for (const [a, b] of m[side]) { innerM += b - a; }
+  edges = inner.size;
+  // slab pieces the sidewalk builder keeps on a facing (median) side, and the white edge line it paints there
+  let pieces = 0, m2 = 0, paintM = 0;
+  const area4 = (q) => Math.abs((q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1])) / 2 + Math.abs((q[2][0] - q[0][0]) * (q[3][1] - q[0][1]) - (q[3][0] - q[0][0]) * (q[2][1] - q[0][1])) / 2;
+  for (const S of sides) {
+    for (const run of S.runs) for (const p of run) {
+      if (!isInner(net, S.e, S.side, net.project(S.e, (p.a.x + p.b.x) / 2, (p.a.z + p.b.z) / 2).s, inner)) continue;
+      pieces++; m2 += area4([offPt(p.a, S.e.half), offPt(p.b, S.e.half), offPt(p.b, S.e.half + WALK_W), offPt(p.a, S.e.half + WALK_W)]);
+    }
+    const st = S.stations;
+    for (let k = 0; k < st.length - 1; k++) if (isInner(net, S.e, S.side, st[k].s, inner) && isInner(net, S.e, S.side, st[k + 1].s, inner) && OLD) paintM += Math.hypot(st[k + 1].x - st[k].x, st[k + 1].z - st[k].z);
+  }
+  // the median ground: hex before the median strips are appended, none after
+  const qs = medianStrips(net);
+  let hexBase = 0, hexAfter = 0, area = 0;
+  for (const q of qs) for (let i = 1; i <= 3; i++) for (let j = 1; j <= 3; j++) {
+    const u = i / 4, v = j / 4;
+    const x0 = q[0][0] + (q[1][0] - q[0][0]) * u, z0 = q[0][1] + (q[1][1] - q[0][1]) * u;
+    const x1 = q[3][0] + (q[2][0] - q[3][0]) * u, z1 = q[3][1] + (q[2][1] - q[3][1]) * u;
+    const x = x0 + (x1 - x0) * v, z = z0 + (z1 - z0) * v;
+    area += area4(q) / 9;
+    if (!asphaltBase.hit(x, z)) hexBase += area4(q) / 9;
+    if (!asphaltWithMedian.hit(x, z)) hexAfter += area4(q) / 9;
+  }
+  out('dual', { edgeLineRule: OLD ? 'both sides' : 'outside only', innerEdges: edges, innerEdgeLength_m: Math.round(innerM), medianQuads: qs.length, medianArea_m2: Math.round(area), innerSlabPieces: pieces, innerSlab_m2: Math.round(m2), innerEdgeLine_m: Math.round(paintM), medianHexBefore_m2: Math.round(hexBase), medianHexAfter_m2: Math.round(hexAfter) });
 }
 
 // ---------- walk lines ----------

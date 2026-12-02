@@ -6,7 +6,7 @@ import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
 import { PAL } from '../core/config.js';
 import { CURB, WALK_W } from './roadnet.js';
-import { laneLines, ZONE } from './band.js';
+import { laneLines, ZONE, isInner, medianStrips } from './band.js';
 import { cornerKerbs, slabSpan, endKey, quadOnRoad, sidewalkPieces, offPt, lerpSt, roadJoinFans, cornerFills } from './corners.js';
 
 class Strip {
@@ -106,6 +106,7 @@ export function buildStreets(net, scene) {
     // white edge line just inside the kerb (ZONE.edgeLine), on the same stations so it stays parallel to the kerb round bends
     const st = S.stations, el = inner + ZONE.edgeLine;
     for (let k = 0; k < st.length - 1; k++) {
+      if (isInner(net, e, side, st[k].s) && isInner(net, e, side, st[k + 1].s)) continue; // no edge line in a dual's median
       const a = st[k], b = st[k + 1], ya = gy(a) + 0.03, yb = gy(b) + 0.03;
       mk.quad(P(a, el - 0.06, ya), P(b, el - 0.06, yb), P(b, el + 0.06, yb), P(a, el + 0.06, ya), white);
     }
@@ -184,6 +185,8 @@ export function buildStreets(net, scene) {
  */
 export function fillRoadJoins(net, roads) {
   const tris = [...roadJoinFans(net), ...cornerFills(net, cornerKerbs(net).corners)];
+  // the median of every dual carriageway: asphalt between the two kerb lines (band.js medianStrips), not hex ground
+  for (const q of medianStrips(net)) tris.push({ c: [q[0][0], 0, q[0][1]], a: q[1], b: q[2] }, { c: [q[0][0], 0, q[0][1]], a: q[2], b: q[3] });
   if (!tris.length || !roads) return 0;
   const g = roads.geometry;
   roads.updateWorldMatrix(true, false);

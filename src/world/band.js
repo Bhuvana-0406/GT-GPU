@@ -49,9 +49,10 @@ export function laneLines(net, e) {
 }
 
 /**
- * Divided-road detection, from the RoadNet edges themselves (no OSM divider tag in the data): two one-way edges of the
- * same street that run abreast in opposite directions with less than MEDIAN_MIN between their carriageway edges are one
- * corridor - the halves of a dual carriageway (Drumm, 4th, 3rd, Market, Mission, Washington...), not two streets.
+ * Divided-road detection, from the RoadNet edges themselves (no OSM divider tag in the data): two edges of the same
+ * street that run abreast with less than MEDIAN_MIN between their carriageway edges are one corridor - the halves of a
+ * dual carriageway (Drumm, 4th, 3rd, Market, Mission, Washington...), or a fork where one street splits in two. Not
+ * two streets: no sidewalk or edge line in the strip between them.
  * Returns a Map edge id -> { 1: intervals, -1: intervals } of `s` along the edge (the side facing the partner), where
  * the carriageway edge faces the other half with no room for a median between them. Callers keep sidewalks and the
  * white edge line on the OUTSIDE only there, and fill the median with asphalt (roadnet.medianStrips).
@@ -59,7 +60,7 @@ export function laneLines(net, e) {
 export function dualInner(net) {
   if (net._dualInner) return net._dualInner;
   const byName = new Map();
-  for (const e of net.edges) if (e.oneway && e.len >= 8) {
+  for (const e of net.edges) if (e.len >= 8) {
     if (!byName.has(e.name)) byName.set(e.name, []);
     byName.get(e.name).push(e);
   }
@@ -81,13 +82,12 @@ export function dualInner(net) {
         let best = null;
         for (const g of net.grid.query(p.x, p.z, 30, tmp)) {
           const b = g.e;
-          if (b === a || b.name !== name || !b.oneway) continue;
+          if (b === a || b.name !== name) continue;
           const dx = g.bx - g.ax, dz = g.bz - g.az, l2 = dx * dx + dz * dz || 1;
           const t = ((p.x - g.ax) * dx + (p.z - g.az) * dz) / l2;
           if (t < 0 || t > 1) continue;
           const qx = g.ax + dx * t, qz = g.az + dz * t, d = Math.hypot(qx - p.x, qz - p.z);
           const ux = dx / Math.sqrt(l2), uz = dz / Math.sqrt(l2);
-          if (p.dx * ux + p.dz * uz > -0.7) continue; // same direction: not the other half
           if (Math.abs((p.dx * (qx - p.x) + p.dz * (qz - p.z)) / (d || 1)) > 0.3) continue; // not abreast
           const gap = d - a.half - b.half;
           if (gap < MEDIAN_MIN && (!best || d < best.d)) best = { d, qx, qz, gap, b, ux, uz };

@@ -3,6 +3,7 @@
 // node, by curves through the points where their kerb / outer / ramp lines meet. buildStreets raises a kerbed
 // corner slab on these curves.
 import { WALK_W } from './roadnet.js';
+import { isInner } from './band.js';
 
 // The along-street span [s0, s1] that gets a sidewalk slab, or null: clipped at junction radii (the corner kerb takes
 // over there) and at dead ends, but run right to the node where the street just continues as another edge (a
@@ -295,6 +296,8 @@ export function sidewalkPieces(net) {
         let kept = 0;
         for (const [t0, t1] of parts) {
           const A = lerpSt(a, b, t0), B = lerpSt(a, b, t1);
+          // no sidewalk in a dual carriageway's median: the two halves are one corridor, sidewalks outside only
+          if (isInner(net, e, side, net.project(e, (A.x + B.x) / 2, (A.z + B.z) / 2).s)) { if (run) run.joinable = false; stats.cutM2 += area(A, B, inner, outer); stats.medianM2 = (stats.medianM2 || 0) + area(A, B, inner, outer); continue; }
           A.atSpan = k === 0 && t0 === 0 ? 'start' : null; B.atSpan = k === st.length - 2 && t1 === 1 ? 'end' : null;
           const ramp = clearParts(net, A, B, outer, outer + 1.2, side, 3);
           const piece = { a: A, b: B, ramp };
@@ -364,6 +367,7 @@ export function cornerKerbs(net) {
       const nid = atFrom ? e.from : e.to;
       const d = atFrom ? { x: -a.dx, z: -a.dz } : { x: a.dx, z: a.dz }; // along the road, toward the node
       for (const side of [1, -1]) {
+        if (isInner(net, e, side, s)) continue; // dual carriageway: this edge faces its other half across the median
         const nx = -a.dz * side, nz = a.dx * side; // outward normal for this side
         const at = (L) => ({ x: a.x + nx * L, z: a.z + nz * L, y: a.y });
         if (!ends.has(nid)) ends.set(nid, []);
