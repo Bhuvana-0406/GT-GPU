@@ -31,8 +31,10 @@ const { FootGraph } = await import(path.join(ROOT, 'src/world/footgraph.js'));
 const streets = JSON.parse(fs.readFileSync(path.join(A, 'streets.json')));
 const paths = JSON.parse(fs.readFileSync(path.join(A, 'paths.json')));
 const buildings = JSON.parse(fs.readFileSync(path.join(A, 'buildings.json')));
-// the same footprint set the game's RoadNet gets (facades.js / tools/check: no roofs, >= 3 points)
-const net = new RoadNet(streets, buildings.filter((b) => b.type !== 'roof' && b.footprint && b.footprint.length >= 3).map((b) => ({ fp: b.footprint })));
+// the same footprint set the game's RoadNet gets (setback.js footprintsFrom; RoadNet then sets them back from the streets)
+const { footprintsFrom } = await import(path.join(ROOT, 'src/world/setback.js'));
+const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
+const net = new RoadNet(streets, footprintsFrom(buildings, hash01));
 const fg = new FootGraph(paths, net);
 
 export const RULES = { cell: 1, roadClear: 0.3, buildingPad: 0.3, crossHalf: 1.2, bandMax: 20, footNear: 3, minRegion: 300, maxRect: 24 };

@@ -170,32 +170,19 @@ function offsetRing(fp, d) {
   return out;
 }
 
-export function buildFacades(buildings, scene) {
+// `footprints`: footprintsFrom() records after RoadNet's setback (setback.js) trimmed them behind the sidewalk band.
+export function buildFacades(footprints, scene) {
   const mats = BANDS.map(facadeMaterial);
   const tiles = new Map();
-  const footprints = [];
-  for (const b of buildings) {
-    if (!b.footprint || b.footprint.length < 3) continue;
-    if (b.type === 'roof') continue;
-    let fp = b.footprint.map((p) => [p[0], p[1]]);
-    const l = fp.length;
-    if (fp[0][0] === fp[l - 1][0] && fp[0][1] === fp[l - 1][1]) fp.pop();
-    // signed area in (x,z); we want the orientation where (dz,-dx) points outward
-    let area = 0;
-    for (let i = 0; i < fp.length; i++) { const a = fp[i], c = fp[(i + 1) % fp.length]; area += a[0] * c[1] - c[0] * a[1]; }
-    if (area < 0) fp.reverse();
-    const h = Math.max(3, b.height_m || 8);
-    const base = b.base_m ?? 0;
+  for (const f of footprints) {
+    const { fp, h, base, seed, cx, cz } = f;
     const bi = BANDS.findIndex((B) => h < B.max);
-    const seed = hash01(b.osm_id || footprints.length);
     const role = bi === 0 ? VICTORIAN : bi === 1 ? DOWNTOWN : TOWER;
     const col = new THREE.Color(role[Math.floor(seed * role.length) % role.length]);
     col.offsetHSL((hash01(seed * 91) - 0.5) * 0.02, (hash01(seed * 37) - 0.5) * 0.08, (hash01(seed * 53) - 0.5) * 0.06);
-    const cx = b.centroid ? b.centroid[0] : fp[0][0], cz = b.centroid ? b.centroid[1] : fp[0][1];
     const key = Math.floor(cx / TILE) + ':' + Math.floor(cz / TILE) + ':' + bi;
     if (!tiles.has(key)) tiles.set(key, { gb: new GeoBuilder(), bi });
     const gb = tiles.get(key).gb;
-    footprints.push({ fp, base, top: base + h, h, type: b.type, cx, cz });
 
     const y0 = base - 4, top = base + h;
     // walls
@@ -254,5 +241,5 @@ export function buildFacades(buildings, scene) {
     group.add(m);
   }
   scene.add(group);
-  return { group, footprints, mats };
+  return { group, mats };
 }

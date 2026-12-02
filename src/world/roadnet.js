@@ -1,6 +1,7 @@
 // Street graph from streets.json: drivable edges, right-hand lanes, intersection radii,
 // spatial queries (nearest lane, Right-of-Way keep-out) and building footprint lookup.
 import { hash01 } from '../utils/math.js';
+import { setbackFootprints } from './setback.js';
 
 const DRIVABLE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
 export const LANE_W = 3.3;
@@ -84,17 +85,24 @@ export class RoadNet {
         this.grid.insertBox(Math.min(a.x, b.x) - e.half, Math.min(a.z, b.z) - e.half, Math.max(a.x, b.x) + e.half, Math.max(a.z, b.z) + e.half, seg);
       }
     }
-    this.fpGrid = new Grid(40);
     this.footprints = footprints || [];
+    this.indexFootprints();
+    this._tmp = [];
+    this.narrowed = this.fitToBuildings();
+    if (this.narrowed) this.computeNodeR();
+    // then pull every wall back behind the carriageway + sidewalk band (WALK_W) the streets were just fitted to:
+    // footprints are trimmed in place, and ones that span a street or would fold away are dropped (setback.js)
+    if (this.footprints.length) { this.setback = setbackFootprints(this, WALK_W); this.indexFootprints(); }
+  }
+
+  indexFootprints() {
+    this.fpGrid = new Grid(40);
     for (const f of this.footprints) {
       let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
       for (const p of f.fp) { x0 = Math.min(x0, p[0]); z0 = Math.min(z0, p[1]); x1 = Math.max(x1, p[0]); z1 = Math.max(z1, p[1]); }
       f.box = [x0, z0, x1, z1];
       this.fpGrid.insertBox(x0, z0, x1, z1, f);
     }
-    this._tmp = [];
-    this.narrowed = this.fitToBuildings();
-    if (this.narrowed) this.computeNodeR();
   }
 
   // intersection radius per node: max half width of incident edges (+ margin) where degree >= 3
