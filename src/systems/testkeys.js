@@ -185,6 +185,22 @@ export function setupTestKeys(game) {
       log(`N ped navmesh A->B: from ${p.cur.x.toFixed(1)},${p.cur.z.toFixed(1)} to ${dest.x.toFixed(1)},${dest.z.toFixed(1)} straight ${straight.toFixed(1)} m, path ${path.len.toFixed(1)} m, ${path.pts.length} corners, ${path.ms.toFixed(1)} ms; samples ${n}: off mesh ${off}, on carriageway ${road} (crossing), inside building ${bld}`);
       console.error(`NAVPROOF ${JSON.stringify({ from: [+p.cur.x.toFixed(1), +p.cur.z.toFixed(1)], to: [+dest.x.toFixed(1), +dest.z.toFixed(1)], straight: +straight.toFixed(1), len: +path.len.toFixed(1), corners: path.pts.length, ms: +path.ms.toFixed(1), samples: n, offMesh: off, onRoad: road, inBuilding: bld, regions: nav.regions.length, buildMs: game.pedNavMs })}`);
     }
+    if (code === 'KeyB' && game.micro) {
+      // micromobility: the nearest parked e-scooter is wheeled into the kerbside lane of the long 2nd St straight
+      // (Tehama -> Folsom, a full block ahead) and the founder stands beside it on foot, facing along the lane
+      // (positions only; F gets on, W rides, F hops off)
+      if (game.player.car) game.player.exitCar();
+      if (game.ride.item) game.ride.dismount();
+      const p = lanePoseToward(130, 38, 300, 210, 0, false);
+      const it = game.micro.items.filter((q) => !q.ridden && q.kind === 'escooter').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+      const yaw = Math.atan2(p.fx, p.fz);
+      game.micro.relocate(it, p.x, p.z, yaw);
+      const x = p.x - p.fz * 1.1 - p.fx * 0.6, z = p.z + p.fx * 1.1 - p.fz * 0.6; // on its right, a step back
+      game.founder.teleport(x, groundY(x, z) ?? it.y, z, yaw);
+      game.rig.yaw = yaw;
+      game.micro.stream(game.founder.cur, true);
+      log(`B behind the parked ${it.kind} at ${it.x.toFixed(1)},${it.z.toFixed(1)}`);
+    }
     if (code === 'Digit0' && game.selftest) game.selftest();
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
   });

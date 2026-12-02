@@ -91,6 +91,7 @@ export class Founder {
       if (r.done) this.reacting = null;
       return;
     }
+    if (this.ride) { this.ride.step(dt, this); return; } // on a bike/scooter: systems/ride.js steers the capsule
     const mv = moveOverride || moveVector(_mv);
     const sprint = input.down('ShiftLeft') || input.down('ShiftRight');
     const max = this.walkMode ? TUNE.walkSpeed : sprint ? TUNE.sprintSpeed : TUNE.runSpeed;
@@ -140,6 +141,22 @@ export class Founder {
     this.speed = Math.hypot(m.x, m.z) / dt;
   }
 
+  // One character-controller step by `desired` (world metres) for an outside mover (riding): the same capsule,
+  // filter, kerb autostep and snap as walking. Updates prev/cur/speed/grounded; returns the movement made.
+  moveBy(desired, dt) {
+    this.kcc.computeColliderMovement(this.collider, desired, undefined, this.filter);
+    const m = this.kcc.computedMovement();
+    this.grounded = this.kcc.computedGrounded();
+    const t = this.body.translation();
+    this.prev.copy(this.cur);
+    const nt = { x: t.x + m.x, y: t.y + m.y, z: t.z + m.z };
+    this.body.setNextKinematicTranslation(nt);
+    this.cur.set(nt.x, nt.y - HALF - RADIUS - OFFSET, nt.z);
+    this.speed = Math.hypot(m.x, m.z) / dt;
+    this.hitGroups = 0; this.slideAng = 0;
+    return m;
+  }
+
   teleport(x, y, z, yaw) {
     this.reacting = null;
     this.body.setTranslation({ x, y: y + HALF + RADIUS + OFFSET + 0.02, z }, true);
@@ -159,7 +176,12 @@ export class Founder {
     this.group.rotation.y = this.yaw;
     // knocked down: pitch the body only (the contact shadow in the group stays flat on the ground)
     this.avatar.root.rotation.x = this.reacting ? this.reacting.pitch() : 0;
+    // riding: raised onto the saddle/deck, leaning into turns about the wheels' contact line, legs still
+    const r = this.ride, sp = r && r.spec;
+    const lean = r ? r.lean : 0, seat = sp ? sp.seat : 0;
+    this.avatar.root.rotation.z = lean;
+    this.avatar.root.position.set(-seat * Math.sin(lean), seat * Math.cos(lean), sp ? sp.back : 0);
     this.avatar.tickGesture(dt);
-    this.avatar.updateLoco(this.speed, dt);
+    this.avatar.updateLoco(r ? 0 : this.speed, dt);
   }
 }

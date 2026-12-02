@@ -18,11 +18,13 @@ export class PlayerControl {
     let best = null, bd = maxD;
     for (const v of this.g.vehicles) {
       if (v.role === 'pursuer' || v.dead) continue;
-      const d = Math.hypot(v.curP.x - f.x, v.curP.z - f.z) - v.tpl.size.z * 0.35;
+      const d = this.carDist(v);
       if (d < bd) { bd = d; best = v; }
     }
     return best;
   }
+
+  carDist(v) { const f = this.g.founder.cur; return Math.hypot(v.curP.x - f.x, v.curP.z - f.z) - v.tpl.size.z * 0.35; }
 
   doorPoint(car, side = 1, out = new THREE.Vector3()) {
     // driver door: model +x side is the car's left
@@ -47,6 +49,7 @@ export class PlayerControl {
       const wx = dx / d, wz = dz / d;
       return { x: wx * rx + wz * rz, y: wx * fx + wz * fz };
     }
+    if (g.ride && g.ride.approach) return g.ride.approachStep(dt); // walking up to a bike/scooter
     if (this.car) {
       const c = this.car.ctrl;
       c.throttle = input.down('KeyW') || input.down('ArrowUp') ? 1 : 0;
@@ -65,10 +68,14 @@ export class PlayerControl {
     const g = this.g;
     if (g.founder.reacting) return; // knocked down: no verbs until back on their feet
     if (input.hit('KeyF') || input.hit('Enter') || (input.hit('KeyE') && this.car)) {
+      const ride = g.ride;
       if (this.car) this.exitCar();
-      else if (!this.entering && g.mode === 'foot') {
-        const c = this.nearestCar();
-        if (c) { this.entering = { car: c, t: 0 }; c.mat.userData.uFadeOff.value = 1; g.events.emit('enterStart', c); }
+      else if (ride && ride.item) ride.dismount();
+      else if (!this.entering && !(ride && ride.approach) && g.mode === 'foot') {
+        // the same verb gets on a bike or scooter (systems/ride.js) when one is nearer than any car door
+        const c = this.nearestCar(), m = ride && ride.nearest();
+        if (m && (!c || m.d < this.carDist(c))) ride.start(m.item);
+        else if (c) { this.entering = { car: c, t: 0 }; c.mat.userData.uFadeOff.value = 1; g.events.emit('enterStart', c); }
       }
     }
     if (input.hit('KeyR') && this.car) this.resetCar();

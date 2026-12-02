@@ -34,6 +34,8 @@ import { installSelfTest } from './systems/selftest.js';
 import { Telemetry } from './systems/telemetry.js';
 import { wireFeedback } from './systems/feedback.js';
 import { buildCableCar } from './world/cablecar.js';
+import { buildMicromobility } from './world/micromobility.js';
+import { Ride } from './systems/ride.js';
 
 const { renderer, camera, scene, composer } = createRenderer();
 initInput(renderer.domElement);
@@ -59,9 +61,12 @@ spawn.x = sEdge.qx + spawn.rx * (sEdge.e.half + 1.7); spawn.z = sEdge.qz + spawn
 // keep mission spots clear: the dock GPU (same placement rule as Missions.init) and Vance
 const along = (a, lat) => ({ x: spawn.x + spawn.fx * a + spawn.rx * lat, z: spawn.z + spawn.fz * a + spawn.rz * lat });
 const gpuSpot = along(21, -(spawn.half * 2 + 3.9)), vcSpot = along(15, 1.3);
-const props = await buildProps(net, scene, [{ x: spawn.x + spawn.fx * 10, z: spawn.z + spawn.fz * 10, r: 13 },
+const avoidZones = [{ x: spawn.x + spawn.fx * 10, z: spawn.z + spawn.fz * 10, r: 13 },
   { ...gpuSpot, r: 5, all: true }, { ...vcSpot, r: 2.5, all: true },
-  { ...along(21, -(spawn.half + 0.8)), r: 4, all: true }]); // and the kerb you cross to reach the pallet
+  { ...along(21, -(spawn.half + 0.8)), r: 4, all: true }]; // and the kerb you cross to reach the pallet
+const props = await buildProps(net, scene, avoidZones);
+// parked bikes, scooters and bike-share docks (rideable: systems/ride.js), kept clear of the same mission spots
+const micro = await buildMicromobility(net, scene, props, { avoid: avoidZones, spawn });
 const bounds = buildBounds(scene, city.bounds);
 buildLandmarks(scene);
 phys.world.step();
@@ -81,6 +86,14 @@ const game = {
 window.__game = game;
 game.input = input;
 game.player = new PlayerControl(game);
+game.micro = micro;
+game.ride = new Ride(game, micro);
+if (TEST_MODE) { // ride proof lines: where it started and ended, how far, how fast, how long on the carriageway
+  const at = (q) => `${q.x.toFixed(1)},${q.z.toFixed(1)}`;
+  game.events.on('rideStart', (it) => console.error(`RIDE start ${it.kind} at ${at(it)}`));
+  game.events.on('rideEnd', (it) => { const r = game.ride.trip; console.error(`RIDE end ${it.kind} at ${at(it)} ridden ${r.dist.toFixed(1)} m in ${r.t.toFixed(1)} s, max ${r.vmax.toFixed(1)} m/s, carriageway ${r.road.toFixed(1)} s, sidewalk ${r.walk.toFixed(1)} s, founder at ${at(founder.cur)}`); });
+  game.events.on('rideCrash', (sp) => console.error(`RIDE crash at ${sp.toFixed(1)} m/s`));
+}
 game.hud = new HUD();
 game.minimap = new Minimap(game.hud.mctx, net, city.footprints);
 game.fx = new FX(scene);
@@ -88,6 +101,16 @@ game.halos = lampHalos(scene, props.lampList);
 game.audio = new AudioSys();
 game.heat = new Heat(game);
 props.stream(founder.cur, true);
+micro.stream(founder.cur, true);
+if (TEST_MODE) {
+  console.error('MICRO ' + JSON.stringify(micro.stats));
+  // exact render cost of the parked fleet: the same frame drawn with and without its BatchedMesh (logging only)
+  setTimeout(() => {
+    const draw = () => { renderer.info.reset(); composer.render(); return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; };
+    const on = draw(); micro.mesh.visible = false; const off = draw(); micro.mesh.visible = true;
+    console.error('MICROCOST ' + JSON.stringify({ calls: on.calls - off.calls, tris: on.tris - off.tris, shown: micro.stats.shown, multiDraw: !!renderer.extensions.get('WEBGL_multi_draw') }));
+  }, 6000);
+}
 
 // The founder's own car: kerbside, a few metres ahead on the spawn side.
 {
@@ -176,8 +199,9 @@ renderer.setAnimationLoop(() => {
       if (v.chase) game.heat.drive(v, h); else if (v.ai) game.traffic.drive(v, h, game.vehicles, fp);
       v.fixedUpdate(h);
     }
-  }, () => { for (const v of game.vehicles) v.postStep(); game.feedback.step(); });
+  }, () => { for (const v of game.vehicles) v.postStep(); game.feedback.step(); micro.knockCheck(game.vehicles); });
   founder.render(phys.alpha, dt);
+  game.ride.render(dt);
   game.peds.render(phys.alpha, dt, focus);
   const night = sky.state.night;
   for (const v of game.vehicles) v.render(phys.alpha, night);
@@ -190,16 +214,20 @@ renderer.setAnimationLoop(() => {
   } else if (fy > 0.6) lastSafe.copy(car ? car.curP : founder.cur);
   if (bounds.check(focus, dt) && (car ? Math.abs(car.speed) > 1 : founder.speed > 0.5)) game.hud.barrierFlash();
   game.missions.update(dt);
+  game.ride.frame(dt);
   game.heat.update(gdt);
   game.telemetry?.update(dt);
   const talkNpc = game.missions.dialog ? game.missions.dialog.npc.pos : null;
   rig.exclude = car ? car.collider : null;
-  rig.update(dt, focus, { mode: game.mode, heading: car ? car.heading() : 0, speed: car ? Math.abs(car.speed) : 0, other: talkNpc });
+  // riding a bike/scooter: the chase cam settles behind it as it does behind a car
+  const ride = game.ride.item && game.mode !== 'talk' ? game.ride : null;
+  rig.update(dt, focus, { mode: ride ? 'drive' : game.mode, heading: car ? car.heading() : ride ? ride.yaw : 0, speed: car ? Math.abs(car.speed) : ride ? Math.abs(ride.speed) : 0, other: talkNpc });
   camera.updateMatrixWorld();
   projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   frustum.setFromProjectionMatrix(projM);
   game.traffic.manage(dt, focus);
   props.stream(focus);
+  micro.stream(focus);
   game.halos.update(focus);
   game.fx.update(dt);
   TOON.uCamPos.value.copy(camera.position); TOON.uFocus.value.copy(focus);
