@@ -19,7 +19,7 @@ export { FootGraph };
 // read as characters too. The crowd used to cycle five bodies. Eleven is what the texture budget allows: each body
 // brings 2-4 textures and the self-test caps the scene at 60 (measured: the rest of the scene uses 28, these 11
 // bodies 28; 24 bodies took it to 90).
-export const PED_TYPES = [
+const PED_TYPES = [
   'female-adult-04', 'female-adult-12', 'female-adult-13', 'business-female-03', 'sports-female-02',
   'male-adult-12', 'male-adult-13', 'male-adult-15', 'business-male-05', 'delivery-male-01', 'sports-male-03',
 ];

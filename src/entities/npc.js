@@ -157,7 +157,7 @@ export class NPC {
 }
 
 let gpuProto = null;
-export async function makeGPU() {
+async function makeGPU() {
   if (!gpuProto) {
     const g = await loadGLTF('gpu/graphics-card-light.glb');
     gpuProto = g.scene;

@@ -12,32 +12,10 @@ import * as THREE from 'three';
 import { groundY } from '../core/physics.js';
 import { TEST_MODE } from '../core/config.js';
 import { findPedPath, pedRegionAt } from '../world/pednav.js';
+import { MinHeap } from '../utils/heap.js';
 
 const CELL = 25; // exploration grid (m)
 const SEE_R = 40; // a cell counts as explored once you've been within this distance of its centre
-
-/** Minimal binary heap keyed on f, for the street A*. */
-class Heap {
-  constructor() { this.a = []; }
-  get size() { return this.a.length; }
-  push(n, f) {
-    const a = this.a; a.push([f, n]);
-    for (let i = a.length - 1; i > 0;) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; }
-  }
-  pop() {
-    const a = this.a, top = a[0], last = a.pop();
-    if (a.length) {
-      a[0] = last;
-      for (let i = 0; ;) {
-        const l = 2 * i + 1, r = l + 1; let m = i;
-        if (l < a.length && a[l][0] < a[m][0]) m = l;
-        if (r < a.length && a[r][0] < a[m][0]) m = r;
-        if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m;
-      }
-    }
-    return top[1];
-  }
-}
 
 /** Points of edge e from distance s0 to s1 along it (either direction), endpoints included. */
 function edgeSpan(net, e, s0, s1) {
@@ -54,18 +32,18 @@ function edgeSpan(net, e, s0, s1) {
  * the route never begins by driving back to a junction behind you. One-way rules are ignored (it is a guide, not
  * traffic law). Returns [{x, z}] starting at (x0, z0) and ending at (x1, z1), or null.
  */
-export function streetRoute(net, x0, z0, x1, z1) {
+function streetRoute(net, x0, z0, x1, z1) {
   const a = net.nearestEdge(x0, z0, 80), b = net.nearestEdge(x1, z1, 80);
   if (!a || !b) return null;
   const head = [{ x: x0, z: z0 }], tail = [{ x: x1, z: z1 }];
   if (a.e === b.e) return [...head, ...edgeSpan(net, a.e, a.s, b.s), ...tail];
-  const g = new Map(), came = new Map(), open = new Heap();
+  const g = new Map(), came = new Map(), open = new MinHeap();
   const h = (n) => { const p = net.nodes.get(n); return p ? Math.hypot(p[0] - x1, p[2] - z1) : 0; };
   for (const [n, c] of [[a.e.from, a.s], [a.e.to, a.e.len - a.s]]) if (c < (g.get(n) ?? Infinity)) { g.set(n, c); came.set(n, null); open.push(n, c + h(n)); }
   const goal = new Map([[b.e.from, b.s], [b.e.to, b.e.len - b.s]]);
   let best = null, bestCost = Infinity, it = 0;
   while (open.size && it++ < 20000) {
-    const cur = open.pop();
+    const cur = open.pop()[1];
     const gc = g.get(cur);
     if (gc + h(cur) >= bestCost) break;
     if (goal.has(cur) && gc + goal.get(cur) < bestCost) { bestCost = gc + goal.get(cur); best = cur; }
@@ -104,7 +82,7 @@ function onMesh(nav, x, z) {
 }
 
 /** Walking route on the pedestrian NavMesh, or null if either end is far off it / they are not connected. */
-export function walkRoute(nav, x0, z0, x1, z1) {
+function walkRoute(nav, x0, z0, x1, z1) {
   const a = onMesh(nav, x0, z0), b = onMesh(nav, x1, z1);
   if (!a || !b) return null;
   const p = findPedPath(nav, a.x, a.z, b.x, b.z);
@@ -114,7 +92,7 @@ export function walkRoute(nav, x0, z0, x1, z1) {
 
 const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 /** Compass point for a yaw whose forward is (sin yaw, cos yaw); world x = east, z = south. */
-export function cardinal(yaw) {
+function cardinal(yaw) {
   const deg = (Math.atan2(Math.sin(yaw), -Math.cos(yaw)) * 180) / Math.PI;
   return CARD[Math.round(((deg + 360) % 360) / 45) % 8];
 }

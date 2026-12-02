@@ -4,7 +4,7 @@ import { loadAudioBuffer } from '../core/assets.js';
 
 const A = 'audio-opengameart/', F = 'audio-freesound/', K = 'kenney-media/';
 const ENGINE = [{ f: A + 'car-engine-loops/loop_0.wav', rpm: 900 }, { f: A + 'car-engine-loops/loop_2_0.wav', rpm: 2600 }, { f: A + 'car-engine-loops/loop_4_0.wav', rpm: 4800 }];
-export const STATIONS = [
+const STATIONS = [
   { name: 'SYNTH 101.3', files: ['music-cc0/city-lights-at-night/city-lights-at-night.mp3', 'music-cc0/high-technologic-beat-explosion/high-technologic-beat-explosion.mp3'] },
   { name: 'LOFI FOG FM', files: ['music-cc0/foggy-headed/foggy-headed.mp3', 'music-cc0/dreamers/dreamers.mp3'] },
   { name: 'CHASE RADIO', files: ['music-cc0/50-over-the-speed-limit/50-over-the-speed-limit.mp3', 'music-cc0/city-in-the-rearview/city-in-the-rearview.mp3'] },

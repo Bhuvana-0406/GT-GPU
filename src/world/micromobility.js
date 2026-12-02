@@ -20,7 +20,7 @@ const MODELS = {
   kick: { url: 'usdcraft-props/kick-scooter.glb', paint: /aluminium/i, rim: 'disc', tris: 800 },
   dock: { url: 'usdcraft-props/bike-share-dock.glb', paint: /post_dark_blue/i, rim: 'disc', tris: 450 },
 };
-export const RIDEABLE = new Set(['bike', 'escooter', 'kick']);
+const RIDEABLE = new Set(['bike', 'escooter', 'kick']);
 // streamed instance caps (nearest first) and radius: bounded triangles whatever the density
 const CAP = { bike: 10, escooter: 10, kick: 6, dock: 10 };
 const RADIUS = 95;

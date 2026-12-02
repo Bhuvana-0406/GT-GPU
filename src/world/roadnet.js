@@ -4,7 +4,7 @@ import { hash01 } from '../utils/math.js';
 import { setbackFootprints } from './setback.js';
 
 const DRIVABLE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
-export const LANE_W = 3.3;
+const LANE_W = 3.3;
 /** Visual kerb height above road (metres). */
 export const CURB = 0.15;
 /** Sidewalk ribbon width beyond the carriageway edge (metres). */
@@ -40,7 +40,7 @@ function segDist(px, pz, ax, az, bx, bz) {
   return { d: Math.hypot(px - qx, pz - qz), t, qx, qz };
 }
 
-export function pointInPoly(x, z, fp) {
+function pointInPoly(x, z, fp) {
   let inside = false;
   for (let i = 0, j = fp.length - 1; i < fp.length; j = i++) {
     const xi = fp[i][0], zi = fp[i][1], xj = fp[j][0], zj = fp[j][1];

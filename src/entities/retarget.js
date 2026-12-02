@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { loadGLTF } from '../core/assets.js';
 
 // [source, target, sourceChild, targetChild]
-export const MAP = [
+const MAP = [
   ['DEF-hips', 'Bip01_Pelvis', 'DEF-neck', 'Bip01_Neck'],
   ['DEF-spine001', 'Bip01_Spine', 'DEF-spine002', 'Bip01_Spine1'],
   ['DEF-spine002', 'Bip01_Spine1', 'DEF-spine003', 'Bip01_Spine2'],

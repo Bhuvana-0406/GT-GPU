@@ -10,7 +10,7 @@ import { DrivePath } from './drivepath.js';
  * the two lanes cross, not where the centrelines do); near-parallel or far-off intersections join end to start.
  * Each point carries `leg`, the index of the leg it belongs to.
  */
-export function legsPolyline(net, legs, off) {
+function legsPolyline(net, legs, off) {
   const segs = [];
   legs.forEach((L, li) => {
     const e = L.e, len = e.len, sd = (s) => (L.dir > 0 ? s : len - s);

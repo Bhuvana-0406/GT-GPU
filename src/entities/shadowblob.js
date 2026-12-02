@@ -16,7 +16,7 @@ function blobTex() {
   return tex;
 }
 let mat = null;
-export function blobMaterial() {
+function blobMaterial() {
   if (!mat) mat = new THREE.MeshBasicMaterial({ color: 0x2A2638, alphaMap: blobTex(), transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   return mat;
 }

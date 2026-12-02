@@ -7,9 +7,10 @@ import { Vehicle } from '../entities/vehicle.js';
 import { makeMarker } from '../entities/npc.js';
 import { LaneAI } from './traffic.js';
 import { groundY } from '../core/physics.js';
+import { MinHeap } from '../utils/heap.js';
 
 // Rival labs, in the order they poach her. Parody names only (tools/check bans the real ones).
-export const RIVALS = [
+const RIVALS = [
   { name: 'ClosedAI', perk: 'free kombucha and a closed-source hug', color: 0xFF5A5F, paint: 0xF7F3E8 },
   { name: 'MisAnthropic', perk: 'a nap pod and a constitution to read in it', color: 0xF2C14E, paint: 0xE3A9A0 },
   { name: 'ShallowBrain', perk: 'a Go board and unlimited reinforcement', color: 0x3EE6FF, paint: 0xA9C4D9 },
@@ -21,24 +22,19 @@ const ROUTE_MIN = 340, ROUTE_MAX = 520; // road distance to each signing (m)
 const SIGN_R = 14;              // van this close to the signing corner: she signs
 
 // Shortest legal road distance (one-ways respected) from every node to `goal`, or from `start` to every node when
-// `forward`. Small binary heap; the drivable network is a few thousand nodes.
+// `forward`. MinHeap (utils/heap.js); the drivable network is a few thousand nodes.
 function dijkstra(net, src, forward) {
-  const dist = new Map([[src, 0]]), heap = [[0, src]];
-  const push = (d, n) => { heap.push([d, n]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-  const pop = () => {
-    const top = heap[0], last = heap.pop();
-    if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } }
-    return top;
-  };
-  while (heap.length) {
-    const [d, n] = pop();
+  const dist = new Map([[src, 0]]), heap = new MinHeap();
+  heap.push(0, src);
+  while (heap.size) {
+    const [d, n] = heap.pop();
     if (d > (dist.get(n) ?? Infinity)) continue;
     for (const e of net.adj.get(n) || []) {
       const o = e.from === n ? e.to : e.from;
       // forward: may we drive n -> o? backward (distance TO src): may we drive o -> n?
       if (e.oneway && (forward ? e.from !== n : e.from !== o)) continue;
       const nd = d + e.len;
-      if (nd < (dist.get(o) ?? Infinity)) { dist.set(o, nd); push(nd, o); }
+      if (nd < (dist.get(o) ?? Infinity)) { dist.set(o, nd); heap.push(nd, o); }
     }
   }
   return dist;

@@ -6,7 +6,7 @@ import { toonMat } from '../core/toon.js';
 import { hash01 } from '../utils/math.js';
 
 // [name, tagline, kicker] — the kicker is the small line above the name (what the shop actually is)
-export const BRANDS = [
+const BRANDS = [
   ['GPUTOPIA', 'Rent half an accelerator', 'NOW LEASING'],
   ['HALLUCINATE LABS', "Confidently wrong since '23", 'R&D'],
   ['TENSOR TACOS', 'Matrix-multiplied carnitas', 'TAQUERIA'],
@@ -191,7 +191,7 @@ function drawBoard(g, x, y, w, h, b, i) {
   g.restore();
 }
 
-export async function makeSignAtlas() {
+async function makeSignAtlas() {
   await loadFonts();
   const c = document.createElement('canvas');
   c.width = AW; c.height = AH;

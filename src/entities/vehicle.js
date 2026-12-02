@@ -11,7 +11,7 @@ import { clamp, floatGeometry } from '../utils/math.js';
 
 // paint: material name(s) repainted per car; 'auto' finds the paint on a one-texture atlas car; null keeps a livery.
 // wheel: wheel mesh names, or 'auto' for models whose wheels are welded into one mesh (found by shape, loadTemplate).
-export const CAR_MODELS = {
+const CAR_MODELS = {
   suv: { url: 'vehicles-quaternius/objects/cars__SUV/cars__SUV.glb', paint: /^white$/i, wheel: /wheel/i },
   taxi: { url: 'vehicles-quaternius/objects/cars__Taxi/cars__Taxi.glb', paint: /^yellow$/i, wheel: /wheel/i },
   van: { url: 'vehicles-objaverse/objects/french-delivery-van-a350a422/french-delivery-van-a350a422.glb', paint: /^body$/i, wheel: /wheel_/i, mass: 1.3 },

@@ -120,7 +120,7 @@ export function toonMat(params = {}, opts = {}) {
 }
 
 // Convert any GLTF material (Standard/Physical/Basic) to a toon Lambert.
-export function convertMaterial(m, opts = {}) {
+function convertMaterial(m, opts = {}) {
   if (m.userData && m.userData.toon) return m;
   const n = new THREE.MeshLambertMaterial({
     name: m.name,

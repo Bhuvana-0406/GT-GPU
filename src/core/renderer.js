@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
-export const DPR = () => Math.min(window.devicePixelRatio || 1, 2);
+const DPR = () => Math.min(window.devicePixelRatio || 1, 2);
 
 class OutlinePass extends Pass {
   constructor(camera) {

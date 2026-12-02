@@ -12,7 +12,7 @@ import { HitReaction } from '../entities/hitreaction.js';
 // max/walkMax m/s (carriageway / sidewalk), accel/brake m/s^2, turnR: turn radius at walking pace (m),
 // seat: how far the rider's feet sit above the ground (saddle / deck), back: rider offset behind the centre,
 // crash: impact speed (m/s) that throws the rider off.
-export const RIDE_SPEC = {
+const RIDE_SPEC = {
   bike: { name: 'bike', max: 8.5, walkMax: 3.2, accel: 2.4, brake: 7, turnR: 2.2, seat: 0.47, back: -0.3, pose: 'm-sit-table-idle-neutral-01', crash: 6.5 },
   escooter: { name: 'e-scooter', max: 7.2, walkMax: 3.0, accel: 2.8, brake: 6, turnR: 1.8, seat: 0.17, back: -0.12, pose: null, crash: 6.0 },
   kick: { name: 'kick scooter', max: 4.8, walkMax: 3.0, accel: 1.6, brake: 5, turnR: 1.6, seat: 0.12, back: -0.12, pose: null, crash: 9 },

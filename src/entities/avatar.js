@@ -9,7 +9,7 @@ import { retargetFor } from './retarget.js';
 const templates = new Map();
 const motionCache = new Map();
 
-export function loadMotion(name) {
+function loadMotion(name) {
   if (!motionCache.has(name)) {
     motionCache.set(name, loadGLTF(`rocketbox-motions/objects/${name}/${name}.glb`).then((g) => {
       const c = g.animations[0];
