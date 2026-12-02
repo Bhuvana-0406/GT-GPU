@@ -484,7 +484,35 @@ player had to guess which corner breaks line of sight.
   clothing recolour (shader tint, no textures; never the founder's lime). 28 people show 21-25 distinct looks (was
   5). Eleven is the texture budget: 24 bodies measured 75-91 textures against the self-test's 60.
 
+## Wayfinding: map, route to the objective, trip meter, drift feet
+- Minimap restyled like a phone maps app: light land, pale building blocks, white streets with a soft casing, warm
+  arterials (primary/secondary), blue bay. The water comes from the terrain mesh where it dips below the sea plane
+  (the GLB `water` mesh is one flat plane under the whole map, so it can't be drawn as is). N (red), E, S and W sit
+  on the rim and turn with the map. Next to the map: a compass chip (N/NE/.../NW of the founder's or car's
+  heading) and the current street name (RoadNet nearestEdge, held until another street is clearly nearer, so it
+  doesn't flicker at junctions), and one quiet line: `On foot 30 ft · Driven 186 ft · 0.6% explored`.
+- Route to whatever `missions.target` is (VC, loot, HQ, the courier van, the escape corner): a blue line on the
+  minimap and cyan chevrons on the ground over the next 42 m on foot / 90 m at the wheel, drifting slowly toward
+  the target. On foot it is the pedestrian NavMesh (sidewalks, plazas, crossings) once loaded; at the wheel, and
+  before the mesh loads, an A* over the street graph that starts from where you are along your street (both
+  directions tried, so it never starts by sending you back to a junction behind you). It re-plans every
+  0.35 s (car) / 0.6 s (foot) after you move, and up to 5x a second for a moving target. Measured: 0 of 208-259
+  one-metre route samples inside a building footprint (213 m walk, 265 m drive); plans take 0.1-0.5 ms (street) and
+  1-5 ms (walk). One InstancedMesh of 40 chevrons (4 triangles each, MeshBasic like the mission rings, no texture).
+- Trip stats: foot and driving distance accumulate from frame-to-frame movement (a jump of > 15 m is a teleport and
+  doesn't count). Explored = 25 m cells within 40 m of you / the 3,522 cells a street or its sidewalks touch.
+- Drift: while a handbrake slide lasts (handbrake broke the rear loose, slip still > 0.14), `DRIFT 28 FT` sits above
+  the speedometer; 0.25 s after the slide settles it clears. Measured in a 30 mph handbrake turn: 21 -> 28 ft, then
+  gone when the car stopped.
+- `?test=1` logs a `GUIDE {...}` line every 4 s (route length, samples in buildings, plan ms, trip stats).
+- Spawn-view budgets (cold load, no keys, self-test key 0, 3 runs each): main 9b58379 draw calls 263/271/286,
+  triangles 571k/611k/631k, asset textures 54/56/56; this branch 260/269/287, 602k/608k/698k, 56/56/56. The runs vary
+  more with traffic and crowd than with this change; structurally it is +1 draw call while chevrons are showing,
+  +12 triangles at spawn (3 chevrons, max 160), 0 textures.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
 - Cable car shuttle is wired (`src/world/cablecar.js`); older notes saying it was not built are stale.
+- Wayfinding: the driving route ignores one-way rules and can point back behind the car (no U-turn penalty); the
+  street label can hold the previous street for a few metres around a corner; exploration and trip stats reset on reload.

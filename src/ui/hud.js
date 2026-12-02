@@ -10,6 +10,8 @@ export class HUD {
       <div id="obj"><div class="stage"></div><div class="text"></div><div class="sub"></div></div>
       <div id="stats"><div class="cash num">$0</div><div class="gpus num"></div><div class="heat"></div><div class="pstate"></div></div>
       <div id="mini"><canvas width="344" height="344"></canvas></div>
+      <div id="nav"><div class="street"><span class="hd"></span><span class="nm"></span></div><div class="trip num"></div></div>
+      <div id="drift" class="num"></div>
       <div id="prompt"></div><div id="toast"></div>
       <div id="dlg"><div class="who"></div><div class="line"></div><div class="opts"></div></div>
       <div id="gaugeLbl">GETTING CAUGHT</div><div id="gauge"><div></div></div>
@@ -20,7 +22,8 @@ export class HUD {
     const q = (s) => this.root.querySelector(s);
     this.el = { stage: q('#obj .stage'), text: q('#obj .text'), sub: q('#obj .sub'), cash: q('#stats .cash'), gpus: q('#stats .gpus'), heat: q('#stats .heat'), pstate: q('#stats .pstate'),
       prompt: q('#prompt'), toast: q('#toast'), dlg: q('#dlg'), who: q('#dlg .who'), line: q('#dlg .line'), opts: q('#dlg .opts'),
-      gauge: q('#gauge'), gaugeBar: q('#gauge div'), gaugeLbl: q('#gaugeLbl'), speedo: q('#speedo'), radio: q('#radio'), flash: q('#flash'), title: q('#title'), mini: q('#mini canvas') };
+      gauge: q('#gauge'), gaugeBar: q('#gauge div'), gaugeLbl: q('#gaugeLbl'), speedo: q('#speedo'), radio: q('#radio'), flash: q('#flash'), title: q('#title'), mini: q('#mini canvas'),
+      navHd: q('#nav .hd'), navNm: q('#nav .nm'), trip: q('#nav .trip'), drift: q('#drift') };
     this.mctx = this.el.mini.getContext('2d');
     this.promptT = 0; this.toastT = 0; this.cache = {};
     this.arrows = [];
@@ -53,6 +56,14 @@ export class HUD {
     if (kmh === null) { this.el.speedo.style.opacity = 0; return; }
     this.el.speedo.style.opacity = 1;
     this.set('sp', this.el.speedo, `${String(Math.round(kmh)).padStart(3, ' ')}<small>MPH</small>`, 'innerHTML');
+  }
+  // wayfinding chrome beside the minimap: heading + street, then a quiet trip line
+  nav(heading, street, trip) { this.set('nh', this.el.navHd, heading); this.set('nn', this.el.navNm, street); this.set('nt', this.el.trip, trip); }
+  // feet drifted in the current slide; null hides it
+  drift(ft) {
+    const on = ft !== null && ft >= 3;
+    if (this.cache.dOn !== on) { this.cache.dOn = on; this.el.drift.style.opacity = on ? 1 : 0; }
+    if (on) this.set('dr', this.el.drift, `DRIFT <b>${Math.round(ft)}</b><small>FT</small>`, 'innerHTML');
   }
   radio(text) { this.set('rd', this.el.radio, text); this.el.radio.style.opacity = 1; this.radioT = 3; }
   barrierFlash() { this.el.flash.style.opacity = 1; this.flashT = 0.35; }
