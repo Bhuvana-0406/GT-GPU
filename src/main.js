@@ -93,11 +93,22 @@ game.input = input;
 game.player = new PlayerControl(game);
 game.micro = micro;
 game.ride = new Ride(game, micro);
-if (TEST_MODE) { // ride proof lines: where it started and ended, how far, how fast, how long on the carriageway
+if (TEST_MODE) { // ride proof lines: where it started and ended, how far, how fast (Shift and not), how long on the carriageway
   const at = (q) => `${q.x.toFixed(1)},${q.z.toFixed(1)}`;
   game.events.on('rideStart', (it) => console.error(`RIDE start ${it.kind} at ${at(it)}`));
-  game.events.on('rideEnd', (it) => { const r = game.ride.trip; console.error(`RIDE end ${it.kind} at ${at(it)} ridden ${r.dist.toFixed(1)} m in ${r.t.toFixed(1)} s, max ${r.vmax.toFixed(1)} m/s, carriageway ${r.road.toFixed(1)} s, sidewalk ${r.walk.toFixed(1)} s, founder at ${at(founder.cur)}`); });
+  game.events.on('rideEnd', (it) => {
+    const r = game.ride.trip, w = micro.tpl[it.kind].wheels[0];
+    console.error(`RIDE end ${it.kind} at ${at(it)} ridden ${r.dist.toFixed(1)} m in ${r.t.toFixed(1)} s, max ${r.vmax.toFixed(1)} m/s, throttle ${r.thr.toFixed(1)} s, sprint ${r.sprint.toFixed(1)} s, front wheel blocked ${r.blocked.toFixed(1)} s, capsule held ${r.stuck.toFixed(1)} s (groups ${r.stuckBy}), worst wrist-to-grip ${((r.grip || 0) * 100).toFixed(1)} cm (out of reach by ${((r.short || 0) * 100).toFixed(1)} cm, shoulder-to-grip fwd/up/out ${r.shortV || "-"}, arm ${game.ride.arm ? (game.ride.arm.lU + game.ride.arm.lF).toFixed(2) : "-"} m), wheel r ${w.r.toFixed(3)} m drawn ${micro.rigTurns(it.kind).toFixed(1)} turns (rolling ${(r.dist / (2 * Math.PI * w.r)).toFixed(1)}), carriageway ${r.road.toFixed(1)} s, sidewalk ${r.walk.toFixed(1)} s, founder at ${at(founder.cur)}`);
+  });
   game.events.on('rideCrash', (sp) => console.error(`RIDE crash at ${sp.toFixed(1)} m/s`));
+  game.events.on('exitCar', (car) => { // the drive just ended: top speed and pickup, Shift boost held or not
+    const t = game.player.trip, f = (v) => (v < 0 ? '-' : v.toFixed(2));
+    console.error(`DRIVE end ${car.kind} ${t.t.toFixed(1)} s, max ${t.vmax.toFixed(1)} m/s, Shift boost ${t.boost.toFixed(1)} s, 0-15 m/s ${f(t.t15)} s, 0-20 m/s ${f(t.t20)} s`);
+  });
+  game.events.on('rideDock', (it, d) => {
+    const st = micro.items.filter((q) => q.kind === 'dock' && Math.hypot(q.x - d.x, q.z - d.z) < 4.5);
+    console.error(`REDOCK ${it.kind} into the dock at ${at(d)}; station ${st.length} docks, ${st.filter((q) => q.occupied).length} filled`);
+  });
 }
 game.hud = new HUD();
 game.minimap = new Minimap(game.hud.mctx, net, city.footprints, city.meshes.terrain);

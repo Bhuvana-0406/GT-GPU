@@ -56,6 +56,17 @@ export class PlayerControl {
       c.brake = input.down('KeyS') || input.down('ArrowDown') ? 1 : 0;
       c.steer = (input.down('KeyA') || input.down('ArrowLeft') ? 1 : 0) - (input.down('KeyD') || input.down('ArrowRight') ? 1 : 0);
       c.drift = input.down('Space');
+      // Shift boost, as the on-foot sprint: more engine force and a higher top speed while held (vehicle physics
+      // only — the vehicle AI never sets it)
+      c.boost = input.down('ShiftLeft') || input.down('ShiftRight');
+      // this drive so far, in game time (test-mode proof lines): top speed, Shift held on the throttle, time from
+      // the first throttle to 15 and 20 m/s
+      const tr = this.trip, v = this.car.speed;
+      if (c.throttle && tr.t0 < 0) tr.t0 = tr.t;
+      tr.t += dt; tr.vmax = Math.max(tr.vmax, v);
+      if (c.boost && c.throttle) tr.boost += dt;
+      if (tr.t0 >= 0 && tr.t15 < 0 && v >= 15) tr.t15 = tr.t - tr.t0;
+      if (tr.t0 >= 0 && tr.t20 < 0 && v >= 20) tr.t20 = tr.t - tr.t0;
       // detect stuck/flipped for the R prompt
       const up = _v.set(0, 1, 0).applyQuaternion(this.car.curQ);
       const stuck = up.y < 0.5 || (c.throttle && Math.abs(this.car.speed) < 0.5);
@@ -70,7 +81,7 @@ export class PlayerControl {
     if (input.hit('KeyF') || input.hit('Enter') || (input.hit('KeyE') && this.car)) {
       const ride = g.ride;
       if (this.car) this.exitCar();
-      else if (ride && ride.item) ride.dismount();
+      else if (ride && ride.item) { if (!ride.tryDock()) ride.dismount(); } // an empty dock in reach takes it first
       else if (!this.entering && !(ride && ride.approach) && g.mode === 'foot') {
         // the same verb gets on a bike or scooter (systems/ride.js) when one is nearer than any car door
         const c = this.nearestCar(), m = ride && ride.nearest();
@@ -89,6 +100,7 @@ export class PlayerControl {
     car.ai = null;
     car.net = g.net; car.playerDriven = true;
     this.car = car;
+    this.trip = { t: 0, t0: -1, vmax: 0, boost: 0, t15: -1, t20: -1 };
     car.mat.userData.uFadeOff.value = 1;
     g.founder.setEnabled(false);
     g.mode = 'drive';
@@ -107,7 +119,7 @@ export class PlayerControl {
       if (toi >= 0) continue;
       const gy = groundY(p.x, p.z, c.y + 3, 6);
       if (gy === null) continue;
-      car.ctrl.throttle = 0; car.ctrl.brake = 0; car.ctrl.steer = 0; car.ctrl.drift = false;
+      car.ctrl.throttle = 0; car.ctrl.brake = 0; car.ctrl.steer = 0; car.ctrl.drift = false; car.ctrl.boost = false;
       g.founder.setEnabled(true);
       g.founder.teleport(p.x, gy, p.z, car.heading());
       car.mat.userData.uFadeOff.value = 0; car.playerDriven = false;

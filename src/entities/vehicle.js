@@ -622,11 +622,13 @@ export class Vehicle {
     const rate = (c.drift ? 4.5 : 3.0) * dt;
     this.steer += clamp(target - this.steer, -rate, rate);
     vc.setWheelSteering(0, this.steer); vc.setWheelSteering(1, this.steer);
-    // engine/brake
+    // engine/brake. Shift held by the player (PlayerControl sets ctrl.boost; the AI never does): more engine force
+    // and a higher top speed while it is held — physics only, nothing else changes.
     let eng = 0, brk = 0;
-    const top = this.topSpeed || 42;
+    const boost = c.boost ? TUNE.boostForce : 1;
+    const top = (this.topSpeed || 42) * (c.boost ? TUNE.boostTop : 1);
     if (c.throttle > 0) {
-      if (fwdSpeed < -1) brk = TUNE.brakeForce * 0.6; else eng = TUNE.engineForce * c.throttle * clamp(1 - fwdSpeed / top, 0, 1) * (this.power || 1);
+      if (fwdSpeed < -1) brk = TUNE.brakeForce * 0.6; else eng = TUNE.engineForce * boost * c.throttle * clamp(1 - fwdSpeed / top, 0, 1) * (this.power || 1);
     }
     if (c.brake > 0) {
       if (fwdSpeed > 1) brk = TUNE.brakeForce * c.brake;

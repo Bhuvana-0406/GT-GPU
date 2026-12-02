@@ -14,12 +14,17 @@ import { makeContactShadow } from '../entities/shadowblob.js';
 
 // fwdX: the bicycle is authored along +x (the rest along +z); tris: baked triangle budget per model.
 // paint: materials recoloured per instance (frame / deck / post); everything else gets a fixed toon colour.
+// hub: the kick scooter's wheel cores are /hub/ parts, not rims.
 const MODELS = {
   bike: { url: 'usdcraft-props/bicycle.glb', fwdX: true, paint: /frame/i, rim: 'torus', tris: 2000 },
   escooter: { url: 'usdcraft-props/electric-scooter.glb', paint: /deck_black|stem_grey/i, rim: 'disc', tris: 1100 },
-  kick: { url: 'usdcraft-props/kick-scooter.glb', paint: /aluminium/i, rim: 'disc', tris: 800 },
+  kick: { url: 'usdcraft-props/kick-scooter.glb', paint: /aluminium/i, rim: 'disc', hub: true, tris: 800 },
   dock: { url: 'usdcraft-props/bike-share-dock.glb', paint: /post_dark_blue/i, rim: 'disc', tris: 450 },
 };
+// Sub-parts with a life of their own while ridden: the crank arms and pedals spin with the rider's feet, and the
+// handlebar grips are where a rider's hands go (Ride.poseArms). The chainring stays static in the body — a thin
+// disc edge-on to its own spin axis shows nothing.
+const SPIN = { crank: /^crank_arm|^pedal|^reflector/i, arm: /^crank_arm/i, grip: /grip_rubber|rubber_grip/i, gripParent: /^grip_(left|right)$/i };
 const RIDEABLE = new Set(['bike', 'escooter', 'kick']);
 // streamed instance caps (nearest first) and radius: bounded triangles whatever the density
 const CAP = { bike: 10, escooter: 10, kick: 6, dock: 10 };
@@ -138,14 +143,20 @@ async function bakeModel(kind) {
     srcTris += g.attributes.position.count / 3;
     g.computeBoundingBox();
     const s = g.boundingBox.getSize(new THREE.Vector3()), ext = [s.x, s.y, s.z].sort((a, b) => a - b);
-    const wheel = /tire|tyre/i.test(o.name + pn + (m.name || '')) ? 'torus' : /^rim/i.test(pn) || /rim_alloy/i.test(m.name || '') ? def.rim : null;
+    const wheel = /tire|tyre/i.test(o.name + pn + (m.name || '')) ? 'torus'
+      : /^rim/i.test(pn) || /rim_alloy/i.test(m.name || '') || (def.hub && /^hub/i.test(pn)) ? def.rim : null;
     // cluster cell: about a third of the part's thickness (planar parts: a tenth of their width)
-    src.push({ g, wheel, cell: ext[0] > 0.004 ? ext[0] / 2.6 : ext[1] / 10, ...matColor(m.name, def.paint) });
+    src.push({
+      g, wheel, pn,
+      crank: SPIN.crank.test(pn),
+      grip: SPIN.grip.test(m.name || '') || SPIN.gripParent.test(pn),
+      cell: ext[0] > 0.004 ? ext[0] / 2.6 : ext[1] / 10, ...matColor(m.name, def.paint),
+    });
   });
   // coarsen the cells until the model fits its triangle budget (it is drawn up to CAP times)
-  let geo = null;
+  let geo = null, parts = [];
   for (let mul = 1; mul < 8; mul *= 1.25) {
-    const parts = [];
+    parts = [];
     for (const q of src) {
       const g = q.wheel ? wheelPart(q.g.boundingBox, q.wheel) : cluster(q.g, Math.min(0.045, Math.max(0.007, q.cell) * mul));
       const n = g.attributes.position.count;
@@ -155,6 +166,7 @@ async function bakeModel(kind) {
       for (let i = 0; i < n; i++) { col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b; paint[i] = q.p; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.setAttribute('aPaint', new THREE.BufferAttribute(paint, 1));
+      g._spin = !!(q.wheel || q.crank); // pulled out of the ridden machine's batched instance (its rig draws them)
       parts.push(g);
     }
     geo = mergeGeometries(parts, false);
@@ -166,7 +178,91 @@ async function bakeModel(kind) {
   geo.translate(-cx, -b.min.y, -cz); // centred on its footprint, standing on y = 0
   geo.computeBoundingBox(); geo.computeBoundingSphere();
   const size = geo.boundingBox.getSize(new THREE.Vector3());
-  return { kind, geo, size, srcTris, tris: geo.attributes.position.count / 3 };
+  // The same centring as one matrix, for the body-only geometry (wheels/crank/pedals pulled out of it) and for
+  // reading off where the spin parts and grips sit in the model's final local space.
+  const M = new THREE.Matrix4().makeTranslation(-cx, -b.min.y, -cz);
+  if (def.fwdX) M.multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
+  const place = (box) => {
+    const p = box.clone().applyMatrix4(M);
+    return { x: (p.min.x + p.max.x) / 2, y: (p.min.y + p.max.y) / 2, z: (p.min.z + p.max.z) / 2, sx: p.max.x - p.min.x, sy: p.max.y - p.min.y, sz: p.max.z - p.min.z };
+  };
+  // wheels: the tyre ring and the rim/disc parts of the same wheel merge (nearest centres)
+  const wheels = [];
+  for (const q of src) {
+    if (!q.wheel) continue;
+    const at = place(q.g.boundingBox), r = Math.max(at.sx, at.sy, at.sz) / 2;
+    const w = wheels.find((u) => Math.hypot(u.x - at.x, u.y - at.y, u.z - at.z) < 0.1);
+    if (w) { w.r = Math.max(w.r, r); if (q.wheel === 'torus') w.tube = Math.min(at.sx, at.sy, at.sz) / 2; }
+    else wheels.push({ ...at, r, tube: q.wheel === 'torus' ? Math.min(at.sx, at.sy, at.sz) / 2 : 0.015 });
+  }
+  // crank + pedals (bike only): the bottom bracket at the crank arms' centre, arms their half-height, pedals the
+  // plate sizes and how far outboard of the bracket they sit (pedal parts split by which side of the bracket)
+  let crank = null;
+  const armBox = new THREE.Box3();
+  const pedalSides = [new THREE.Box3(), new THREE.Box3()]; // [+x side, -x side] pedal plates
+  let hasArm = false;
+  for (const q of src) {
+    if (!q.crank) continue;
+    if (SPIN.arm.test(q.pn)) { armBox.union(q.g.boundingBox); hasArm = true; continue; }
+    const c = q.g.boundingBox.getCenter(new THREE.Vector3());
+    pedalSides[c.x >= (armBox.min.x + armBox.max.x) / 2 ? 0 : 1].union(q.g.boundingBox);
+  }
+  if (hasArm) {
+    const bb = place(armBox);
+    const pds = pedalSides.map((pbox) => (pbox.isEmpty() ? null : place(pbox)));
+    const pd = pds[0] || pds[1];
+    crank = {
+      x: bb.x, y: bb.y, z: bb.z, // the bottom bracket (crank arms rotate about it, along local x)
+      arm: Math.max(0.08, bb.sy / 2 + 0.02), // arm length: half the arms' box height (arms start opposed)
+      lat: pd ? Math.max(0.05, Math.abs(pd.x - bb.x)) : 0.1, // how far outboard of the bracket the pedal sits
+      w: pd ? Math.max(0.06, Math.min(pd.sx, 0.12)) : 0.09, d: pd ? Math.max(0.06, pd.sz) : 0.09, // pedal plate
+    };
+  }
+  // handlebar grips: the two grip parts (or pairs), one per side, for the rider's hands
+  const grips = [];
+  for (const q of src) {
+    if (!q.grip) continue;
+    const at = place(q.g.boundingBox);
+    const g = grips.find((u) => Math.sign(u.x) === Math.sign(at.x) && Math.hypot(u.x - at.x, u.z - at.z) < 0.12);
+    if (g) { g.x = (g.x + at.x) / 2; g.y = (g.y + at.y) / 2; g.z = (g.z + at.z) / 2; }
+    else grips.push({ x: at.x, y: at.y, z: at.z });
+  }
+  grips.sort((a, b2) => b2.x - a.x); // [left (+x), right (-x)]: the founder's left hand is the machine's +x side
+  // the body without its spin parts: what the ridden machine's batched instance draws while its rig turns the rest
+  const body = mergeGeometries(parts.filter((g) => !g._spin), false);
+  if (body) { body.applyMatrix4(M); body.computeBoundingBox(); body.computeBoundingSphere(); }
+  return { kind, geo, size, body, wheels, crank, grips, srcTris, tris: geo.attributes.position.count / 3 };
+}
+
+/**
+ * The ridden machine's spinning parts, drawn separately from the parked fleet's one batched mesh: two wheels in
+ * one InstancedMesh (spokes so the turn reads), and for the bike a second one holding both crank arms and pedal
+ * plates as boxes (the pedals counter-rotate to stay level). Two draw calls while riding a bike, one on a scooter.
+ */
+function spinWheelGeo(r, tube) {
+  const RUBBER = new THREE.Color(0x2A2638), METAL = new THREE.Color(0xC4C8D4);
+  const paint = (g, c) => {
+    g.deleteAttribute('uv');
+    const n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g.toNonIndexed();
+  };
+  // built with the axle along z (the torus's own axis), turned to x at the end
+  const hubR = r * 0.22;
+  const parts = [
+    paint(new THREE.TorusGeometry(r - tube, tube, 4, 16), RUBBER),
+    paint(new THREE.CylinderGeometry(hubR, hubR, Math.max(0.03, tube * 1.6), 10).rotateX(Math.PI / 2), METAL),
+  ];
+  for (let i = 0; i < 3; i++) { // spokes, radial in the wheel plane: the turn itself is what reads at speed
+    const len = r - tube - hubR * 0.5;
+    const g = new THREE.BoxGeometry(Math.max(0.012, r * 0.06), len, 0.012);
+    g.translate(0, hubR * 0.5 + len / 2, 0); g.rotateZ((i * Math.PI * 2) / 3);
+    parts.push(paint(g, METAL));
+  }
+  const geo = mergeGeometries(parts, false).rotateY(Math.PI / 2); // spin axis +x (lateral, machine faces +z)
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 /**
@@ -238,8 +334,8 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
     }
     const empty = Math.floor(hash01(seed) * 8); // 0..4: that dock is empty; otherwise a full station
     spots.forEach((q, k) => {
-      place('dock', q.dx, q.dz, yaw, SHARE, { fixed: true });
-      if (k !== empty) place('bike', q.x, q.z, yaw, SHARE, { share: true });
+      const d = place('dock', q.dx, q.dz, yaw, SHARE, { fixed: true, out: { x: -rx, z: -rz } }); // out: toward the street
+      if (k !== empty) { const bk = place('bike', q.x, q.z, yaw, SHARE, { share: true }); bk.dockRef = d; d.occupied = true; }
     });
     stations++;
     return true;
@@ -334,7 +430,10 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
 
   // ---- one BatchedMesh: all four models, a pool of instances re-pointed at the nearest machines ----
   const POOL = Object.values(CAP).reduce((a, b) => a + b, 0) + 2;
-  let nv = 0; for (const k in tpl) nv += tpl[k].geo.attributes.position.count;
+  // vertex budget: the four models plus the rideables' body-only variants (the ridden machine's instance switches
+  // to one while its wheels/pedals spin in the ride rig)
+  let nv = 0;
+  for (const k in tpl) nv += tpl[k].geo.attributes.position.count + (RIDEABLE.has(k) && tpl[k].body ? tpl[k].body.attributes.position.count : 0);
   const mat = toonMat({ vertexColors: true, side: THREE.DoubleSide }, {
     key: 'micro',
     // per-instance livery on the painted parts only (frame, deck, post); trim keeps its own colour
@@ -343,8 +442,39 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
   const mesh = new THREE.BatchedMesh(POOL, nv, 0, mat);
   mesh.frustumCulled = false; // per-instance culling still runs (perObjectFrustumCulled)
   mesh.castShadow = false; mesh.receiveShadow = true;
-  const gid = {};
-  for (const k in tpl) gid[k] = mesh.addGeometry(tpl[k].geo);
+  const gid = {}, gidBody = {};
+  for (const k in tpl) {
+    gid[k] = mesh.addGeometry(tpl[k].geo);
+    if (RIDEABLE.has(k) && tpl[k].body) gidBody[k] = mesh.addGeometry(tpl[k].body);
+  }
+
+  // ---- the ride rig (wheels and pedals of the one machine being ridden) ----
+  const spinMat = toonMat({ vertexColors: true, side: THREE.DoubleSide }, { key: 'microSpin' });
+  const rigs = new Map(); // kind -> { group, wheels, crank, phase, r } (only one machine is ridden at a time)
+  function makeRig(kind) {
+    const t = tpl[kind];
+    if (!t.wheels.length) return null; // (every rideable has its tyres read off; none has ever failed)
+    const group = new THREE.Group();
+    const wheels = new THREE.InstancedMesh(spinWheelGeo(t.wheels[0].r, t.wheels[0].tube || 0.015), spinMat, t.wheels.length);
+    wheels.frustumCulled = false; wheels.castShadow = false; wheels.receiveShadow = true;
+    group.add(wheels);
+    let crank = null;
+    if (t.crank) {
+      const box = new THREE.BoxGeometry(1, 1, 1);
+      const n = box.attributes.position.count, col = new Float32Array(n * 3), c = new THREE.Color(0x9EA3B0);
+      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      box.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      box.deleteAttribute('uv');
+      crank = new THREE.InstancedMesh(box, spinMat, 4); // arm L, arm R, pedal L, pedal R
+      crank.frustumCulled = false; crank.castShadow = false; crank.receiveShadow = true;
+      group.add(crank);
+    }
+    group.visible = false;
+    scene.add(group);
+    const rig = { group, wheels, crank, phase: 0, r: t.wheels[0].r };
+    rigs.set(kind, rig);
+    return rig;
+  }
   const slots = [];
   const shadowRoot = new THREE.Group(); scene.add(shadowRoot);
   const white = new THREE.Color(1, 1, 1);
@@ -357,6 +487,7 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
   scene.add(mesh);
 
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _c = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
+  const _q2 = new THREE.Quaternion(), _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix4(), FWD = new THREE.Vector3(0, 0, 1), _ps = new THREE.Vector3(); // _ps: rig part scale (_s stays unit)
   const itemMatrix = (it, out) => {
     _q.setFromAxisAngle(UP, it.yaw);
     if (it.tilt) _q.premultiply(it.tilt);
@@ -409,6 +540,7 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
           it.tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(lv.z / l, 0, -lv.x / l), 1.45);
           it.x += (lv.x / l) * 0.6; it.z += (lv.z / l) * 0.6;
           dropCollider(it);
+          if (it.dockRef) { it.dockRef.occupied = false; it.dockRef = null; } // knocked out of its dock's jaw
           if (it.slot) writeSlot(it.slot, it);
         }
       }
@@ -426,28 +558,101 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
     return best ? { item: best, d: bd } : null;
   }
   // Ride handover: the ridden machine leaves the parked set (no collider, no shadow blob) and follows the rider.
+  // Its batched instance switches to the body-only geometry; the ride rig draws its wheels and pedals, spinning.
   function take(it) {
     dropCollider(it);
     it.wasShare = !!it.share;
     it.ridden = true; it.tilt = null; it.locked = false; it.share = false;
+    if (it.dockRef) { it.dockRef.occupied = false; it.dockRef = null; } // the dock's jaw is free again
     if (!it.slot) { const sl = slots.find((s) => !s.item) || slots[slots.length - 1]; if (sl.item) sl.item.slot = null; writeSlot(sl, it); }
+    if (gidBody[it.kind] && it.slot) mesh.setGeometryIdAt(it.slot.id, gidBody[it.kind]);
     it.slot.blob.visible = false;
+    const rig = rigs.get(it.kind) || makeRig(it.kind);
+    if (rig) { rig.group.visible = true; rig.phase = 0; }
     return it;
   }
   function moveRidden(it, x, y, z, yaw, roll) {
     it.x = x; it.y = y; it.z = z; it.yaw = yaw;
-    if (!it.slot) return;
+    const rig = rigs.get(it.kind);
     _q.setFromAxisAngle(UP, yaw);
-    _q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll || 0));
+    _q.multiply(_q2.setFromAxisAngle(FWD, roll || 0));
+    if (rig) { rig.group.position.set(x, y, z); rig.group.quaternion.copy(_q); }
+    if (!it.slot) return;
     mesh.setMatrixAt(it.slot.id, _m.compose(_p.set(x, y, z), _q, _s));
   }
-  // left where the rider got off (or fell off: tilt), parked like the rest
+  // Per frame while ridden: wheels (and the crank, geared down 2.4:1) turn with travel.
+  function spinRidden(it, v, dt) {
+    const rig = rigs.get(it.kind);
+    if (!rig || !rig.group.visible) return;
+    const t = tpl[it.kind];
+    rig.phase += (v / rig.r) * dt;
+    const ph = rig.phase;
+    for (let i = 0; i < t.wheels.length; i++) {
+      const w = t.wheels[i];
+      rig.wheels.setMatrixAt(i, _m.makeRotationX(ph).setPosition(w.x, w.y, w.z));
+    }
+    rig.wheels.instanceMatrix.needsUpdate = true;
+    const c = rig.crank, k = t.crank;
+    if (c && k) {
+      const a = ph / 2.4; // the crank turns with the wheel, geared down
+      // every part: about the bottom bracket (k.x, k.y, k.z), turned by its crank angle
+      const at = (ang) => _m.makeTranslation(k.x, k.y, k.z).multiply(_m3.makeRotationX(ang));
+      for (const [i, side, ang] of [[0, 1, a], [1, -1, a + Math.PI]]) { // the two arms, opposed
+        at(ang).multiply(_m2.makeTranslation(side * k.lat * 0.8, k.arm / 2, 0)).scale(_ps.set(0.024, k.arm, 0.04));
+        c.setMatrixAt(i, _m);
+      }
+      for (const [i, side, ang] of [[2, 1, a], [3, -1, a + Math.PI]]) { // pedals at the arm ends, kept level
+        at(ang).multiply(_m2.makeTranslation(side * k.lat, k.arm, 0)).multiply(_m3.makeRotationX(-ang)).scale(_ps.set(k.w, 0.02, k.d));
+        c.setMatrixAt(i, _m);
+      }
+      c.instanceMatrix.needsUpdate = true;
+    }
+  }
+  // left where the rider got off (or fell off: tilt), parked like the rest — its rig stops drawing and the
+  // batched instance goes back to the full model (static wheels and pedals, as parked)
   function park(it, tilt = null) {
     it.ridden = false; it.tilt = tilt;
     it.y = groundY(it.x, it.z, it.y + 2, 6) ?? it.y;
     if (!tilt) addCollider(it);
+    const rig = rigs.get(it.kind);
+    if (rig) rig.group.visible = false;
     if (it.slot) writeSlot(it.slot, it);
     lastC = null;
+  }
+
+  // ---- bike-share docks: an empty dock near the rider, and docking a machine back into one ----
+  // nearest unoccupied dock centre to (x, z) within maxD (docks stream in `near` like everything else)
+  function nearestDock(x, z, maxD = 2.6) {
+    let best = null, bd = maxD;
+    for (const it of near) {
+      if (it.kind !== 'dock' || it.occupied || it.tilt) continue;
+      const d = Math.hypot(it.x - x, it.z - z);
+      if (d < bd) { bd = d; best = it; }
+    }
+    return best;
+  }
+  // the machine goes back into the dock's jaw, posed as the station places them (angled 30 deg off the wall, front
+  // axle in the jaw): one empty dock fills, the machine rejoins the share fleet, the founder steps off beside it
+  function redock(it, dock) {
+    dropCollider(it);
+    const fx = Math.sin(dock.yaw), fz = Math.cos(dock.yaw);
+    it.x = dock.x - fx * 0.52; it.z = dock.z - fz * 0.52; it.yaw = dock.yaw;
+    it.y = groundY(it.x, it.z, dock.y + 2, 6) ?? dock.y;
+    it.ridden = false; it.tilt = null; it.share = true; it.locked = false;
+    it.dockRef = dock; dock.occupied = true;
+    park(it);
+    return it;
+  }
+
+  // handlebar grip positions in world space (for the rider's hands, Ride.poseArms): [left, right] or null
+  const _g = [new THREE.Vector3(), new THREE.Vector3()];
+  function rigGrips(it) {
+    const rig = rigs.get(it.kind), t = tpl[it.kind];
+    if (!rig || !rig.group.visible || t.grips.length < 2) return null;
+    rig.group.updateMatrixWorld();
+    _g[0].set(t.grips[0].x, t.grips[0].y, t.grips[0].z).applyMatrix4(rig.group.matrixWorld);
+    _g[1].set(t.grips[1].x, t.grips[1].y, t.grips[1].z).applyMatrix4(rig.group.matrixWorld);
+    return _g;
   }
 
   // test placement (key B): move a parked machine to (x, z, yaw)
@@ -461,6 +666,16 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
     items: items.length, stations, shown: 0,
     byKind: items.reduce((o, it) => ((o[it.kind] = (o[it.kind] || 0) + 1), o), {}),
     tris: Object.fromEntries(Object.entries(tpl).map(([k, t]) => [k, `${t.srcTris}->${t.tris}`])),
+    // the ride rig read off each rideable model (m, model space): size, grips, wheel centres/radii, crank
+    rig: Object.fromEntries(Object.entries(tpl).filter(([k]) => RIDEABLE.has(k)).map(([k, t]) => {
+      const r2 = (v) => Math.round(v * 100) / 100;
+      // tris: full model / the body-only variant the ridden instance draws / the rig's own wheels (+ crank)
+      const rigTris = t.wheels.length * spinWheelGeo(t.wheels[0].r, t.wheels[0].tube || 0.015).attributes.position.count / 3 + (t.crank ? 48 : 0);
+      return [k, { tris: [t.tris, t.body.attributes.position.count / 3, rigTris], size: [r2(t.size.x), r2(t.size.y), r2(t.size.z)], grips: t.grips.map((g) => [r2(g.x), r2(g.y), r2(g.z)]),
+        wheels: t.wheels.map((w) => [r2(w.y), r2(w.z), r2(w.r)]), crank: t.crank ? [r2(t.crank.y), r2(t.crank.z), r2(t.crank.arm), r2(t.crank.lat)] : null }];
+    })),
   };
-  return { items, tpl, mesh, stream, nearest, take, moveRidden, park, relocate, knockCheck, stats, get near() { return near; } };
+  // wheel turns the ride rig of `kind` has drawn since the last mount (test-mode proof lines)
+  const rigTurns = (kind) => { const r = rigs.get(kind); return r ? r.phase / (Math.PI * 2) : 0; };
+  return { items, tpl, mesh, stream, nearest, take, moveRidden, spinRidden, rigGrips, rigTurns, park, relocate, nearestDock, redock, knockCheck, stats, get near() { return near; } };
 }

@@ -33,6 +33,7 @@ export const TUNE = {
   walkClipSpeed: 1.4, runClipSpeed: 3.8,
   // vehicle
   engineForce: 8600, brakeForce: 140, maxSteer: 0.55, maxSteerHighSpeed: 0.22,
+  boostForce: 1.45, boostTop: 1.3, // Shift boost (player-driven only): engine force x / top speed x
   suspStiffness: 30, suspCompression: 2.6, suspRelax: 3.2, suspRest: 0.32, suspTravel: 0.25,
   frictionSlip: 2.0, sideStiff: 1.0, driftRearSide: 0.33, gripRestore: 0.3,
   carMass: 1250,
