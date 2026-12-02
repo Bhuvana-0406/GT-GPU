@@ -11,6 +11,7 @@ import { Founder } from './entities/founder.js';
 import { CameraRig } from './systems/camera.js';
 import { RoadNet } from './world/roadnet.js';
 import { buildStreets, buildCrossings, fillRoadJoins } from './world/streetmesh.js';
+import { ZONE, acrossStreet } from './world/band.js';
 import { loadJSON } from './core/assets.js';
 import { Events } from './utils/events.js';
 import { PlayerControl } from './systems/player.js';
@@ -66,10 +67,10 @@ const sEdge = net.nearestEdge(8, -84, 60);
 const sYaw = Math.atan2(sEdge.dx, sEdge.dz);
 const spawn = { fx: Math.sin(sYaw), fz: Math.cos(sYaw), half: sEdge.e.half };
 spawn.rx = -spawn.fz; spawn.rz = spawn.fx;
-spawn.x = sEdge.qx + spawn.rx * (sEdge.e.half + 1.7); spawn.z = sEdge.qz + spawn.rz * (sEdge.e.half + 1.7);
+spawn.x = sEdge.qx + spawn.rx * (sEdge.e.half + ZONE.walk); spawn.z = sEdge.qz + spawn.rz * (sEdge.e.half + ZONE.walk);
 // keep mission spots clear: the dock GPU (same placement rule as Missions.init) and Vance
 const along = (a, lat) => ({ x: spawn.x + spawn.fx * a + spawn.rx * lat, z: spawn.z + spawn.fz * a + spawn.rz * lat });
-const gpuSpot = along(21, -(spawn.half * 2 + 3.9)), vcSpot = along(15, 1.3);
+const gpuSpot = along(21, -acrossStreet(spawn.half, ZONE.walk, ZONE.walk)), vcSpot = along(15, 1.3); // the far sidewalk's walk line
 const avoidZones = [{ x: spawn.x + spawn.fx * 10, z: spawn.z + spawn.fz * 10, r: 13 },
   { ...gpuSpot, r: 5, all: true }, { ...vcSpot, r: 2.5, all: true },
   { ...along(21, -(spawn.half + 0.8)), r: 4, all: true }, // and the kerb you cross to reach the pallet
@@ -154,7 +155,7 @@ game.peds = new Peds(game, new FootGraph(pathsData, net), 22);
 await game.peds.fill(founder.cur, { x: spawn.fx, z: spawn.fz });
 { // storefront groups on both sidewalks ahead of spawn (pairs face each other)
   const at = (a, lat) => ({ x: spawn.x + spawn.fx * a + spawn.rx * lat, z: spawn.z + spawn.fz * a + spawn.rz * lat });
-  const far = -(spawn.half * 2 + 3.6), spots = [];
+  const far = -acrossStreet(spawn.half, ZONE.walk, ZONE.walk), spots = []; // the far side's walk line
   for (const [a, lat, face] of [[21, 1.4, 1], [22.2, 1.0, -1], [33, 1.3, 0], [12, far, 1], [13.1, far - 0.4, -1], [27, far, 0]]) {
     const p = at(a, lat);
     const yaw = face === 0 ? Math.atan2(-spawn.rx * Math.sign(lat), -spawn.rz * Math.sign(lat)) : Math.atan2(spawn.fx * face, spawn.fz * face);

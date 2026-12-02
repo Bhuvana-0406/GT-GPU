@@ -3,6 +3,7 @@
 // in front of the van in its lane and hold it stopped (the van's own lane AI brakes for whatever sits on its path; the
 // gauge fills only while YOUR car is the thing stopping it). Ramming does nothing — that was Seed's verb.
 // Lose her and she signs, and is poached straight on by the next rival: a new van run from the signing, a fee each time.
+import { ZONE } from '../world/band.js';
 import { Vehicle } from '../entities/vehicle.js';
 import { makeMarker } from '../entities/npc.js';
 import { LaneAI } from './traffic.js';
@@ -223,7 +224,7 @@ export class Poach {
     let x = v.curP.x, z = v.curP.z;
     if (n) {
       for (const sgn of [Math.sign(n.lat) || 1, -(Math.sign(n.lat) || 1)]) {
-        const px = n.qx - n.dz * sgn * (n.e.half + 2.2), pz = n.qz + n.dx * sgn * (n.e.half + 2.2);
+        const px = n.qx - n.dz * sgn * (n.e.half + ZONE.frontage), pz = n.qz + n.dx * sgn * (n.e.half + ZONE.frontage);
         if (!net.insideBuilding(px, pz, 0.4)) { x = px; z = pz; break; }
       }
     }

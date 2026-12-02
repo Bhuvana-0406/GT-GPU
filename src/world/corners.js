@@ -3,12 +3,35 @@
 // node, by curves through the points where their kerb / outer / ramp lines meet. buildStreets raises a kerbed
 // corner slab on these curves.
 import { WALK_W } from './roadnet.js';
+import { isInner } from './band.js';
 
-// The along-street span [s0, s1] that gets a sidewalk slab (clipped at junction radii), or null.
+// The along-street span [s0, s1] that gets a sidewalk slab, or null: clipped at junction radii (the corner kerb takes
+// over there) and at dead ends, but run right to the node where the street just continues as another edge (a
+// degree-2 node: OSM splits one street into several ways), so the sidewalk joins the next one (joinAt).
 export function slabSpan(net, e) {
   const r0 = net.nodeR.get(e.from) || 0, r1 = net.nodeR.get(e.to) || 0;
-  const s0 = Math.min(e.len / 2, r0 + 1), s1 = Math.max(e.len / 2, e.len - r1 - 1);
+  const s0 = joinAt(net, e, true) ? 0 : Math.min(e.len / 2, r0 + 1), s1 = joinAt(net, e, false) ? e.len : Math.max(e.len / 2, e.len - r1 - 1);
   return s1 - s0 < 2 ? null : [s0, s1];
+}
+
+/**
+ * Where a street ends at a degree-2 node and simply continues as one other street (turning by at most ~90 deg), the
+ * join: { o, tin, tout, turn } with tin the direction into the node along e and tout the direction out along o.
+ * Before, every sidewalk stopped 1 m short of such a node and closed with a kerb face: a 2 m notch of bare ground
+ * across the pavement at each of the city's 686 joints (6,900 m2), two of them 60 m ahead of the spawn view.
+ */
+export function joinAt(net, e, atFrom) {
+  const n = atFrom ? e.from : e.to;
+  if ((net.deg.get(n) || 0) !== 2) return null;
+  const list = net.adj.get(n);
+  if (!list || list.length !== 2 || list[0] === list[1]) return null;
+  const o = list[0] === e ? list[1] : list[0], P = e.pts, Q = o.pts;
+  const a = atFrom ? P[1] : P[P.length - 2], b = atFrom ? P[0] : P[P.length - 1];
+  const c = o.from === n ? Q[0] : Q[Q.length - 1], d = o.from === n ? Q[1] : Q[Q.length - 2];
+  const li = Math.hypot(b.x - a.x, b.z - a.z) || 1, lo = Math.hypot(d.x - c.x, d.z - c.z) || 1;
+  const tin = [(b.x - a.x) / li, (b.z - a.z) / li], tout = [(d.x - c.x) / lo, (d.z - c.z) / lo];
+  const turn = Math.acos(Math.max(-1, Math.min(1, tin[0] * tout[0] + tin[1] * tout[1])));
+  return turn > 1.6 ? null : { o, tin, tout, turn };
 }
 
 // Float slack (m) when a sidewalk edge is built exactly on a carriageway edge: rounding only, not an allowance.
@@ -122,6 +145,31 @@ function sideStations(net, e, s0, s1, side, step = 4, reach = WALK_W + 1.2) {
     if (s !== s0 && s !== s1 && verts.some((q) => !q.convex && Math.abs(q.s - s) < q.keep)) continue;
     out.push(at(s));
   }
+  // span ends at a degree-2 joint: meet the next street's sidewalk the way a bend inside one street does (above), each
+  // street taking half: on the outside of the turn a half fan to the bisector, on the inside the shared mitre station
+  for (const atFrom of [true, false]) {
+    if ((atFrom ? s0 : s1) !== (atFrom ? 0 : e.len)) continue;
+    const j = joinAt(net, e, atFrom);
+    if (!j || j.turn < 1e-3) continue;
+    const end = atFrom ? out[0] : out[out.length - 1];
+    const ne = [end.ox, end.oz];
+    const sg0 = Math.sign(ne[0] * -j.tin[1] + ne[1] * j.tin[0]) || 1; // this side is sg0 * right of the travel into the node
+    const no = [-j.tout[1] * sg0, j.tout[0] * sg0];
+    const bx = ne[0] + no[0], bz = ne[1] + no[1], bl = Math.hypot(bx, bz) || 1;
+    if (ne[0] * j.tout[0] + ne[1] * j.tout[1] < 0) { // outside of the turn: circumscribed half fan, ending on the bisector
+      const half = j.turn / 2, m = Math.max(1, Math.ceil(half / (Math.PI / 18))), dA = half / m;
+      const a0 = Math.atan2(ne[1], ne[0]);
+      let dir = Math.atan2(bz, bx) - a0; while (dir > Math.PI) dir -= 2 * Math.PI; while (dir < -Math.PI) dir += 2 * Math.PI;
+      const fan = [];
+      for (let k = 0; k < m; k++) { const ang = a0 + Math.sign(dir) * dA * (k + 0.5), f = 1 / Math.cos(dA / 2); fan.push({ ...end, ox: Math.cos(ang) * f, oz: Math.sin(ang) * f }); }
+      fan.push({ ...end, ox: bx / bl, oz: bz / bl });
+      if (atFrom) out.unshift(...fan.reverse()); else out.push(...fan);
+    } else { // inside: the mitre point both kerb lines meet at; plain stations that would fold back behind it go
+      const f = 1 / Math.cos(j.turn / 2), keep = (e.half + reach) * Math.tan(j.turn / 2);
+      end.ox = (bx / bl) * f; end.oz = (bz / bl) * f;
+      for (let k = out.length - 1; k >= 0; k--) if (out[k] !== end && Math.abs(out[k].s - end.s) < keep && out.length > 2) out.splice(k, 1);
+    }
+  }
   return out;
 }
 
@@ -167,6 +215,27 @@ export function roadJoinFans(net) {
     const into = (e) => { const P = e.pts, atTo = e.to === nid; const a = atTo ? P[P.length - 2] : P[1], b = atTo ? P[P.length - 1] : P[0]; return [b.x - a.x, b.z - a.z, b]; };
     const [ix, iz, c] = into(list[0]), [ox, oz] = into(list[1]);
     bend(c, [ix, iz], [-ox, -oz], Math.max(list[0].half, list[1].half));
+  }
+  return tris;
+}
+
+/**
+ * Asphalt up to the corner kerb. A corner's kerb is a curve inside the square corner where the two carriageways meet
+ * (the apex), up to ~1 m off it; the city mesh's road strips stop at the carriageway edges, so the crescent between
+ * them showed bare hex terrain at road level right where cars turn (3,240 m2 within 1 m of a lane edge at junctions).
+ * Each kerb chord gets a triangle to the apex, which lies on the carriageway edge on the road side of the curve, so
+ * the fill reaches exactly from the asphalt to the kerb face and never past it. Same format as roadJoinFans.
+ */
+export function cornerFills(net, corners) {
+  const tris = [];
+  for (const c of corners) {
+    const A = c.apex;
+    if (!A || net.rowClearance(A.x, A.z) > 0.05) continue; // a near-parallel meet: no square corner to fill
+    for (let k = 0; k < c.kerb.length - 1; k++) {
+      const a = c.kerb[k], b = c.kerb[k + 1];
+      if (Math.abs((a.x - A.x) * (b.z - A.z) - (a.z - A.z) * (b.x - A.x)) < 1e-4) continue; // degenerate
+      tris.push({ c: [A.x, A.y, A.z], a: [a.x, a.z], b: [b.x, b.z] });
+    }
   }
   return tris;
 }
@@ -227,6 +296,8 @@ export function sidewalkPieces(net) {
         let kept = 0;
         for (const [t0, t1] of parts) {
           const A = lerpSt(a, b, t0), B = lerpSt(a, b, t1);
+          // no sidewalk in a dual carriageway's median: the two halves are one corridor, sidewalks outside only
+          if (isInner(net, e, side, net.project(e, (A.x + B.x) / 2, (A.z + B.z) / 2).s)) { if (run) run.joinable = false; stats.cutM2 += area(A, B, inner, outer); stats.medianM2 = (stats.medianM2 || 0) + area(A, B, inner, outer); continue; }
           A.atSpan = k === 0 && t0 === 0 ? 'start' : null; B.atSpan = k === st.length - 2 && t1 === 1 ? 'end' : null;
           const ramp = clearParts(net, A, B, outer, outer + 1.2, side, 3);
           const piece = { a: A, b: B, ramp };
@@ -286,6 +357,7 @@ function meet(p, dp, q, dq) {
  *   sample count; keys are the endKey()s of the sidewalk ends this piece runs on from (one or both).
  */
 export function cornerKerbs(net) {
+  if (net._cornerKerbs) return net._cornerKerbs; // built once per RoadNet: the street mesh and the asphalt fill share it
   const ends = new Map(); // node id -> sidewalk ends at that node
   for (const e of net.edges) {
     const span = slabSpan(net, e);
@@ -295,6 +367,7 @@ export function cornerKerbs(net) {
       const nid = atFrom ? e.from : e.to;
       const d = atFrom ? { x: -a.dx, z: -a.dz } : { x: a.dx, z: a.dz }; // along the road, toward the node
       for (const side of [1, -1]) {
+        if (isInner(net, e, side, s)) continue; // dual carriageway: this edge faces its other half across the median
         const nx = -a.dz * side, nz = a.dx * side; // outward normal for this side
         const at = (L) => ({ x: a.x + nx * L, z: a.z + nz * L, y: a.y });
         if (!ends.has(nid)) ends.set(nid, []);
@@ -318,6 +391,9 @@ export function cornerKerbs(net) {
     for (let i = 0; i < sorted.length; i++) {
       const p = sorted[i], q = sorted[(i + 1) % sorted.length];
       if (p.e === q.e) continue;
+      // a street meeting itself (a fork where one way splits in two, or the two halves of a divided street) has no
+      // street corner between its own carriageways: a raised triangle there is what a car turning across the fork hits
+      if (p.e.name && p.e.name === q.e.name && Math.abs(p.e.half - q.e.half) < 0.05) continue;
       let span = ang(q) - ang(p); if (span <= 0) span += Math.PI * 2;
       if (span > Math.PI * 1.6) { skipped++; continue; }
       const kc = meet(p.kerb, p.d, q.kerb, q.d);
@@ -329,7 +405,8 @@ export function cornerKerbs(net) {
       // per-cell clearance: a cell either fits or not, so a corner half on another street keeps the half that fits
       const ok = [];
       for (let k = 0; k < n; k++) ok.push(cellClear(net, kerb, outer, k));
-      if (ok.every(Boolean)) { corners.push({ kerb, outer, ramp, keys: [p.key, q.key] }); continue; }
+      const apex = { x: kc.x, z: kc.z, y: (p.kerb.y + q.kerb.y) / 2 }; // where the two kerb lines meet: the carriageway's corner
+      if (ok.every(Boolean)) { corners.push({ kerb, outer, ramp, keys: [p.key, q.key], apex }); continue; }
       // keep only runs of clear cells that run on from a sidewalk end; a mid-corner island joins neither
       // sidewalk, so it is dropped rather than left standing in the junction mouth
       let kept = 0;
@@ -341,7 +418,7 @@ export function cornerKerbs(net) {
           if (j === n - 1) keys.push(q.key);
           if (keys.length) {
             const cut = (c) => c.slice(k, j + 2);
-            corners.push({ kerb: cut(kerb), outer: cut(outer), ramp: cut(ramp), keys });
+            corners.push({ kerb: cut(kerb), outer: cut(outer), ramp: cut(ramp), keys, apex });
             kept++;
           }
         }
@@ -350,7 +427,7 @@ export function cornerKerbs(net) {
       if (!kept) skipped++;
     }
   }
-  return { corners, skipped };
+  return (net._cornerKerbs = { corners, skipped });
 }
 
 // The corner's kerb curve is a bezier between two kerb lines; where a junction's round end caps or a skewed street

@@ -8,7 +8,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGLTF } from '../core/assets.js';
 import { toonMat } from '../core/toon.js';
 import { groundY, G, phys, groups, ALL } from '../core/physics.js';
-import { CURB } from './roadnet.js';
+import { CURB, WALK_W } from './roadnet.js';
+import { ZONE, isInner } from './band.js';
+import { TEST_MODE } from '../core/config.js';
 import { hash01, seeded, floatGeometry } from '../utils/math.js';
 import { makeContactShadow } from '../entities/shadowblob.js';
 
@@ -315,7 +317,8 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
   // the sidewalk is open (plaza, lot): dumped scooters and bike-share stations stand against shop fronts, out of
   // the walking line in the middle of the sidewalk.
   const wallLat = (e, p, rx, rz) => {
-    for (let lat = e.half + 1.8; lat < e.half + 9; lat += 0.2) if (net.insideBuilding(p.x + rx * lat, p.z + rz * lat, 0)) return lat;
+    // from the walk line out to the shop front behind the band
+    for (let lat = e.half + Math.min(ZONE.walk + 0.2, WALK_W); lat < e.half + Math.max(WALK_W, 9); lat += 0.2) if (net.insideBuilding(p.x + rx * lat, p.z + rz * lat, 0)) return lat;
     return null;
   };
   // Bike-share station against the wall: 5 docks 0.9 m apart, bikes angled 30 deg off the wall with the front wheel
@@ -343,7 +346,7 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
 
   // ---- in the opening view: a bike-share station on the spawn sidewalk's shop fronts, scooters at the kerb ----
   if (spawn) {
-    const sp = { x: spawn.x - spawn.rx * (spawn.half + 1.7), z: spawn.z - spawn.rz * (spawn.half + 1.7) }; // street centre
+    const sp = { x: spawn.x - spawn.rx * (spawn.half + ZONE.walk), z: spawn.z - spawn.rz * (spawn.half + ZONE.walk) }; // street centre under the spawn point
     for (let a = 7; a < 16; a += 0.5) {
       const p = { x: sp.x + spawn.fx * a, z: sp.z + spawn.fz * a };
       const wl = wallLat(spawn, p, spawn.rx, spawn.rz);
@@ -353,7 +356,7 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
     let a = 3;
     for (const [kind, a0, jit, col] of want) {
       for (a = Math.max(a, a0); a < a0 + 12; a += 0.5) {
-        const lat = -(1.7 - 0.7); // spawn stands 1.7 m beyond the kerb; the furniture band is 0.7 m beyond it
+        const lat = ZONE.furniture - ZONE.walk; // spawn stands on the walk line; a dockless scooter sits in the furniture zone
         const x = spawn.x + spawn.fx * a + spawn.rx * lat, z = spawn.z + spawn.fz * a + spawn.rz * lat;
         const yaw = Math.atan2(spawn.fx, spawn.fz) + jit;
         if (!fits(kind, x, z, Math.sin(yaw), Math.cos(yaw))) continue;
@@ -390,6 +393,7 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
       if (e.len > 50 && hash01(e.id * 3.7 + side * 1.3) < 0.3) {
         for (let s = r0 + 2; s < e.len - r1 - NDOCK * SPACING; s += 1.5) {
           const { p, rx, rz } = frame(s);
+          if (isInner(net, e, side, s)) continue;
           const wl = wallLat(e, p, rx, rz);
           if (wl !== null && station(p.x, p.z, p.dx, p.dz, rx, rz, wl, e.id + s)) break;
         }
@@ -402,10 +406,10 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
         const atWall = kind !== 'bike' && hash01(h * 51) < 0.35;
         // the kerb band is busy with meters and lamps: look for a gap a little either side
         for (const s of [s0, s0 + 1.6, s0 - 1.6, s0 + 3.2]) {
-          if (s < r0 || s > e.len - r1) continue;
+          if (s < r0 || s > e.len - r1 || isInner(net, e, side, s)) continue; // never in a dual carriageway's median
           const { p, rx, rz } = frame(s);
           const wl = atWall ? wallLat(e, p, rx, rz) : null;
-          const lat = wl !== null ? wl - 0.55 : e.half + 0.7;
+          const lat = wl !== null ? wl - 0.55 : e.half + ZONE.furniture;
           const along = Math.atan2(p.dx, p.dz) + (hash01(h * 13) < 0.5 ? 0 : Math.PI);
           const yaw = along + (hash01(h * 71) - 0.5) * (wl !== null ? 0.8 : 0.5);
           const x = p.x + rx * lat, z = p.z + rz * lat;
@@ -415,6 +419,17 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
         }
       }
     }
+  }
+
+  // test mode: where each machine stands relative to the carriageway edge (BANDMICRO line)
+  if (TEST_MODE) {
+    const pct = (a, p) => { const x = [...a].sort((u, v) => u - v); return +x[Math.min(x.length - 1, Math.floor(p * x.length))].toFixed(2); };
+    const by = {};
+    for (const it of items) {
+      const rc = net.rowClearance(it.x, it.z), o = (by[it.kind] ??= { n: 0, rc: [], onAsphalt: 0, pastBand: 0 });
+      o.n++; o.rc.push(rc); if (rc < 0) o.onAsphalt++; if (rc > 3.6) o.pastBand++;
+    }
+    console.error('BANDMICRO ' + JSON.stringify(Object.fromEntries(Object.entries(by).map(([k, o]) => [k, { n: o.n, p10: pct(o.rc, 0.1), p50: pct(o.rc, 0.5), p90: pct(o.rc, 0.9), onAsphalt: o.onAsphalt, pastBand: o.pastBand }]))));
   }
 
   // ---- colliders: people walk round parked machines; cars don't stop on them (they knock them over) ----
