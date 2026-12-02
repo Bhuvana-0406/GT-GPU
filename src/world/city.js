@@ -129,4 +129,5 @@ export function finishCity(city, net, scene) {
     const c = addTrimesh(new Float32Array(g.attributes.position.array), new Uint32Array(g.index.array), G.STATIC, 0.9);
     city.buildingColliders.add(c.handle);
   }
+  net.buildingColliders = city.buildingColliders; // props.js: pavement rays under awnings and signs
 }
