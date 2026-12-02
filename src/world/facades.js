@@ -6,6 +6,7 @@ import { VICTORIAN, DOWNTOWN, TOWER } from '../core/config.js';
 import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
 import { hash01 } from '../utils/math.js';
+import { groundY } from '../core/physics.js';
 
 const BANDS = [
   { name: 'low', max: 16, tex: 'Facade018A/Facade018A_1K-JPG_Color.jpg', em: 'Facade018B/Facade018B_1K-JPG_Emission.jpg', hue: 0.15 },
@@ -24,11 +25,11 @@ function facadeMaterial(band) {
     key: 'facade',
     hooks: {
       uniforms,
-      vertPars: 'attribute vec3 aInfo; varying vec3 vInfo; varying vec2 vUvM; varying vec3 vWP; varying vec3 vWN;',
-      vertBegin: 'vInfo = aInfo; vUvM = uv; vWN = normal;',
+      vertPars: 'attribute vec4 aInfo; attribute vec2 aRun; varying vec4 vInfo; varying vec2 vRun; varying vec2 vUvM; varying vec3 vWP; varying vec3 vWN;',
+      vertBegin: 'vInfo = aInfo; vRun = aRun; vUvM = uv; vWN = normal;',
       vertWorld: 'vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;',
       fragPars: `uniform sampler2D uFacade; uniform sampler2D uWinMask; uniform float uHueKeep; uniform float uStore;
-        varying vec3 vInfo; varying vec2 vUvM; varying vec3 vWP; varying vec3 vWN;
+        varying vec4 vInfo; varying vec2 vRun; varying vec2 vUvM; varying vec3 vWP; varying vec3 vWN;
         float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
         // Interior mapping: a box room behind each pane, entered at the glass. p = entry point in room metres (x along
         // the wall, y up, z = 0 at the glass), d = view direction in that frame (d.z > 0 into the room). Returns the hit
@@ -121,12 +122,22 @@ function facadeMaterial(band) {
         }`,
       afterColor: `
         float kind = vInfo.x; float seed = vInfo.y;
+        // street level: vInfo.z = pavement in front of the wall over base_m here, vInfo.w its slope along this
+        // straight run of the wall (vRun: the run's u span). A sloping street steps bay by bay: each 3.2 m bay stands
+        // on the pavement at the uphill edge of its door opening (0.8 / 2.4 m in), so a door threshold never sinks
+        // into the paving and only the kick plate's ends meet the slope. gSY is the height over that bay floor: the
+        // shopfront band, fascia and upper-floor split all key off it.
+        float gBayU = floor(vUvM.x / 3.2) * 3.2;
+        float gBayA = vInfo.z + vInfo.w * (clamp(gBayU + 0.8, vRun.x, vRun.y) - vUvM.x);
+        float gBayB = vInfo.z + vInfo.w * (clamp(gBayU + 2.4, vRun.x, vRun.y) - vUvM.x);
+        float gSY = vUvM.y - max(gBayA, gBayB);
+        vec2 gUvS = vec2(vUvM.x, gSY);
         vec2 tuv = vUvM / 13.0;
         vec3 tex = texture2D(uFacade, tuv).rgb;
         float lum = sqrt(dot(tex, vec3(0.299, 0.587, 0.114)));
         vec3 detail = mix(vec3(lum), sqrt(tex), uHueKeep) / 0.5;
         float isWall = 1.0 - step(0.5, kind);
-        float store = isWall * uStore * (1.0 - step(4.2, vUvM.y));
+        float store = isWall * uStore * (1.0 - step(4.2, gSY));
         vec3 rayW = wallRay();
         // rooms light themselves: the interior goes out as emission (gIntE), so a sunlit and a shaded wall show the
         // same room behind the glass instead of the sun lighting the inside of the pane
@@ -136,7 +147,7 @@ function facadeMaterial(band) {
         // (interior mapping) seen through a violet-blue glass tone whose sky reflection brightens toward the top
         {
           float wm = smoothstep(0.06, 0.22, dot(texture2D(uWinMask, tuv).rgb, vec3(0.333)));
-          float upperW = isWall * (1.0 - store) * step(4.2 * uStore, vUvM.y);
+          float upperW = isWall * (1.0 - store) * step(4.2 * uStore, gSY);
           vec2 cellUv = fract(vUvM * (6.0 / 13.0));
           vec3 room = officeRoom(vUvM, seed, rayW, gRoomShade, gRoomLamp, gScreen);
           vec3 refl = mix(vec3(0.20, 0.22, 0.34), vec3(0.52, 0.58, 0.74), smoothstep(0.25, 0.9, cellUv.y) * 0.7);
@@ -149,7 +160,7 @@ function facadeMaterial(band) {
         }
         // storefront: plate glass over a parallax shop interior, a door per shop, kick plate and a fascia band
         if (store > 0.5) {
-          gSF = shopfront(vUvM, seed, rayW);
+          gSF = shopfront(gUvS, seed, rayW);
           ShopF sf = gSF;
           gRoomShade = sf.shade;
           vec3 frame = mix(diffuseColor.rgb * 0.5, vec3(0.16, 0.14, 0.2), 0.55);
@@ -158,7 +169,9 @@ function facadeMaterial(band) {
           vec3 c = mix(frame, glass, sf.glass);
           c = mix(c, vec3(0.86, 0.8, 0.68), sf.handle);
           c = mix(c, diffuseColor.rgb * 0.62, sf.kick);
-          if (vUvM.y > 3.4) c = mix(diffuseColor.rgb, vec3(0.93, 0.9, 0.84), 0.45);
+          if (gSY > 3.4) c = mix(diffuseColor.rgb, vec3(0.93, 0.9, 0.84), 0.45);
+          // below a bay's threshold (the downhill end of a stepped bay): a plinth down to the paving
+          c = mix(c, diffuseColor.rgb * 0.55, step(gSY, 0.0));
           diffuseColor.rgb = c;
         }`,
       emissive: `
@@ -171,12 +184,12 @@ function facadeMaterial(band) {
           vec3 tint = mix(vec3(1.0, 0.85, 0.63), vec3(1.0, 0.69, 0.29), fract(r * 7.13));
           tint = mix(tint, vec3(1.0, 0.62, 0.6), step(0.82, fract(r * 3.7)) * 0.6);
           float bright = 0.55 + 0.45 * fract(r * 11.7);
-          float upper = step(4.2 * uStore, vUvM.y);
+          float upper = step(4.2 * uStore, gSY);
           // lit rooms keep their depth at night: faces shade the glow, a ceiling lamp and a monitor read through it
           float roomLight = (0.35 + 0.75 * gRoomShade) * (1.0 - gScreen * 0.6) + gRoomLamp * 0.9;
           vec3 winE = tint * win * lit * bright * 0.8 * upper * roomLight + vec3(0.35, 0.8, 1.0) * gScreen * win * upper * step(0.5, r) * 0.9;
           // shopfronts: goods, pendant lamps and an OPEN sign glow through the glass; warm fill at night
-          float storeZone = uStore * isWall * (1.0 - step(4.2, vUvM.y));
+          float storeZone = uStore * isWall * (1.0 - step(4.2, gSY)) * step(0.0, gSY);
           if (storeZone > 0.5) {
             ShopF sf = gSF;
             vec3 warm = mix(vec3(1.0, 0.78, 0.52), vec3(1.0, 0.62, 0.45), fract(seed * 9.1));
@@ -198,13 +211,16 @@ function facadeMaterial(band) {
 }
 
 class GeoBuilder {
-  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.info = []; this.idx = []; this.vc = 0; }
-  quad(a, b, c, d, nrm, uvs, col, kind, seed) {
+  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.info = []; this.run = []; this.idx = []; this.vc = 0; }
+  // `lv`: [street level over base at a/d, at b/c, slope along the wall] (walls only; shader street level)
+  quad(a, b, c, d, nrm, uvs, col, kind, seed, lv = null) {
     const base = this.vc;
     for (let i = 0; i < 4; i++) {
       const v = [a, b, c, d][i];
       this.p.push(v[0], v[1], v[2]); this.n.push(nrm[0], nrm[1], nrm[2]);
-      this.uv.push(uvs[i * 2], uvs[i * 2 + 1]); this.c.push(col.r, col.g, col.b); this.info.push(kind, seed, 0);
+      this.uv.push(uvs[i * 2], uvs[i * 2 + 1]); this.c.push(col.r, col.g, col.b);
+      this.info.push(kind, seed, lv ? lv[i === 1 || i === 2 ? 1 : 0] : 0, lv ? lv[2] : 0);
+      this.run.push(uvs[0], uvs[2]);
     }
     this.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
     this.vc += 4;
@@ -215,7 +231,8 @@ class GeoBuilder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(this.info, 3));
+    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(this.info, 4));
+    g.setAttribute('aRun', new THREE.Float32BufferAttribute(this.run, 2));
     g.setIndex(this.idx);
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
@@ -237,10 +254,58 @@ function offsetRing(fp, d) {
   return out;
 }
 
+// Street level along a wall: the pavement (terrain, road or raised sidewalk: the ground ray) 0.4 m in front of it,
+// sampled every metre and reduced to the fewest straight runs that stay within LVL_TOL of the samples (Douglas-
+// Peucker), so a flat or evenly sloping frontage stays one quad and a hump or a kink gets a break. Returns metres
+// along the wall `s` and absolute heights `y` at the breaks; `base` where the ray finds nothing.
+const BAY = 3.2, DOOR0 = 0.8, DOOR1 = 2.4, LVL_OUT = 0.4, LVL_TOL = 0.08; // shopfront(): door = middle half of a bay
+function wallLevels(a, c, len, nx, nz, base, fromY) {
+  const n = Math.max(1, Math.ceil(len));
+  const S = [], Y = [];
+  for (let k = 0; k <= n; k++) {
+    const d = (len * k) / n, t = len > 0.8 ? Math.min(Math.max(d, 0.3), len - 0.3) / len : 0.5;
+    S.push(d);
+    Y.push(groundY(a[0] + (c[0] - a[0]) * t + nx * LVL_OUT, a[1] + (c[1] - a[1]) * t + nz * LVL_OUT, fromY, fromY + 400));
+  }
+  // gaps (no ground: water, the map edge) take the nearest sample, or base
+  const ok = Y.findIndex((y) => y !== null);
+  if (ok < 0) return { s: [0, len], y: [base, base] };
+  for (let k = 0; k <= n; k++) if (Y[k] === null) Y[k] = k < ok ? Y[ok] : Y[k - 1];
+  const keep = new Uint8Array(n + 1); keep[0] = keep[n] = 1;
+  const split = (i, j) => {
+    let worst = LVL_TOL, at = -1;
+    for (let k = i + 1; k < j; k++) {
+      const e = Math.abs(Y[k] - (Y[i] + ((Y[j] - Y[i]) * (S[k] - S[i])) / (S[j] - S[i])));
+      if (e > worst) { worst = e; at = k; }
+    }
+    if (at >= 0) { keep[at] = 1; split(i, at); split(at, j); }
+  };
+  split(0, n);
+  const out = { s: [], y: [] };
+  for (let k = 0; k <= n; k++) if (keep[k]) { out.s.push(S[k]); out.y.push(Y[k]); }
+  return out;
+}
+
+// The shopfront floor at `d` m along a wall (absolute y), exactly as the facade shader steps it: the run's straight
+// level at the two edges of the bay's door opening (clamped to the run), the higher one.
+function bayFloor(w, d) {
+  let k = 0;
+  while (k < w.s.length - 2 && d > w.s[k + 1]) k++;
+  const s0 = w.s[k], s1 = w.s[k + 1], sl = (w.y[k + 1] - w.y[k]) / (s1 - s0 || 1);
+  const ua = Math.floor((w.u0 + d) / BAY) * BAY - w.u0;
+  const at = (x) => w.y[k] + sl * (Math.min(Math.max(x, s0), s1) - s0);
+  return Math.max(at(ua + DOOR0), at(ua + DOOR1));
+}
+
 // `footprints`: footprintsFrom() records after RoadNet's setback (setback.js) trimmed them behind the sidewalk band.
+// Runs after the sidewalks exist and the physics world has stepped once (main.js), so the ground ray sees the paving
+// in front of every wall; it runs before the building colliders exist, so no wall or cornice gets in the way.
+// Each record gains `shopFloor(i, t)` (absolute y of the storefront floor at fraction t along wall i: awnings and
+// fascias hang from it, props.js) and `wallBottom` (the walls reach down to there).
 export function buildFacades(footprints, scene) {
   const mats = BANDS.map(facadeMaterial);
   const tiles = new Map();
+  let nWalls = 0, nRuns = 0;
   for (const f of footprints) {
     const { fp, h, base, seed, cx, cz } = f;
     const bi = BANDS.findIndex((B) => h < B.max);
@@ -251,18 +316,38 @@ export function buildFacades(footprints, scene) {
     if (!tiles.has(key)) tiles.set(key, { gb: new GeoBuilder(), bi });
     const gb = tiles.get(key).gb;
 
-    const y0 = base - 4, top = base + h;
-    // walls
-    let u = 0;
+    const top = base + h;
+    // street level along each wall, then the walls: one quad per straight run of street level, reaching 4 m below
+    // base_m (and at least 1 m below the lowest paving in front), so no gap opens under a wall on a falling street
+    const walls = [];
+    let u = 0, low = base;
     for (let i = 0; i < fp.length; i++) {
       const a = fp[i], c = fp[(i + 1) % fp.length];
       const dx = c[0] - a[0], dz = c[1] - a[1]; const len = Math.hypot(dx, dz);
       if (len < 0.01) continue;
       const nx = dz / len, nz = -dx / len;
-      gb.quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], top, c[1]], [a[0], top, a[1]], [nx, 0, nz],
-        [u, y0 - base, u + len, y0 - base, u + len, h, u, h], col, 0, seed);
+      const w = wallLevels(a, c, len, nx, nz, base, Math.max(top, base) + 60);
+      w.u0 = u; w.L = len; w.a = a; w.c = c; w.nx = nx; w.nz = nz;
+      walls[i] = w;
+      for (const y of w.y) low = Math.min(low, y);
       u += len;
     }
+    const y0 = Math.min(base - 4, low - 1);
+    for (const w of walls) {
+      if (!w) continue;
+      const { a, c, L, nx, nz } = w;
+      nWalls++; nRuns += w.s.length - 1;
+      for (let k = 0; k < w.s.length - 1; k++) {
+        const s0 = w.s[k], s1 = w.s[k + 1], t0 = s0 / L, t1 = s1 / L;
+        const p0 = [a[0] + (c[0] - a[0]) * t0, a[1] + (c[1] - a[1]) * t0], p1 = [a[0] + (c[0] - a[0]) * t1, a[1] + (c[1] - a[1]) * t1];
+        const u0 = w.u0 + s0, u1 = w.u0 + s1;
+        gb.quad([p0[0], y0, p0[1]], [p1[0], y0, p1[1]], [p1[0], top, p1[1]], [p0[0], top, p0[1]], [nx, 0, nz],
+          [u0, y0 - base, u1, y0 - base, u1, h, u0, h], col, 0, seed, [w.y[k] - base, w.y[k + 1] - base, (w.y[k + 1] - w.y[k]) / (s1 - s0 || 1)]);
+      }
+    }
+    f.shopFloor = (i, t) => (walls[i] ? bayFloor(walls[i], Math.min(Math.max(t, 0), 1) * walls[i].L) : base);
+    f.wallBottom = () => y0;
+    f.shopU = (i, t) => (walls[i] ? walls[i].u0 + t * walls[i].L : 0);
     // cornice band (not on towers) and roof slab
     if (bi < 2 || h < 90) {
       const depth = bi === 0 ? 0.45 : 0.6;
@@ -287,7 +372,7 @@ export function buildFacades(footprints, scene) {
       const base0 = gb.vc;
       for (const p of fp) {
         gb.p.push(p[0], ry, p[1]); gb.n.push(0, 1, 0); gb.uv.push(p[0], p[1]);
-        gb.c.push(ROOF.r, ROOF.g, ROOF.b); gb.info.push(2, seed, 0);
+        gb.c.push(ROOF.r, ROOF.g, ROOF.b); gb.info.push(2, seed, 0, 0); gb.run.push(0, 0);
       }
       gb.vc += fp.length;
       for (const t of tris) {
@@ -299,6 +384,7 @@ export function buildFacades(footprints, scene) {
       }
     } catch (e) { /* skip degenerate roofs */ }
   }
+  console.info(`[facades] ${nWalls} walls on the street level in front of them: ${nRuns} straight runs`);
   const group = new THREE.Group();
   group.name = 'facades';
   for (const { gb, bi } of tiles.values()) {

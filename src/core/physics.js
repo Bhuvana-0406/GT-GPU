@@ -34,13 +34,14 @@ export function addTrimesh(positions, indices, group = G.STATIC, friction = 0.9,
   return c;
 }
 
-// Ray down onto terrain/roads (STATIC) and raised sidewalks (WALK). Returns y or null.
+// Ray down onto terrain/roads (STATIC) and raised sidewalks (WALK). Returns y or null. `skip`: optional Set of
+// collider handles the ray passes through (building walls and cornices, for the pavement in front of a wall).
 const GROUND_FILTER = groups(ALL, G.STATIC | G.WALK);
-export function groundY(x, z, fromY = 400, maxToi = 800) {
+export function groundY(x, z, fromY = 400, maxToi = 800, skip = null) {
   const r = phys.ray;
   r.origin.x = x; r.origin.y = fromY; r.origin.z = z;
   r.dir.x = 0; r.dir.y = -1; r.dir.z = 0;
-  const hit = phys.world.castRay(r, maxToi, true, undefined, GROUND_FILTER);
+  const hit = phys.world.castRay(r, maxToi, true, undefined, GROUND_FILTER, undefined, undefined, skip ? (c) => !skip.has(c.handle) : undefined);
   if (!hit) return null;
   return fromY - hit.timeOfImpact;
 }

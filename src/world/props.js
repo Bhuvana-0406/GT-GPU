@@ -19,6 +19,7 @@ const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA
 const GREEN = new Set(['tree', 'palm', 'lawn', 'bush', 'flowers']);
 // kit pieces with a front / long axis: local x runs along the street, local -z faces the road at yaw = faceRoad
 const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'bikerack', 'bench']);
+const HEADROOM = 2.3; // m: awnings and wall signs clear a standing person over the paving below them
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
 // Tree species from the Google Poly pack (real-world heights baked into each file). Each one's palette texture is
@@ -178,11 +179,37 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
             let nx = wz / wl, nz = -wx / wl;
             if ((ox - wall.qx) * nx + (oz - wall.qz) * nz < 0) { nx = -nx; nz = -nz; }
             const yaw = Math.atan2(nx, nz);
-            const base = wall.f.base;
             const ax = wall.qx + nx * 0.05, az = wall.qz + nz * 0.05;
             if (net.rowClearance(ax + nx * 1.2, az + nz * 1.2) > 0.3) {
-              if (h < 0.62) P.awning.push({ x: ax, z: az, y: base + 3.35, yaw, s: 3.2 + h * 2.5, col: AWNING_COLS[Math.floor(h * 97) % AWNING_COLS.length] });
-              if (h > 0.3) signs.push({ x: ax, z: az, y: base + (h < 0.62 ? 4.6 : 3.6), yaw, nx, nz, id: Math.floor(hash01(h * 999) * SIGN_NAMES.length), blade: h > 0.75 });
+              // Hung from the storefront floor (the pavement at this wall, facades.js), not base_m: the highest bay
+              // floor under the piece's width, so a canopy over a stepped, sloping frontage clears every bay. Where the
+              // paving rises away from the wall (a ramp up to the kerb slab), the piece also keeps HEADROOM over the
+              // paving under its lowest edge: the awning's valance 1.15 m out, a blade disc 0.35-1.6 m out.
+              const t = Math.hypot(wall.qx - wall.ax, wall.qz - wall.az) / wl, aw = 3.2 + h * 2.5;
+              const floorUnder = (half) => {
+                let y = -1e9;
+                for (let o = -half; o <= half + 1e-6; o += Math.max(0.5, half / 3)) y = Math.max(y, wall.f.shopFloor(wall.i, t + o / wl));
+                return y;
+              };
+              const paveUnder = (half, out, y0) => {
+                let y = -1e9;
+                for (let o = -half; o <= half + 1e-6; o += Math.max(0.5, half / 3)) {
+                  const g = groundY(ax + nx * out - nz * o, az + nz * out + nx * o, y0 + 20, 420, net.buildingColliders);
+                  if (g !== null) y = Math.max(y, g);
+                }
+                return y;
+              };
+              // a wall whose top is buried by the street (a low building below a steep hill) gets no dressing
+              const buried = floorUnder(0) + 3.4 > wall.f.top;
+              if (h < 0.62 && !buried) {
+                const y = floorUnder(aw / 2) + 3.35;
+                P.awning.push({ x: ax, z: az, y: Math.max(y, paveUnder(aw / 2, 1.15, y) + HEADROOM + 0.51), yaw, s: aw, col: AWNING_COLS[Math.floor(h * 97) % AWNING_COLS.length] });
+              }
+              if (h > 0.3 && !buried) {
+                const blade = h > 0.75, y = floorUnder(blade ? 0 : 2.1) + (h < 0.62 ? 4.6 : 3.6);
+                const low = blade ? Math.max(paveUnder(0, 0.35, y), paveUnder(0, 1.6, y)) + HEADROOM + 0.62 : paveUnder(2.1, 0.4, y) + HEADROOM + 0.53;
+                signs.push({ x: ax, z: az, y: Math.max(y, low), yaw, nx, nz, id: Math.floor(hash01(h * 999) * SIGN_NAMES.length), blade });
+              }
             }
           }
         }

@@ -20,6 +20,7 @@ import { syncContactShadows } from './entities/shadowblob.js';
 import { setupTestKeys } from './systems/testkeys.js';
 import { buildProps } from './world/props.js';
 import { installLooseTestKeys } from './world/looseprops.js';
+import { installFrontageKeys } from './world/frontage.js';
 import { FootGraph, Peds } from './systems/peds.js';
 import { buildPedNavMesh } from './world/pednav.js';
 import { HUD } from './ui/hud.js';
@@ -46,12 +47,15 @@ const sky = createSky(scene);
 const city = await buildCity(scene);
 const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.json'), loadJSON('sf-city/paths.json')]);
 const net = new RoadNet(streetsData, city.footprints);
-finishCity(city, net, scene); // facades + building colliders from the set-back footprints
 buildStreets(net, scene);
 fillRoadJoins(net, city.meshes.roads); // asphalt round the outside of bends, in the city's own roads mesh
 buildCrossings(pathsData, net, scene);
 await document.fonts.load('64px "Bebas Neue"').catch(() => {});
 phys.world.step(); // refresh the query BVH so ground rays see every static collider
+// facades + building colliders from the set-back footprints: after the step, so each storefront finds the paving in
+// front of its wall (facades.js), then a second step so later ground rays see the buildings as before
+finishCity(city, net, scene);
+phys.world.step();
 // Spawn: the sidewalk of 2nd Street between Natoma and Minna, facing up toward downtown.
 const sEdge = net.nearestEdge(8, -84, 60);
 { // mid-block on the Natoma -> Minna block, so car, VC and GPU sit inside the block
@@ -170,7 +174,7 @@ setTimeout(() => loadJSON('/assets/nav/ped-navmesh.json').then((d) => {
 }).catch((err) => console.warn('ped navmesh unavailable, walk graph only', err)), 1500);
 wireFeedback(game);
 game.pause = new PauseMenu(game);
-if (TEST_MODE) { setupTestKeys(game); installLooseTestKeys(game, props, input, groundY); }
+if (TEST_MODE) { setupTestKeys(game); installLooseTestKeys(game, props, input, groundY); installFrontageKeys(game, input); }
 installSelfTest(game);
 if (TEST_MODE) { game.telemetry = new Telemetry(game); game.chaseBot = new ChaseBot(game); }
 
