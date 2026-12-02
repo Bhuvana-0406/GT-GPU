@@ -484,7 +484,6 @@ player had to guess which corner breaks line of sight.
   clothing recolour (shader tint, no textures; never the founder's lime). 28 people show 21-25 distinct looks (was
   5). Eleven is the texture budget: 24 bodies measured 75-91 textures against the self-test's 60.
 
-<<<<<<< HEAD
 ## Wayfinding: map, route to the objective, trip meter, drift feet
 - Minimap restyled like a phone maps app: light land, pale building blocks, white streets with a soft casing, warm
   arterials (primary/secondary), blue bay. The water comes from the terrain mesh where it dips below the sea plane
@@ -579,8 +578,6 @@ player had to guess which corner breaks line of sight.
   textures; this branch 278 / 270 / 304 draw calls, 668 k / 644 k / 651 k triangles, 56 asset textures. Delta 0
   (traffic/ped variance; the 304 `budget_draw_calls` flake shows on both). During the beat: one van (the existing
   `van` kind, no new textures) + one MeshBasic marker + the 2-mesh signing ring: +0 textures, ~+4-6 draw calls.
->>>>>>> worktree-agent-abcea38c6d51d68ba
-=======
 ## Pursuit turns with the street (road-graph routing, lane-line following)
 Cruisers still route with A* over the street graph (no NavMesh). What changed is the line they drive along that route.
 Before, they aimed at the first route point 9 m or more away. Those points are street centrelines, so at every junction
@@ -626,13 +623,7 @@ The ranges overlap (276 vs 278).
 escapability is judged by the gap after the turn, which is as large or larger than before. A cruiser is still most
 likely to cross the kerb line on a left-turn exit (5 samples in 4 runs, never onto the pavement). Self-test: no
 failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on the tooling commit before this change).
->>>>>>> worktree-agent-a205b140a58cf7ba6
 
-## Known gaps
-- Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
-  foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
-  Right behind the van, the chase camera can sit inside its body (no occluder fade for vehicles). "Ask Jeeves" is
-  the user's requested rival name; it was a real brand, so swap it if the no-real-companies rule is applied strictly.
 ## Buildings behind the curb, parallax shop interiors, designed signage
 - **Setbacks (L5 closed).** RoadNet trims every footprint after fitting street widths (`src/world/setback.js`): walls
   near a street are densified to 2 m, each vertex is pushed straight away from its nearest carriageway until it
@@ -658,9 +649,12 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
   run-to-run spread from crowd loading is larger than any delta). No SELFTEST FAIL in 3 branch runs; 59.9 fps.
 
 ## Known gaps
+- Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
+  foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
+  Right behind the van, the chase camera can sit inside its body (no occluder fade for vehicles). "Ask Jeeves" is
+  the user's requested rival name; it was a real brand, so swap it if the no-real-companies rule is applied strictly.
 - The 101 buildings left 2.8-3.6 m off the carriageway, and the 16 dropped footprints leave open lots.
 - Billboards sit on 9-32 m roofs, so the downtown canyon at spawn hides them; they read best on lower SoMa blocks.
->>>>>>> worktree-agent-af38456e5ec125d76
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
 - Cable car shuttle is wired (`src/world/cablecar.js`); older notes saying it was not built are stale.
