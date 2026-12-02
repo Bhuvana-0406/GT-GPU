@@ -98,7 +98,7 @@ for (const [k, [x, z]] of Object.entries(place)) {
 // lanes). Uses the game's own RoadNet + cornerKerbs
 // and samples every corner cell on a 6 x 6 grid, denser than the game's own build-time test.
 const { RoadNet } = await import(path.join(ROOT, 'src/world/roadnet.js'));
-const { cornerKerbs, slabSpan, quadOnRoad } = await import(path.join(ROOT, 'src/world/corners.js'));
+const { cornerKerbs, quadOnRoad, sidewalkPieces, offPt, lerpSt, ROW_TOL } = await import(path.join(ROOT, 'src/world/corners.js'));
 const { WALK_W } = await import(path.join(ROOT, 'src/world/roadnet.js'));
 // with the building footprints, as the game builds it: RoadNet fits street widths between the buildings
 const { footprintsFrom } = await import(path.join(ROOT, 'src/world/setback.js'));
@@ -117,42 +117,81 @@ for (const f of rnet.footprints) for (let i = 0; i < f.fp.length; i++) {
 }
 if (wallRoad) fail(`${wallRoad} building-wall samples on a carriageway (setback regressed)`);
 if (wallBand > 0.001 * wallN) fail(`${wallBand} of ${wallN} building-wall samples within 3 m of a carriageway (walls on the sidewalk band)`);
+// Every raised surface is re-measured point by point with RoadNet.rowClearance (independent of the exact
+// polygon test the build uses) and may not reach onto a carriageway by more than ROW_TOL (5 mm float slack): no
+// allowance. A sample count, the worst depth and where, per kind of surface.
+const roadHits = {};
+const onRoad = (kind, x, z) => {
+  const r = rnet.rowClearance(x, z), h = (roadHits[kind] ??= { n: 0, bad: 0, worst: 0, at: null });
+  h.n++;
+  if (r < -ROW_TOL) { h.bad++; if (r < h.worst) { h.worst = r; h.at = [x.toFixed(1), z.toFixed(1)]; } }
+};
+// a quad [a, b, c, d] ([x, z] corners) sampled on an (nu+1) x (nv+1) grid, edges included
+const sampleQuad = (kind, q, nu, nv) => {
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+    const u = i / nu, v = j / nv;
+    const x0 = q[0][0] + (q[1][0] - q[0][0]) * u, z0 = q[0][1] + (q[1][1] - q[0][1]) * u;
+    const x1 = q[3][0] + (q[2][0] - q[3][0]) * u, z1 = q[3][1] + (q[2][1] - q[3][1]) * u;
+    onRoad(kind, x0 + (x1 - x0) * v, z0 + (z1 - z0) * v);
+  }
+};
 const { corners } = cornerKerbs(rnet);
-let cornerBad = 0, cornerWorst = 0;
-for (const c of corners) for (let k = 0; k < c.kerb.length - 1; k++) for (let a = 0; a <= 1; a += 0.2) for (let b = 0; b <= 1; b += 0.2) {
-  const kx = c.kerb[k].x + (c.kerb[k + 1].x - c.kerb[k].x) * a, kz = c.kerb[k].z + (c.kerb[k + 1].z - c.kerb[k].z) * a;
-  const ox = c.outer[k].x + (c.outer[k + 1].x - c.outer[k].x) * a, oz = c.outer[k].z + (c.outer[k + 1].z - c.outer[k].z) * a;
-  const r = rnet.rowClearance(kx + (ox - kx) * b, kz + (oz - kz) * b);
-  if (r < -0.3) { cornerBad++; cornerWorst = Math.min(cornerWorst, r); }
+for (const c of corners) for (let k = 0; k < c.kerb.length - 1; k++) {
+  const P = (p) => [p.x, p.z];
+  sampleQuad('corner slab', [P(c.kerb[k]), P(c.kerb[k + 1]), P(c.outer[k + 1]), P(c.outer[k])], 6, 6);
+  const rq = [P(c.outer[k]), P(c.outer[k + 1]), P(c.ramp[k + 1]), P(c.ramp[k])];
+  if (!quadOnRoad(rnet, ...rq.map(([x, z]) => [x, 0, z]))) sampleQuad('corner ramp', rq, 4, 2); // as buildStreets keeps them
 }
-if (cornerBad) fail(`${cornerBad} corner-slab sample points on a carriageway (worst ${cornerWorst.toFixed(2)} m)`);
 // cornerKerbs clips a corner that runs onto another street's lanes and keeps the rest, so the count is pieces:
-// 884 whole corners plus 239 clipped ones (1123) — a regression to all-or-nothing skipping drops it back under 900
+// 1124 with the kerb fitted to the carriageway edge — a regression to all-or-nothing skipping drops it under 900
 if (corners.length < 1000) fail(`only ${corners.length} kerbed corner pieces (expected ~1120): corner geometry regressed`);
-// ...and no sidewalk slab quad either: rebuild them as buildStreets does (4 m steps over each slab span, both
-// sides), keep what quadOnRoad keeps, and sample each kept quad on the 4 x 4 grid that sits between quadOnRoad's
-// own 5 x 5 samples (what the build-time test could miss)
-let slabKept = 0, slabBad = 0, slabWorst = 0;
-for (const se of rnet.edges) {
-  const span = slabSpan(rnet, se);
-  if (!span) continue;
-  const n = Math.max(1, Math.ceil((span[1] - span[0]) / 4));
-  const pts = []; for (let k = 0; k <= n; k++) pts.push(rnet.sample(se, span[0] + ((span[1] - span[0]) * k) / n, {}));
-  for (const side of [1, -1]) for (let k = 0; k < n; k++) {
-    const a = pts[k], b = pts[k + 1];
-    const at = (p, L) => [p.x - p.dz * side * L, 0, p.z + p.dx * side * L];
-    const q = [at(a, se.half), at(b, se.half), at(b, se.half + WALK_W), at(a, se.half + WALK_W)];
-    if (quadOnRoad(rnet, ...q)) continue;
-    slabKept++;
-    for (let u = 0.125; u < 1; u += 0.25) for (let v = 0.125; v < 1; v += 0.25) {
-      const x0 = q[0][0] + (q[1][0] - q[0][0]) * u, z0 = q[0][2] + (q[1][2] - q[0][2]) * u;
-      const x1 = q[3][0] + (q[2][0] - q[3][0]) * u, z1 = q[3][2] + (q[2][2] - q[3][2]) * u;
-      const r = rnet.rowClearance(x0 + (x1 - x0) * v, z0 + (z1 - z0) * v);
-      if (r < -0.35) { slabBad++; slabWorst = Math.min(slabWorst, r); }
+// ...and the sidewalk along every street, exactly as buildStreets builds it (sidewalkPieces): slab top (kerb line
+// densest: 16 points per piece), the ramp behind it, and the kerb faces closing each run's ends
+const { sides: swSides, stats: swStats } = sidewalkPieces(rnet);
+let slabKept = 0;
+for (const S of swSides) {
+  const inner = S.e.half, outer = inner + WALK_W;
+  for (const run of S.runs) {
+    for (const p of run) {
+      slabKept++;
+      sampleQuad('sidewalk slab', [offPt(p.a, inner), offPt(p.b, inner), offPt(p.b, outer), offPt(p.a, outer)], 8, 4);
+      sampleQuad('kerb line', [offPt(p.a, inner), offPt(p.b, inner), offPt(p.b, inner), offPt(p.a, inner)], 16, 1);
+      for (const [t0, t1] of p.ramp) {
+        const A = lerpSt(p.a, p.b, t0), B = lerpSt(p.a, p.b, t1);
+        sampleQuad('sidewalk ramp', [offPt(A, outer), offPt(B, outer), offPt(B, outer + 1.2), offPt(A, outer + 1.2)], 4, 2);
+      }
     }
+    for (const st of [run[0].a, run[run.length - 1].b]) sampleQuad('slab end face', [offPt(st, inner), offPt(st, outer), offPt(st, outer), offPt(st, inner)], 1, 8);
   }
 }
-if (slabBad) fail(`${slabBad} sidewalk-slab sample points on a carriageway (worst ${slabWorst.toFixed(2)} m)`);
+for (const [kind, h] of Object.entries(roadHits)) if (h.bad) fail(`${h.bad} of ${h.n} ${kind} sample points on a carriageway (worst ${h.worst.toFixed(3)} m at ${h.at})`);
+// the sidewalk is trimmed off other streets' lanes, not thrown away: was 339 200 m2 of slab with the old 0.3 m allowance
+if (swStats.slabM2 < 335000) fail(`only ${Math.round(swStats.slabM2)} m2 of sidewalk slab kept (expected ~341 000): trimming regressed`);
+// ...and no hex under a car in a lane: a car footprint (2 x 4.6 m) at every lane pose, 2 m apart, where the lane
+// centre is >= 1 m inside a carriageway; none of its carriageway ground may be under a raised slab or corner piece
+const slabGrid = new Map(), gk = (x, z) => `${Math.floor(x / 8)}:${Math.floor(z / 8)}`;
+const addPoly = (q) => {
+  const xs = q.map((p) => p[0]), zs = q.map((p) => p[1]);
+  for (let x = Math.floor(Math.min(...xs) / 8); x <= Math.floor(Math.max(...xs) / 8); x++) for (let z = Math.floor(Math.min(...zs) / 8); z <= Math.floor(Math.max(...zs) / 8); z++) {
+    const k = `${x}:${z}`; if (!slabGrid.has(k)) slabGrid.set(k, []); slabGrid.get(k).push(q);
+  }
+};
+for (const S of swSides) for (const run of S.runs) for (const p of run) addPoly([offPt(p.a, S.e.half), offPt(p.b, S.e.half), offPt(p.b, S.e.half + WALK_W), offPt(p.a, S.e.half + WALK_W)]);
+for (const c of corners) for (let k = 0; k < c.kerb.length - 1; k++) addPoly([c.kerb[k], c.kerb[k + 1], c.outer[k + 1], c.outer[k]].map((p) => [p.x, p.z]));
+const inQuad = (x, z, q) => { let pos = 0, neg = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], c = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]); if (c > 1e-9) pos++; else if (c < -1e-9) neg++; } return !(pos && neg); };
+let carPoses = 0, carOnHex = 0, carAt = null;
+for (const ce of rnet.edges) for (const dir of [1, -1]) for (let k = 0; k < rnet.lanesFor(ce, dir); k++) for (let s = 2; s < ce.len - 2; s += 2) {
+  const p = rnet.lanePose(ce, dir, k, s, {});
+  if (rnet.rowClearance(p.x, p.z) > -1) continue;
+  carPoses++;
+  let hit = false;
+  for (let u = -1; u <= 1 && !hit; u += 0.5) for (let v = -2.3; v <= 2.3 && !hit; v += 0.575) {
+    const x = p.x - p.fz * u + p.fx * v, z = p.z + p.fx * u + p.fz * v;
+    if (rnet.rowClearance(x, z) < -ROW_TOL && (slabGrid.get(gk(x, z)) || []).some((q) => inQuad(x, z, q))) hit = true;
+  }
+  if (hit) { carOnHex++; carAt ??= `${ce.name || 'edge ' + ce.id} ${p.x.toFixed(1)},${p.z.toFixed(1)}`; }
+}
+if (carOnHex) fail(`${carOnHex} of ${carPoses} lane poses have raised sidewalk under the car's carriageway footprint (first: ${carAt})`);
 
 // 4b. pedestrian walk lines (the game's own FootGraph): sidewalk stretches stay off carriageways, so nobody walks
 // diagonally through a junction or is parked standing in one; road stretches must be crossings. Was 8.3 % of
@@ -209,4 +248,4 @@ for (const [f, s] of Object.entries(src)) {
 
 const ms = Date.now() - t0;
 if (fails.length) { for (const f of fails) console.error('CHECK FAIL ' + f); console.error(`${fails.length} failure(s) in ${ms} ms`); process.exit(1); }
-console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk quads off every carriageway, walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${rnet.footprints.length} buildings set back (${rnet.setback.trimmed} trimmed, ${rnet.setback.dropped} dropped; walls >= ${wallWorst.toFixed(2)} m off the carriageway), ${navInfo} — ${ms} ms`);
+console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk pieces (${Math.round(swStats.slabM2)} m2) off every carriageway (${Object.values(roadHits).reduce((a, h) => a + h.n, 0)} samples, tolerance ${ROW_TOL} m), no slab under ${carPoses} lane poses, walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${rnet.footprints.length} buildings set back (${rnet.setback.trimmed} trimmed, ${rnet.setback.dropped} dropped; walls >= ${wallWorst.toFixed(2)} m off the carriageway), ${navInfo} — ${ms} ms`);

@@ -10,7 +10,7 @@ import { input, initInput } from './core/input.js';
 import { Founder } from './entities/founder.js';
 import { CameraRig } from './systems/camera.js';
 import { RoadNet } from './world/roadnet.js';
-import { buildStreets, buildCrossings } from './world/streetmesh.js';
+import { buildStreets, buildCrossings, fillRoadJoins } from './world/streetmesh.js';
 import { loadJSON } from './core/assets.js';
 import { Events } from './utils/events.js';
 import { PlayerControl } from './systems/player.js';
@@ -47,6 +47,7 @@ const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.js
 const net = new RoadNet(streetsData, city.footprints);
 finishCity(city, net, scene); // facades + building colliders from the set-back footprints
 buildStreets(net, scene);
+fillRoadJoins(net, city.meshes.roads); // asphalt round the outside of bends, in the city's own roads mesh
 buildCrossings(pathsData, net, scene);
 await document.fonts.load('64px "Bebas Neue"').catch(() => {});
 phys.world.step(); // refresh the query BVH so ground rays see every static collider
