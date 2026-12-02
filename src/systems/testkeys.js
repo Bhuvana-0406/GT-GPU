@@ -7,7 +7,10 @@ import { Vehicle } from '../entities/vehicle.js';
 import { Poach } from './poach.js';
 
 // Extra kerb-view spots for key \ (backslash): [x, z, toward x, toward z, label] (curved blocks)
-const KERB_SPOTS = [[482, 478, 500, 478, 'South Park north curve'], [500, 478, 482, 478, 'South Park north curve, other way'], [395, -975, 415, -935, 'The Embarcadero curve']];
+const KERB_SPOTS = [[482, 478, 500, 478, 'South Park north curve'], [500, 478, 482, 478, 'South Park north curve, other way'], [395, -975, 415, -935, 'The Embarcadero curve'],
+  // street band views (tools/band-audit.mjs): the kerb round the 2nd / Natoma corner by spawn, and a 2nd St segment
+  // joint 6 m ahead of the founder (a degree-2 node, where the sidewalk used to stop 1 m short each side)
+  [10, -86, 0, -96, '2nd / Natoma corner'], [-36, -131, -50, -146, '2nd St segment joint']];
 
 export function setupTestKeys(game) {
   const net = game.net;

@@ -195,6 +195,29 @@ for (const ce of rnet.edges) for (const dir of [1, -1]) for (let k = 0; k < rnet
 }
 if (carOnHex) fail(`${carOnHex} of ${carPoses} lane poses have raised sidewalk under the car's carriageway footprint (first: ${carAt})`);
 
+// 4a. lane paint (band.js laneLines, what streetmesh.js paints): every white divider halfway between the two lane
+// centres beside it, as RoadNet.lanePose drives them (was: its own 3.3 m lane width, up to 0.35 m off, 222 dividers
+// more than 20 cm under a car's body); the street mesh may not size lanes itself
+const { laneLines } = await import(path.join(ROOT, 'src/world/band.js'));
+let paintN = 0, paintBad = 0, paintAt = null;
+for (const ce of rnet.edges) {
+  const s = ce.len / 2, c = rnet.sample(ce, s, {}), cents = [];
+  for (const dir of ce.oneway ? [1] : [1, -1]) for (let k = 0; k < rnet.lanesFor(ce, dir); k++) {
+    const p = rnet.lanePose(ce, dir, k, dir > 0 ? s : ce.len - s, {});
+    cents.push((p.x - c.x) * -c.dz + (p.z - c.z) * c.dx);
+  }
+  cents.sort((a, b) => a - b);
+  const mids = [];
+  for (let i = 0; i < cents.length - 1; i++) if (ce.oneway || Math.sign(cents[i]) === Math.sign(cents[i + 1])) mids.push((cents[i] + cents[i + 1]) / 2);
+  for (const L of laneLines(rnet, ce)) {
+    if (L.kind !== 'lane') continue;
+    paintN++;
+    if (!mids.some((m) => Math.abs(m - L.off) < 0.02)) { paintBad++; paintAt ??= `${ce.name || 'edge ' + ce.id} off ${L.off.toFixed(2)} lanes ${cents.map((v) => v.toFixed(2))}`; }
+  }
+}
+if (paintBad) fail(`${paintBad} of ${paintN} lane dividers not halfway between the lane centres traffic drives (first: ${paintAt})`);
+if (/lw = Math\.min\(3\.3/.test(src[path.join(ROOT, 'src/world/streetmesh.js')])) fail('streetmesh.js sizes lanes itself: paint lanes from band.js laneLines');
+
 // 4b. pedestrian walk lines (the game's own FootGraph): sidewalk stretches stay off carriageways, so nobody walks
 // diagonally through a junction or is parked standing in one; road stretches must be crossings. Was 8.3 % of
 // non-crossing walk length on a carriageway; allows 1 % (shared end points at the kerb edges).
@@ -250,4 +273,4 @@ for (const [f, s] of Object.entries(src)) {
 
 const ms = Date.now() - t0;
 if (fails.length) { for (const f of fails) console.error('CHECK FAIL ' + f); console.error(`${fails.length} failure(s) in ${ms} ms`); process.exit(1); }
-console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk pieces (${Math.round(swStats.slabM2)} m2) off every carriageway (${Object.values(roadHits).reduce((a, h) => a + h.n, 0)} samples, tolerance ${ROW_TOL} m), no slab under ${carPoses} lane poses, walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${rnet.footprints.length} buildings set back (${rnet.setback.trimmed} trimmed, ${rnet.setback.dropped} dropped; walls >= ${wallWorst.toFixed(2)} m off the carriageway), ${navInfo} — ${ms} ms`);
+console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk pieces (${Math.round(swStats.slabM2)} m2) off every carriageway (${Object.values(roadHits).reduce((a, h) => a + h.n, 0)} samples, tolerance ${ROW_TOL} m), no slab under ${carPoses} lane poses, ${paintN} lane dividers between the lanes, walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${rnet.footprints.length} buildings set back (${rnet.setback.trimmed} trimmed, ${rnet.setback.dropped} dropped; walls >= ${wallWorst.toFixed(2)} m off the carriageway), ${navInfo} — ${ms} ms`);

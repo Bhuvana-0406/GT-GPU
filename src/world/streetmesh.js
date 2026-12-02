@@ -6,6 +6,7 @@ import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
 import { PAL } from '../core/config.js';
 import { CURB, WALK_W } from './roadnet.js';
+import { laneLines, ZONE } from './band.js';
 import { cornerKerbs, slabSpan, endKey, quadOnRoad, sidewalkPieces, offPt, lerpSt, roadJoinFans } from './corners.js';
 
 class Strip {
@@ -77,17 +78,8 @@ export function buildStreets(net, scene) {
     if (!span) continue;
     const pts = resample(net, e, span[0], span[1], 4);
     const ys = pts.map((p) => groundAt(p.x, p.z, p.y));
-    // centre line: double yellow for two-way, lane dashes otherwise
-    const lines = [];
-    if (!e.oneway) {
-      lines.push({ off: -0.12, w: 0.11, col: yellow, dash: false }, { off: 0.12, w: 0.11, col: yellow, dash: false });
-      const per = Math.max(1, Math.floor(e.lanes / 2));
-      const lw = Math.min(3.3, e.half / per);
-      for (let k = 1; k < per; k++) { lines.push({ off: k * lw, w: 0.12, col: white, dash: true }, { off: -k * lw, w: 0.12, col: white, dash: true }); }
-    } else {
-      const lw = Math.min(3.3, e.width / e.lanes);
-      for (let k = 1; k < e.lanes; k++) lines.push({ off: (k - e.lanes / 2) * lw, w: 0.12, col: white, dash: true });
-    }
+    // centre double yellow and lane dividers, at the lane centres traffic drives (band.js laneLines)
+    const lines = laneLines(net, e);
     for (const L of lines) {
       for (let k = 0; k < pts.length - 1; k++) {
         const a = pts[k], b = pts[k + 1];
@@ -97,7 +89,7 @@ export function buildStreets(net, scene) {
         const h = L.w / 2;
         mk.quad(
           [a.x + ra[0] * (L.off - h), ya, a.z + ra[1] * (L.off - h)], [b.x + rb[0] * (L.off - h), yb, b.z + rb[1] * (L.off - h)],
-          [b.x + rb[0] * (L.off + h), yb, b.z + rb[1] * (L.off + h)], [a.x + ra[0] * (L.off + h), ya, a.z + ra[1] * (L.off + h)], L.col);
+          [b.x + rb[0] * (L.off + h), yb, b.z + rb[1] * (L.off + h)], [a.x + ra[0] * (L.off + h), ya, a.z + ra[1] * (L.off + h)], L.yellow ? yellow : white);
       }
     }
   }
@@ -111,11 +103,11 @@ export function buildStreets(net, scene) {
     // ground under a station's centreline point, as the slab has always been levelled
     const gy = (st) => (st.gy ??= groundAt(st.x, st.z, st.y));
     const P = (st, L, y) => { const p = offPt(st, L); return [p[0], y, p[1]]; };
-    // white edge line 0.35 m inside the kerb, on the same stations so it stays parallel to the kerb round bends
-    const st = S.stations;
+    // white edge line just inside the kerb (ZONE.edgeLine), on the same stations so it stays parallel to the kerb round bends
+    const st = S.stations, el = inner + ZONE.edgeLine;
     for (let k = 0; k < st.length - 1; k++) {
       const a = st[k], b = st[k + 1], ya = gy(a) + 0.03, yb = gy(b) + 0.03;
-      mk.quad(P(a, inner - 0.41, ya), P(b, inner - 0.41, yb), P(b, inner - 0.29, yb), P(a, inner - 0.29, ya), white);
+      mk.quad(P(a, el - 0.06, ya), P(b, el - 0.06, yb), P(b, el + 0.06, yb), P(a, el + 0.06, ya), white);
     }
     for (const run of S.runs) {
       for (const { a, b, ramp } of run) {
