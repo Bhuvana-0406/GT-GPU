@@ -5,7 +5,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadGLTF } from '../core/assets.js';
 import { toonify } from '../core/toon.js';
 import { retargetFor } from './retarget.js';
-import { decimateSkinned } from './avatarlod.js';
+import { decimateSkinned } from '../core/decimate.js';
 
 const templates = new Map();
 // bind-pose bounding sphere x this = the culling sphere of a crowd body (Avatar.create crowd)

@@ -1,4 +1,4 @@
-// Far-distance geometry for skinned crowd bodies: vertex-cluster decimation that keeps skin weights.
+// Vertex-cluster decimation for far geometry (crowd bodies and heads) that keeps authored vertex attributes.
 // Every output vertex is a copy of a real source vertex, so its skin indices/weights, normal and UV are authored
 // values, never blends: a cluster of nearby vertices collapses onto the member nearest the cluster's mean (position
 // and skinning from that member, so the whole cluster moves as one under any pose: no cracks), split by UV chart
@@ -36,13 +36,13 @@ function openEdgeVerts(geo) {
   return { open, weld };
 }
 
-function clusterPass(geo, cell, wantTris, border) {
-  const pos = geo.attributes.position, uv = geo.attributes.uv, n = pos.count;
+function clusterPass(geo, cell, wantTris, border, apart) {
+  const pos = geo.attributes.position, n = pos.count;
   const index = geo.index.array, T = index.length / 3;
   const cid = new Int32Array(n), keys = new Map(), sums = [];
   for (let v = 0; v < n; v++) {
     const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
-    const k = border.open[v] ? `L${border.weld[v]}` : `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    const k = border && border.open[v] ? `L${border.weld[v]}` : `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
     let c = keys.get(k);
     if (c === undefined) { c = sums.length / 4; keys.set(k, c); sums.push(0, 0, 0, 0); }
     sums[c * 4] += x; sums[c * 4 + 1] += y; sums[c * 4 + 2] += z; sums[c * 4 + 3]++;
@@ -56,16 +56,15 @@ function clusterPass(geo, cell, wantTris, border) {
     const d = (pos.getX(v) - sums[c * 4] / m) ** 2 + (pos.getY(v) - sums[c * 4 + 1] / m) ** 2 + (pos.getZ(v) - sums[c * 4 + 2] / m) ** 2;
     if (d < best[c]) { best[c] = d; rep[c] = v; }
   }
-  // UV-chart split inside each cluster: output vertex = (cluster, chart seed)
+  // split inside each cluster (UV chart, hard edge, material class): output vertex = (cluster, seed vertex)
   const subs = new Map(), outOf = new Int32Array(n), seedOf = [], repOf = [];
   for (let v = 0; v < n; v++) {
     const c = cid[v];
     let l = subs.get(c);
     if (!l) subs.set(c, (l = []));
-    const u = uv ? uv.getX(v) : 0, w = uv ? uv.getY(v) : 0;
     let o = -1;
-    for (const s of l) if (Math.abs(s.u - u) < UV_TOL && Math.abs(s.w - w) < UV_TOL) { o = s.o; break; }
-    if (o < 0) { o = seedOf.length; seedOf.push(v); repOf.push(rep[c]); l.push({ u, w, o }); }
+    for (const s of l) if (!apart(v, seedOf[s])) { o = s; break; }
+    if (o < 0) { o = seedOf.length; seedOf.push(v); repOf.push(rep[c]); l.push(o); }
     outOf[v] = o;
   }
   const tris = [], seen = new Set();
@@ -81,30 +80,34 @@ function clusterPass(geo, cell, wantTris, border) {
 }
 
 /**
- * Decimated copy of an indexed skinned geometry with about `ratio` of its triangles.
+ * Decimated copy of an indexed geometry with about `ratio` of its triangles.
  *
  * Args:
- *   geo: indexed BufferGeometry with position (+ uv, normal, skinIndex, skinWeight, any others).
+ *   geo: indexed BufferGeometry with position and any other attributes.
  *   ratio: target triangle share (0..1).
+ *   opts.apart(v, seed): true if vertex v may not share seed's output vertex (other UV chart, hard edge...).
+ *   opts.fromRep: attribute names taken from the cluster representative (the rest come from the split's seed).
+ *   opts.lockOpen: keep vertices on open edges as they are.
  * Returns: a new indexed BufferGeometry with the same attribute names, types and normalisation.
  */
-export function decimateSkinned(geo, ratio) {
+export function decimate(geo, ratio, { apart, fromRep = ['position'], lockOpen = false }) {
   if (!geo.index) return geo;
   if (!geo.boundingBox) geo.computeBoundingBox();
+  if (!geo.boundingSphere) geo.computeBoundingSphere();
   const diag = geo.boundingBox.getSize(new THREE.Vector3()).length();
   const want = (geo.index.count / 3) * ratio;
   // the largest cell that still keeps >= the wanted triangle count (count falls as cells grow)
   let lo = diag / 1000, hi = diag / 6;
-  const border = openEdgeVerts(geo);
-  for (let i = 0; i < 12; i++) { const mid = Math.sqrt(lo * hi); if (clusterPass(geo, mid, false, border) >= want) lo = mid; else hi = mid; }
-  const { tris, seedOf, repOf } = clusterPass(geo, lo, true, border);
+  const border = lockOpen ? openEdgeVerts(geo) : null;
+  for (let i = 0; i < 12; i++) { const mid = Math.sqrt(lo * hi); if (clusterPass(geo, mid, false, border, apart) >= want) lo = mid; else hi = mid; }
+  const { tris, seedOf, repOf } = clusterPass(geo, lo, true, border, apart);
   const out = new THREE.BufferGeometry();
-  const fromRep = new Set(['position', 'skinIndex', 'skinWeight']); // the cluster moves as one body
+  const rep = new Set(fromRep);
   for (const [name, a] of Object.entries(geo.attributes)) {
     // get/setComponent: source attributes may be interleaved and are quantized (normalised ints)
     const s = a.itemSize, b = new THREE.BufferAttribute(new a.array.constructor(seedOf.length * s), s, a.normalized);
     for (let o = 0; o < seedOf.length; o++) {
-      const src = fromRep.has(name) ? repOf[o] : seedOf[o];
+      const src = rep.has(name) ? repOf[o] : seedOf[o];
       for (let k = 0; k < s; k++) b.setComponent(o, k, a.getComponent(src, k));
     }
     out.setAttribute(name, b);
@@ -112,4 +115,11 @@ export function decimateSkinned(geo, ratio) {
   out.setIndex(tris);
   out.boundingBox = geo.boundingBox; out.boundingSphere = geo.boundingSphere;
   return out;
+}
+
+// A skinned crowd body/head: position and skin from the representative (the cluster moves as one), UV charts kept.
+export function decimateSkinned(geo, ratio) {
+  const uv = geo.attributes.uv;
+  const apart = uv ? (v, s) => Math.abs(uv.getX(v) - uv.getX(s)) >= UV_TOL || Math.abs(uv.getY(v) - uv.getY(s)) >= UV_TOL : () => false;
+  return decimate(geo, ratio, { apart, fromRep: ['position', 'skinIndex', 'skinWeight'], lockOpen: true });
 }
