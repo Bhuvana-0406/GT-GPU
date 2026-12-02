@@ -362,6 +362,18 @@ leaving the tab left the car to be caught unsupervised.
   apart are pixel-identical except the heat-star CSS flash; the card click resumes with the chase still at ~11–13 m/s.
   Self-test clean 3/3, `tools/check` OK, 59.9 fps.
 
+## Demo insurance: an overhead drone no longer freezes heat
+At heat 3+ the chase could never be won: the drone hovers 16 m over the target with a clear line of sight down, and a
+drone counting as "seen" pinned `anySeen` true, so heat would not drain after a clean corner. A drone is now the eye in
+the sky only: it keeps the pursuit's last report live (responders are aimed at where you actually are), but only a
+cruiser's line of sight holds heat.
+- HUD reads "DRONE OVERHEAD" (amber) while it has you, with "· HEAT DRAINING" once the drain starts; the escape
+  objective says the same. Telemetry rows gain `drone` (drones up) and `dseen` (a drone has line of sight).
+- Also fixed: two drones could launch for one chase (`spawnDrone` awaits the GLTF load, so several frames queued it).
+- Measured (key 6 setup: heat 3.05 on the long straight, drone overhead, no cruiser staged): before the fix heat sat at
+  3.05 for 11.4 s of telemetry; after, it drains at 0.42/s from 1.2 s to 0 in ~6 s, and the first cruiser to arrive
+  re-locks it. 59.9 fps, no page errors.
+
 **Still open (next):**
 - A human plain-keyboard pass of the cold escape (Definition of Done 1), ideally a few tries, judged by eye.
 - L5: the 3.6 m sidewalk band still runs under ~1,000 buildings' walls (storefront bases); 19 buildings still stand in

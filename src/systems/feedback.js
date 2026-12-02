@@ -98,6 +98,7 @@ export function wireFeedback(game) {
         let t = '', c = '#FFF4E0';
         if (H.heat > 0) {
           if (H.anySeen) { t = 'SPOTTED'; c = '#FF5A5F'; }
+          else if (H.droneSees) { t = 'DRONE OVERHEAD'; c = '#F2C14E'; }
           else if (states.includes('LAST_KNOWN_POSITION')) { t = 'LOST YOU · CHECKING LAST SEEN'; c = '#F2C14E'; }
           else if (states.includes('SEARCH')) { t = 'SEARCHING THE AREA'; c = '#F2C14E'; }
           else t = 'RESPONDING';

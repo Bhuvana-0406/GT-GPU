@@ -212,7 +212,8 @@ export class Missions {
     }
     if (st === 'escape') {
       if (g.heat.heat <= 0) this.setStep('deliver1');
-      else this.objSub = g.player.car ? (g.heat.anySeen ? 'They see you — <b>corners, alleys, drifts</b> break their sight' : 'Out of sight… heat draining') : 'Get in your car (<b>F</b>) · break line of sight';
+      else this.objSub = g.player.car ? (g.heat.anySeen ? 'They see you — <b>corners, alleys, drifts</b> break their sight'
+        : g.heat.droneSees ? 'The drone watches, but heat still drains — <b>keep moving</b>' : 'Out of sight… heat draining') : 'Get in your car (<b>F</b>) · break line of sight';
     }
     const inZone = (p) => near(p, 4.2) && (!g.player.car || Math.abs(g.player.car.speed) < 4);
     if ((st === 'deliver1' || st === 'deliver2' || st === 'deliver3') && inZone(this.hq)) {

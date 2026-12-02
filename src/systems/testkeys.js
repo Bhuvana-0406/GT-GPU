@@ -35,7 +35,6 @@ export function setupTestKeys(game) {
       // medium-heat wheeled chase already under way: in the car at ~9 m/s on 2nd St, ~50 m before the wide
       // 2nd/Folsom 90-degree intersection, two cruisers following 30 m and 45 m behind at the same pace
       const inter = { x: 197.96, z: 103.34 };
-      const p0 = lanePoseToward(162, 68, inter.x, inter.z, 0, true);
       // start ~45 m from the junction centre (~38 m before its kerb line)
       const p = lanePoseToward(166, 72, inter.x, inter.z, 0, false); // kerbside lane: room for the right turn
       const yaw = Math.atan2(p.fx, p.fz);
@@ -51,6 +50,16 @@ export function setupTestKeys(game) {
         roll(v, 9);
       }
       log('2 medium-heat chase 50 m before Folsom St');
+    }
+    if (code === 'Digit6') {
+      // heat-3 getaway on the long straight: rolling in the car, heat 3.05 so a drone joins overhead, no cruiser
+      // staged — the dispatcher sends one from out of view, so for the first seconds the only eye is the drone
+      const p = lanePoseToward(130, 38, 300, 210, 0, true);
+      const yaw = Math.atan2(p.fx, p.fz);
+      putInCar(game.parkedCar, p.x, p.z, yaw);
+      game.rig.yaw = yaw;
+      game.heat.heat = 3.05; game.heat.unseenT = 0;
+      log('6 heat-3 drone over the long straight, no cruiser in sight');
     }
     if (code === 'Digit3') {
       // Tier 3: jump the story to the courier takedown, in the car near HQ

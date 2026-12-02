@@ -24,6 +24,7 @@ export class Heat {
   constructor(game) {
     this.g = game; this.heat = 0; this.unseenT = 0; this.pursuers = []; this.drones = [];
     this.gauge = 0; this.spawnT = 0; this.drainMul = 1; this.anySeen = false; this.lastSeen = null;
+    this.droneSees = false; this.droneLoading = false;
     this.state = 'CALM'; this.alarmT = 0; this.contact = true; this.closeDispatch = 0;
   }
   get level() { return Math.ceil(this.heat - 0.001); }
@@ -221,6 +222,7 @@ export class Heat {
       // light bar strobe
       if (v.bar) { const on = Math.sin(performance.now() * 0.018) > 0; v.bar.userData.mA.color.setScalar(0).add(new THREE.Color(0x3EE6FF).multiplyScalar(on ? 1.7 : 0.3)); v.bar.userData.mB.color.setScalar(0).add(new THREE.Color(0x9B6BFF).multiplyScalar(on ? 0.3 : 1.7)); }
     }
+    this.droneSees = false;
     for (const dr of this.drones) {
       dr.phase += dt;
       const tx = tp.x + Math.cos(dr.phase * 0.5) * 12, tz = tp.z + Math.sin(dr.phase * 0.5) * 12;
@@ -228,9 +230,13 @@ export class Heat {
       dr.grp.position.z += (tz - dr.grp.position.z) * Math.min(1, dt * 0.9);
       dr.grp.position.y += (tp.y + 16 - dr.grp.position.y) * Math.min(1, dt);
       dr.led.visible = Math.sin(dr.phase * 9) > 0;
-      if (this.heat >= 3 && this.hasLOS({ x: dr.grp.position.x, y: dr.grp.position.y - 1.3, z: dr.grp.position.z }, tp)) this.anySeen = true;
+      // a drone is the eye in the sky, not a gun: overhead it keeps the pursuit's last report live wherever the
+      // target goes, but it does not keep heat alive. Counting it as sight pinned anySeen true from overhead (it
+      // always has line of sight down), so at heat 3+ heat could never drain after a clean corner — the chase was
+      // unwinnable. Only a cruiser's line of sight holds heat now; the drone just keeps responders aimed at you.
+      if (this.hasLOS({ x: dr.grp.position.x, y: dr.grp.position.y - 1.3, z: dr.grp.position.z }, tp)) this.droneSees = true;
     }
-    if (this.anySeen || !this.lastReport) this.lastReport = { x: tp.x, z: tp.z };
+    if (this.anySeen || this.droneSees || !this.lastReport) this.lastReport = { x: tp.x, z: tp.z };
     if (this.heat <= 0) this.lastReport = null;
     this.state = this.heat <= 0 ? 'CALM' : this.anySeen ? 'INTERCEPT' : 'EVADING';
     if (this.heat > 0) {
@@ -245,7 +251,9 @@ export class Heat {
     const active = this.pursuers.filter((v) => v.chase.state !== 'COOLDOWN').length;
     this.spawnT -= dt;
     if (active < want && this.spawnT <= 0 && this.pursuers.length < 5) { this.spawnT = this.closeDispatch > 0 ? 0.8 : 2.5; this.spawnPursuer(); }
-    if (this.heat >= 3 && this.drones.length < 1) this.spawnDrone();
+    // one spawn in flight at a time: spawnDrone awaits the GLTF load, so without the flag a burst of frames at
+    // heat 3+ could queue several and launch two drones over the same chase
+    if (this.heat >= 3 && this.drones.length < 1 && !this.droneLoading) { this.droneLoading = true; this.spawnDrone().finally(() => { this.droneLoading = false; }); }
     if (this.heat < 1 && this.drones.length) { for (const d of this.drones) g.scene.remove(d.grp); this.drones = []; }
     // recycle: cooled-down, far or stuck pursuers once out of sight
     for (const v of [...this.pursuers]) {
