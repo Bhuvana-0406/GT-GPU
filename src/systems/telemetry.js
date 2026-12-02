@@ -15,6 +15,9 @@ export class Telemetry {
 
   toggle() {
     if (this.on) {
+      // compact first line: the hold/reverse audit plus stall means over the recording (the long lines can be cut)
+      const R = this.rows, mean = (k) => r2(R.reduce((s, r) => s + r[k], 0) / (R.length || 1));
+      console.error('HOLD ' + JSON.stringify({ secs: r2(this.t), traffic: mean('traffic'), stall5: mean('stall5'), stall15: mean('stall15'), stall15max: R.reduce((m, r) => Math.max(m, r.stall15), 0), ...this.holdReport() }));
       console.error('TELEMETRY ' + JSON.stringify(this.rows));
       console.error('AUDIT ' + JSON.stringify(this.auditReport()));
       this.rows = [];
@@ -26,6 +29,8 @@ export class Telemetry {
       sideN: 0, wrongSide: 0, againstOneway: 0, wrongLog: [], offN: 0, offRoad: 0, offLog: [],
       pedN: 0, pedRoadStill: 0, stillT: new WeakMap(), pedStuck: new Set(), pedStuckLog: [],
       fHits: 0, fHitLog: [], fWatch: null,
+      // AI hold/reverse audit (lane AI cars: traffic, courier and poach vans): see audit()
+      hold: { n: 0, blockedN: 0, revBy: {}, revBlocked: 0, revEp: 0, revEp03: 0, maxRev: 0, revDist: 0, revBump: 0, prev: new WeakMap(), run: new WeakMap(), qT: new WeakMap(), queues: [], creepN: 0, gapN: 0, gapSum: 0, gapTight: 0, revPush: 0, ep: new WeakMap(), log: [] },
       // pursuit cornering: every cruiser sample and the player car's, with carriageway clearance (rowClearance, > 0.5
       // = centre on the pavement; > -1.0 = the car's side over the kerb line, a ~2 m wide car), and the same restricted to the junction boxes they pass through (within 30 m of a
       // degree-3+ node); deepest clearance; time in sight, closest approach
@@ -157,9 +162,82 @@ export class Telemetry {
     }
   }
 
+  // Does a lane-AI car that wants to stand still actually stand still? Per car every 0.2 s: signed travel along its
+  // own heading since the last sample (< 0 = rolling backwards), its speed sign against what it is waiting for
+  // (blockBy: car/junction/ped/...), how far each backward roll goes, backward rolls while touching another vehicle
+  // (the accordion), and how long each in-view queue stop lasts (stopped + blocked + in the camera frustum).
+  holdAudit(v, dt) {
+    const H = this.aud.hold, p = v.curP, h = v.heading(), by = v.ai.blockBy || 'none';
+    const last = H.prev.get(v); H.prev.set(v, { x: p.x, z: p.z });
+    H.n++;
+    // the last physics step's controls against the speed that step saw: brake pressed at <= 1 m/s is the
+    // brake-becomes-reverse branch of Vehicle.fixedUpdate (unless the car asked for a hold)
+    if (v.ctrl.brake > 0 && v.speed <= 1 && !v.held) H.revPush++;
+    const blocked = by !== 'none';
+    if (blocked) H.blockedN++;
+    if (v.speed < -0.02) H.creepN++;
+    if (v.speed < -0.1) {
+      H.revBy[by] = (H.revBy[by] || 0) + 1;
+      if (blocked) H.revBlocked++;
+      let touching = false;
+      phys.world.contactPairsWith(v.collider, (o) => {
+        if (touching || !this.g.vehicles.some((w) => w !== v && w.collider.handle === o.handle)) return;
+        phys.world.contactPair(v.collider, o, (m) => { for (let i = 0; i < m.numContacts(); i++) if (m.contactDist(i) < 0.05) touching = true; });
+      });
+      if (touching) H.revBump++;
+    }
+    if (last) {
+      const along = (p.x - last.x) * Math.sin(h) + (p.z - last.z) * Math.cos(h);
+      let run = H.run.get(v) || 0;
+      if (along < -0.0005) {
+        if (run === 0) H.ep.set(v, { t: r2(this.t), at: [Math.round(p.x), Math.round(p.z)], by, role: v.role, thr: r2(v.ctrl.throttle), brk: r2(v.ctrl.brake), vmin: 0, touch: 0, vis: this.g.isVisible(p.x, p.z) ? 1 : 0 });
+        const ep = H.ep.get(v); ep.vmin = Math.min(ep.vmin, r2(v.speed));
+        // who touches it (real contact points): role, where (lon > 0 ahead of it), facing (cos), its speed and AI wait
+        if (!ep.touch) phys.world.contactPairsWith(v.collider, (o) => {
+          const w = this.g.vehicles.find((x) => x !== v && x.collider.handle === o.handle);
+          if (!w || ep.touch) return;
+          let real = false;
+          phys.world.contactPair(v.collider, o, (m) => { for (let i = 0; i < m.numContacts(); i++) if (m.contactDist(i) < 0.05) real = true; });
+          if (!real) return;
+          const dx = w.curP.x - p.x, dz = w.curP.z - p.z;
+          ep.touch = { role: w.role, lon: r2(dx * Math.sin(h) + dz * Math.cos(h)), lat: r2(dx * -Math.cos(h) + dz * Math.sin(h)), face: r2(Math.cos(w.heading() - h)), spd: r2(w.speed), by: w.ai ? w.ai.blockBy : '-', thr: r2(w.ctrl.throttle) };
+        });
+        run -= along; H.revDist -= along;
+      } else if (run > 0) {
+        if (run > 0.05) H.revEp++; if (run > 0.3) H.revEp03++; H.maxRev = Math.max(H.maxRev, run);
+        if (run > 0.1 && H.log.length < 12) H.log.push({ ...H.ep.get(v), m: r2(run) });
+        run = 0;
+      }
+      H.run.set(v, run);
+    }
+    const stopped = Math.abs(v.speed) < 0.3 && blocked && this.g.isVisible(p.x, p.z);
+    // bumper gap to the car it queues behind, while stopped (packed solid = gaps near zero)
+    const b = v.ai.blocker;
+    if (stopped && b) {
+      const gap = Math.hypot(b.curP.x - p.x, b.curP.z - p.z) - (v.tpl.size.z + b.tpl.size.z) / 2;
+      H.gapN++; H.gapSum += gap; if (gap < 0.5) H.gapTight++;
+    }
+    const q = H.qT.get(v) || 0;
+    if (stopped) H.qT.set(v, q + dt);
+    else if (q > 0) { H.queues.push(r2(q)); H.qT.set(v, 0); }
+  }
+
+  holdReport() {
+    const H = this.aud.hold;
+    const qs = H.queues.slice().sort((x, y) => x - y);
+    const pct = (k) => (qs.length ? qs[Math.min(qs.length - 1, Math.floor(qs.length * k))] : 0);
+    return {
+      frames: H.n, revEnginePush: H.revPush, blockedSamples: H.blockedN, revSamples: Object.values(H.revBy).reduce((s, x) => s + x, 0), revBlocked: H.revBlocked, revBy: H.revBy,
+      revEpisodes: H.revEp, revEpOver30cm: H.revEp03, maxRev: r2(H.maxRev), revDistTotal: r2(H.revDist), revWhileTouching: H.revBump, creepSamples: H.creepN,
+      queueGapMean: r2(H.gapSum / (H.gapN || 1)), queueGapUnder50cm: H.gapTight, queueGapSamples: H.gapN,
+      revLog: H.log, queueStops: qs.length, queueMean: r2(qs.reduce((s, x) => s + x, 0) / (qs.length || 1)), queueP50: pct(0.5), queueP90: pct(0.9), queueMax: qs.length ? qs[qs.length - 1] : 0,
+    };
+  }
+
   auditReport() {
     const a = this.aud;
     return {
+      hold: this.holdReport(),
       secs: r2(this.t), spawns: a.spawns, skySpawn: a.skySpawn, maxDrop: r2(a.maxDrop), spawnedInView: a.inView, inViewLog: a.inViewLog || [],
       crashes: a.crashes, crashLog: a.crashLog,
       sideSamples: a.sideN, wrongSide: a.wrongSide, againstOneway: a.againstOneway, wrongLog: a.wrongLog,
@@ -181,6 +259,8 @@ export class Telemetry {
 
   update(dt) {
     if (!this.on) return;
+    // the hold audit runs every frame: a reverse pulse lasts a few physics steps, far shorter than the 0.2 s rows
+    for (const v of this.g.vehicles) if (v.ai) this.holdAudit(v, dt);
     this.acc += dt;
     if (this.acc < 0.2) return;
     this.acc = 0;

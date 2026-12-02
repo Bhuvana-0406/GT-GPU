@@ -1085,6 +1085,65 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
   it and walkers step round it (rays, sidesteps), not plan round it. Walkers knocked into the road walk back by
   the FootGraph; a car-dodge sidestep can still leave someone a metre off the mesh until they walk back onto it.
   Crossing timing is unchanged: walkers cross without waiting for a gap in traffic (near-miss dodges as before).
+## Traffic holds still at junctions and in queues (no more rolling back into the queue)
+- **The lead, checked:** yes, "hold still" and "go reverse" were one control. In `Vehicle.fixedUpdate`, brake input
+  below 1 m/s became reverse engine force (that is how the player and a stuck pursuer back up), and traffic's
+  `drive()` presses the brake to stop. Measured, though, that path fired only on the one physics step where a braking
+  car crossed 1 m/s (1-6 sampled frames per 90 s idle, `revEnginePush`), and once stopped the car sat on a weak
+  12-unit coast brake. Most of the backward motion had a second cause: the HOLD audit logs who touched every car
+  that rolled backward, and each roll of more than 10 cm into a queue was a nose-to-nose contact at a junction
+  mouth (2nd/Mission, Anthony/Mission, 2nd near Minna). A car turning out of the box at ~5 m/s, `blockBy` 'none',
+  swung wide into the street it was entering and hit the car waiting at the stop line there (contact ~4 m centre
+  to centre, about 130 deg apart), shoving it 0.2-2.9 m back into the car behind.
+- **Fix:**
+  1. `ctrl.hold` (vehicle.js, brake logic only): lane-AI cars set it every step. With hold set, the brake is a brake
+     at any speed and never falls back to reverse. It is consumed every step, so a car the player or a pursuer takes
+     over drives (and reverses) normally from the next step. Player reverse and the pursuer's reverse-unstick
+     (heat.js, unchanged) don't set it. Brake lights stay lit while a car is held.
+  2. Settle and stay put (traffic.js `drive`): once the target speed is under 0.4 m/s and the car is below 1.5 m/s,
+     it holds: a gentle 0.12 brake while still rolling, then a firm 0.3 holding brake at rest (3.5x the old coast
+     brake, so the car resists a nudge). Hysteresis: it pulls away only when the target passes 1 m/s (the gap ahead
+     has opened ~1.4 m), so a queue inches up in steps instead of twitching. Throttle ramps in at 1.5/s from rest.
+  3. Stop line 3.5 m short of the junction box edge (was 1 m), which takes the waiting car's nose out of the
+     turning car's swing.
+  Courier and poaching vans use the same `drive()`, so they get the same hold.
+- **Measured (idle at spawn, `?test=1`, key 9 for 90 s, HOLD line; 9 runs on b4e8536, 6 on this branch; means):**
+  | | b4e8536 | hold only (2.) | this branch (1.-3.) |
+  |---|---|---|---|
+  | brake-as-reverse frames / run | 2.2 (0-6) | 0 | **0** |
+  | backward rolls > 5 cm / run | 1.7 | 2.2 | **0** (all 6 runs) |
+  | backward rolls > 30 cm / run | 1.0 | 1.5 | **0** |
+  | longest backward roll | 1.12 m (2.85 m in a burst run) | 1.16 m | **0.01 m** |
+  | total backward travel, all cars / run | 0.86 m | 1.48 m | **0.04 m** |
+  | car-car contacts > 2 m/s (AUDIT crashes) / run | 2.2 | 2.3 | **0.7** |
+  | stall5 / stall15 mean | 4.8 / 2.43 | 5.05 / 2.33 | **1.33 / 0.23** |
+  | stall15 worst moment | 14 | 11 | **4** |
+  | in-view queue stops: P90 / max | 8.4 s / 15.6 s | 10.0 s / 19.0 s | **4.1 s / 9.0 s** |
+  Traffic count unchanged (21.9 cars on average in every set). Run-to-run spread is large (baseline stall15 per run
+  0.1-7.3), so these are means. The `why` column (stalled > 15 s) drops from hundreds of junction ('j') and mutual
+  ('m') samples in the bad baseline runs to tram ('t', cars waiting behind the cable car) and a few queue ('q') samples.
+- **Tried and dropped:** a bumper check (stop for any stationary car whose nose, centre or tail sits < 1.5 m off our
+  heading within 8 m plus braking distance). It cut contacts to 0.3/run but made nose-to-nose pairs wait for each
+  other (stall15 4.0, queue max 28 s), the opposite of what was asked. Also dropped: making the right-of-way
+  early pass speed-aware. Over 3 runs it showed no benefit and more mutual ('m') waits.
+- **Telemetry (logging only):** key 9 now also prints a `HOLD {...}` line first: brake-as-reverse frames, backward
+  travel along each car's own heading (episodes, longest, total), reverse samples by `blockBy`, the first 12 rolls
+  over 10 cm with who touched the car (role, position, facing, speed, `blockBy`), in-view queue-stop durations,
+  bumper gaps in queues, and stall5/stall15 means over the recording.
+- **Unaffected:** player car (no `hold`: S still reverses), pursuers (heat.js untouched; its reverse-unstick sets
+  brake without hold), parked car (no AI). Poaching van, same seed on both builds: key O, the van is 244 m from
+  the signing at 37 s on this branch and 239 m on b4e8536; key I, the box-in fills and resolves at t = 13 s on both.
+  The courier van runs the same `drive()` (not separately replayed).
+- **Budget (spawn view, self-test key 0 after a 20 s settle, 9 runs each, no rendering change):** b4e8536 draw
+  268-284, triangles 681-785 k (mean 712 k, 1 FAIL at 785 k), 53-56 asset textures; this branch draw 266-291,
+  triangles 664-806 k (mean 725 k, 2 FAILs at 753 k / 806 k), 56 asset textures. Delta: about +0 draw calls and +13 k mean
+  triangles, inside the run-to-run swing of which cars and people are in frame. b4e8536 fails the triangle budget
+  the same way, so the 750 k line is already marginal at spawn. No other self-test failures in 9 branch runs (no
+  `ped_sole` flake seen this time).
+- Screens (local, gitignored): tools/shots/junction_near.png and tools/shots/jqueue.png (10 frames, 0.8 s apart, 2nd/Mission from the
+  2nd St sidewalk). The waiting car holds at the line while cross traffic passes, then pulls away; nothing rolls back.
+- Files: src/entities/vehicle.js (hold flag in the brake branch, brake light), src/systems/traffic.js (hold/creep,
+  stop line), src/systems/telemetry.js (HOLD audit).
 
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on

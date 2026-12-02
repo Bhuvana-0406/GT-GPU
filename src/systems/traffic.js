@@ -204,7 +204,10 @@ export class Traffic {
     if (busy && toNode > R - 1) {
       if (!waits.has(node)) waits.set(node, new Map());
       if (!waits.get(node).has(v)) waits.get(node).set(v, this.time);
-      return Math.max(0, toNode - R - 1);
+      // Stop line 3.5 m short of the box edge (was 1 m). Measured at 2nd/Mission and Anthony/Mission: a car turning
+      // out of the box at ~5 m/s swings wide into the street it enters and met the nose of the car waiting
+      // there at the old line (contact at ~4 m centre to centre, ~130 deg apart), shoving it 0.2-1.2 m back into its queue.
+      return Math.max(0, toNode - R - 3.5);
     }
     waits.get(node)?.delete(v);
     if (!this.holds.has(node)) this.holds.set(node, new Set());
@@ -389,8 +392,21 @@ export class Traffic {
     if (blockD < 22) target = Math.min(target, Math.max(0, (blockD - 7) * 0.7));
     ai.tgt = target; // telemetry: the speed it's aiming for
     const dv = target - speed;
-    v.ctrl.throttle = dv > 0.3 ? clamp(dv / 4, 0.15, 0.7) : 0;
-    v.ctrl.brake = dv < -1 ? clamp(-dv / 5, 0.2, 1) : 0;
+    // Stopped (or stopping) for something: settle and stay put on a holding brake. Hysteresis: once held, it moves
+    // again only when the gap ahead has opened ~1.4 m (target > 1 m/s), so a queue inches up in steps instead of
+    // twitching on every few centimetres the leader rolls.
+    ai.holding = ai.holding ? target < 1 : target < 0.4 && speed < 1.5;
+    if (ai.holding) {
+      v.ctrl.throttle = 0;
+      // gentle while still rolling (a hard bite at 1 m/s pitches the body and rocks it back), firm once at rest
+      v.ctrl.brake = speed > 0.3 ? 0.12 : 0.3;
+    } else {
+      // pulling away from rest (the leader cleared): throttle ramps in over ~0.4 s, no lurch into the gap
+      const thr = dv > 0.3 ? clamp(dv / 4, 0.15, 0.7) : 0;
+      v.ctrl.throttle = Math.min(thr, v.ctrl.throttle + 1.5 * dt);
+      v.ctrl.brake = dv < -1 ? clamp(-dv / 5, 0.2, 1) : 0;
+    }
+    v.ctrl.hold = true; // traffic never reverses: the brake is a brake at any speed (see Vehicle.fixedUpdate)
     v.ctrl.drift = false;
     ai.blockT = speed < 0.3 && blockD > 22 ? ai.blockT + dt : 0;
     // stall clock: time without progress for ANY reason (stuck leader, queued behind one, mutual block at a junction)

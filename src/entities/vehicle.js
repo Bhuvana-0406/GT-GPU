@@ -680,8 +680,13 @@ export class Vehicle {
     if (c.throttle > 0) {
       if (fwdSpeed < -1) brk = TUNE.brakeForce * 0.6; else eng = TUNE.engineForce * boost * c.throttle * clamp(1 - fwdSpeed / top, 0, 1) * (this.power || 1);
     }
+    // Below 1 m/s the brake pedal doubles as reverse (how the player and a stuck pursuer back up). A lane-AI car
+    // stopping for a queue/junction/person sets `hold` instead: brake only, at any speed, so it settles and stays
+    // put rather than getting a reverse shove on the step it crosses 1 m/s. `hold` is per step (drive() sets it
+    // every step), so a car the player or a pursuer takes over drives normally from the next step.
+    this.held = !!c.hold; c.hold = false;
     if (c.brake > 0) {
-      if (fwdSpeed > 1) brk = TUNE.brakeForce * c.brake;
+      if (fwdSpeed > 1 || this.held) brk = TUNE.brakeForce * c.brake;
       else eng = -TUNE.engineForce * 0.45 * c.brake * clamp(1 + fwdSpeed / 12, 0, 1);
     }
     // off-throttle: engine braking + rolling resistance (~2-3 m/s^2) so a released car actually comes to rest; parked on hills
@@ -778,7 +783,7 @@ export class Vehicle {
     }
     if (this.puck) this.puck.rotation.y += 0.25;
     this.beam.visible = night > 0.15;
-    this.mat.userData.uBrake.value = this.ctrl.brake > 0 && this.speed > 0.5 ? 1 : 0;
+    this.mat.userData.uBrake.value = this.ctrl.brake > 0 && (this.speed > 0.5 || this.held) ? 1 : 0;
   }
 
   // world-space tyre bottom gap for wheel i (for the self-test)
