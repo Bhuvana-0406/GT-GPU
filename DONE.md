@@ -474,7 +474,7 @@ player had to guess which corner breaks line of sight.
 - src/world/pednav.js builds the Yuka NavMesh with hash maps (Yuka's fromPolygons/graph build are O(n^2)), adds
   T-junction vertices so neighbours share whole portals, fills the spatial index directly; findPath is Yuka's.
   Build ~0.4-1.3 s after load; ~131 MB heap. Paths 1-5 ms.
-- Proof (test key N): the nearest person walks to a point 40-90 m away across a street. 5 of 6 runs arrived
+- Proof (test key `.`): the nearest person walks to a point 40-90 m away across a street. 5 of 6 runs arrived
   (81-114 m paths, 0 samples off the mesh or in a building, carriageway only at crossings); the 6th met street
   furniture, sidestepped, gave up after 12 s and rejoined the walk graph (the fallback). Everyone else still walks
   the FootGraph.
@@ -1066,7 +1066,7 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
   Planner: ~35 searches a minute for 28 people (0.6/s), median 0.3 ms, p95 <= 0.9 ms, worst 2.5 ms; planner work
   per frame worst 3.2 ms (includes the test-mode audit). Spot grid 4-9 ms, once, during loading. Frame rate in these runs
   swung between 15 and 60 fps median for both builds alike (the machine was shared with other builds); the crowd
-  step and planner timings above are the like-for-like comparison. Key N proof still works: 66-92 m paths, 0
+  step and planner timings above are the like-for-like comparison. Key `.` proof still works: 66-92 m paths, 0
   samples off the mesh or in a building, carriageway only at crossings. Earlier runs before the last two fixes put
   walkers in the road for 20-80 samples a minute (bump stumbles over the border, sliding round kerbside furniture),
   which is what the border clamp and the bump rule fixed.

@@ -231,7 +231,7 @@ export function setupTestKeys(game) {
         console.error('KERBPASS ' + JSON.stringify({ car: [+cp.x.toFixed(1), +cp.z.toFixed(1)], carRc: +net.rowClearance(cp.x, cp.z).toFixed(2), half, people: ped.map((q, i) => ({ lon: +((q.cur.x - cp.x) * hx + (q.cur.z - cp.z) * hz).toFixed(1), lat: +((q.cur.x - cp.x) * -hz + (q.cur.z - cp.z) * hx).toFixed(2), rc: +net.rowClearance(q.cur.x, q.cur.z).toFixed(2), vis: q.group.visible && q.avatar.root.visible, moved: +Math.hypot(q.cur.x - home[i].x, q.cur.z - home[i].z).toFixed(2), reactions: q.reactions || 0, dodges: q.dodges || 0 })) }));
       }, ms);
     }
-    if (code === 'KeyN') {
+    if (code === 'Period') { // . : ped NavMesh A->B proof (N is the player's night toggle)
       // Ped NavMesh proof: the person nearest the founder walks to a mesh point 40-90 m away on the far side of a
       // street (so the path has to use a crossing), along a Yuka path; the path is drawn and checked point by point
       const nav = game.pedNav;
