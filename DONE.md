@@ -757,6 +757,58 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
   no lane-keeping beyond the sidewalk speed limit; bikes don't go back into docks; peds walking into a parked machine
   turn round as they do at other furniture; the HUD speedometer shows only for cars.
 
+## Loose street furniture: trash cans, news boxes and cones move when you hit them
+Before, every trash can stood like a bollard: a PROP collider that people stopped dead against, and only a car could
+knock it over (an instant snap to 83 degrees, no motion). Now the light kinds (`trash`, `newsA/B/C`, `cone`) react
+to anyone (src/world/looseprops.js):
+- **On foot:** walking into one shoves it ahead with a wobble; its PROP box travels with it, so you push it rather
+  than stop. Running into it (>= 2.4 m/s for a can, 2.7 for a news box, 0.9 for a cone), shoving it against the
+  kerb or a wall, or a fourth shove in a row tips it over: it falls under a gravity-style tilt, skids, and its
+  collider is removed, so a fallen can is never an invisible wall. A can already down is kicked along by whoever walks
+  through it (and by the founder riding a bike or scooter). Founder speed is the controller's intended velocity,
+  so a can the capsule is pressed against still gets shoved.
+- **Pedestrians:** a brush nudges it (half strength: a rock and a few centimetres). They never tip a can, only cones.
+- **Cars:** the existing `knockCheck` now hands light props to the same system: over, a small hop, a skid of up to
+  0.55 x speed with friction, kicked again if the car keeps pushing it. The sparks/clang/speed toll fire once.
+- **Rules kept:** every slide step is checked against the carriageway (`rowClearance > CURB + 0.25`) and buildings
+  (0.3 m pad); a blocked step slides along the kerb or stops, so a knocked prop ends at the kerb at worst, never in
+  the lanes. Fallen props have no collider, so they never block the sidewalk or the walk lines. Moved props are put
+  back home, upright with their collider, once they are out of the stream radius. Heavy furniture (lamps,
+  hydrants, meters, planters, benches, racks, shelters, vents, carts) is unchanged on foot; a car's 0.8 m shove of a
+  heavy prop is now skipped if it would land on the carriageway.
+- **Drawing:** a moving prop rewrites only its own slot in its existing InstancedMesh (the slot index is recorded
+  at stream time) and the buffer is uploaded once per frame when something moved. No new meshes, materials,
+  textures or draw calls; kit.js is untouched.
+- **Test keys (?test=1, placement only):** T founder 5 m before the nearest trash can with a clear run-up (hold W;
+  Z first to walk), Y the same before a hydrant, G in the parked car on the sidewalk 10 m before a can rolling at
+  8 m/s, V the nearest can set 2.2 m ahead of a walking pedestrian in view; X logs `LOOSE {...-after}` (moved, down,
+  tilt, rc = metres behind the carriageway edge, collider kept, founder distance, counters).
+- **Measured** (`LOOSE` lines; shots in tools/shots/, gitignored):
+  - Run (T, W 2.3 s): `founder:trash:3.6:down`, the can tipped (tilt 1.57), moved 0.38 m, rc 2.2, collider dropped;
+    the founder carried on 8.3-9.6 m from a 5 m run-up (loose_T_turn.png: can on its side behind him).
+  - Walk (Z, T, W 6.5 s): three shoves at 1.4 m/s (`founder:trash:1.4:up` x3), over on the fourth, then one kick;
+    moved 0.75 m, collider dropped, the founder covered 9.1 m in 6.7 s (1.36 m/s of 1.4: not stopped)
+    (loose_W_push.png: can leaning ahead of him; loose_W_turn.png / loose_W_turn2.png: lying behind him).
+  - Car (G, 8 m/s): `car:trash:8.9:down` then three more kicks as the car kept pushing it; moved 6.0 m, came to rest
+    at rc 2.03 (on the pavement), collider dropped, 0 kerb stops needed.
+  - Pedestrian (V): 3 nudges, can moved 0.35 m and stays upright with its collider; with no setup at all, passers-by
+    nudged 8-31 cans per 15 s run near spawn, 0 tips.
+  - Heavy (Y, hydrant, W 3 s): founder stopped 4.5 m along the 5 m run-up, against it; hydrant moved 0, collider kept
+    (loose_Y_hydrant.png).
+- **Budget (spawn view, self-test key 0; SELFTEST line read by temporarily switching it to console.error,
+  reverted):** this branch 268 / 257 / 275 draw calls, 666k / 635k / 708k triangles, 56 asset textures, 3/3 PASS.
+  b4e8536, same method: 261 / 263 draw calls, 631k / 656k triangles, 56 asset textures (a third run, 224 calls /
+  527k / 53 textures, caught a part-loaded frame and hit the known `ped_sole` flake). Delta: within run-to-run noise
+  (this branch 257-275 vs 261-263 calls, 635-708k vs 631-656k triangles; +0 textures). Prop draw calls are unchanged by construction (same InstancedMeshes, same counts);
+  the whole-frame totals swing ~30 calls run to run with traffic and crowd.
+- Files: src/world/looseprops.js (new), src/world/props.js (slot index, place/flush, light branch in knockCheck,
+  carriageway check on the heavy shove), src/main.js (pushProps hook after the physics step, props.flush per frame,
+  test-key install).
+- Gaps: no prop-to-prop collisions (a kicked can passes through a bench); a can rolls in its sliding direction rather
+  than along its own axis; peds don't avoid a fallen can (it has no collider, they walk through it); news boxes and
+  cones only exist where the placement rules put them (cones are in the kit but none are placed on streets);
+  bike racks, benches and parked bikes stay solid on foot (micromobility.js owns the parked machines).
+
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
   foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
