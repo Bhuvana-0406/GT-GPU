@@ -65,8 +65,6 @@ export class Telemetry {
         // > 0: the car centre is outside the carriageway edge line (on the pavement or a plaza)
         off: n ? r2(Math.abs(n.lat) - n.e.half) : null,
         w: [0, 1, 2, 3].map((i) => (car.vc.wheelIsInContact(i) ? 1 : 0)).join(''),
-        // kerb state: 'c' climbing a kerb, 'p' on the pavement (lips let it off), '' blocked by lips as normal
-        kerb: car.kerbClimb ? 'c' : phys.curbIgnore.has(car.body.handle) ? 'p' : '',
         // collision-group member bits the chassis is in active contact with (CURB 128, PROP 32, PED 8, CAR 4, STATIC 1)
         touch: (() => { let m = 0; phys.world.contactPairsWith(car.collider, (o) => { if (o) m |= o.collisionGroups() >>> 16; }); return m; })(),
         susp: [0, 1, 2, 3].map((i) => r2(car.vc.wheelSuspensionLength(i) ?? -1)),

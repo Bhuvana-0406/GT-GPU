@@ -52,10 +52,11 @@ function carMaterial(paint) {
     key: 'car', rim: true,
     hooks: {
       uniforms: { uSunView: SUN_VIEW, uPaint: m.userData.uPaint, uBrake: m.userData.uBrake, uFadeOff: m.userData.uFadeOff },
-      vertPars: 'attribute float aKind; varying float vKind;' + OCCLUDER_FADE.vertPars,
+      // instanced wheels: aNoFade (per instance) is 1 for the car you're in, so its wheels never fade (syncWheels)
+      vertPars: 'attribute float aKind; varying float vKind;\n#ifdef USE_INSTANCING\nattribute float aNoFade;\n#endif\n' + OCCLUDER_FADE.vertPars,
       vertBegin: 'vKind = aKind;',
       tail: OCCLUDER_FADE.tail,
-      vertWorld: OCCLUDER_FADE.vertWorld,
+      vertWorld: OCCLUDER_FADE.vertWorld + '\n#ifdef USE_INSTANCING\nvOccFade *= 1.0 - aNoFade;\n#endif\n',
       fragPars: 'uniform vec3 uSunView; uniform vec3 uPaint; uniform float uBrake; uniform float uFadeOff; varying float vKind;' + OCCLUDER_FADE.fragPars,
       afterColor: 'if (uFadeOff < 0.5) ' + OCCLUDER_FADE.afterColor + `
         if (vKind > 0.5 && vKind < 1.5) diffuseColor.rgb = uPaint;
@@ -87,6 +88,50 @@ function kindOf(m, def) {
   return 0;
 }
 
+/**
+ * Smooth shading for the low-poly car models, which are authored flat-shaded (SUV body: 74 % of shared vertices
+ * carry a split normal, 29 deg on average), so every facet caught its own toon band and highlight. Each vertex
+ * normal becomes the area-weighted average of the faces that share its position (to 1 mm) and lie within `crease`
+ * of its own face; sharper edges (panel lines, tyre sidewalls) stay hard.
+ *
+ * Args:
+ *   g: non-indexed BufferGeometry with position and normal (modified in place).
+ *   crease: angle (rad) above which two faces keep a hard edge.
+ */
+function creaseNormals(g, crease) {
+  const P = g.attributes.position.array, N = g.attributes.normal.array, tris = P.length / 9;
+  const fn = new Float32Array(tris * 3); // face normal scaled by twice the area, oriented like the authored normals
+  const at = new Map(); // position key -> triangles touching it
+  const key = (i) => `${Math.round(P[i] * 1000)},${Math.round(P[i + 1] * 1000)},${Math.round(P[i + 2] * 1000)}`;
+  for (let t = 0; t < tris; t++) {
+    const a = t * 9;
+    const ux = P[a + 3] - P[a], uy = P[a + 4] - P[a + 1], uz = P[a + 5] - P[a + 2];
+    const vx = P[a + 6] - P[a], vy = P[a + 7] - P[a + 1], vz = P[a + 8] - P[a + 2];
+    let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    // some source meshes have mixed winding: trust the authored normals for which way the face points
+    if (x * (N[a] + N[a + 3] + N[a + 6]) + y * (N[a + 1] + N[a + 4] + N[a + 7]) + z * (N[a + 2] + N[a + 5] + N[a + 8]) < 0) { x = -x; y = -y; z = -z; }
+    fn[t * 3] = x; fn[t * 3 + 1] = y; fn[t * 3 + 2] = z;
+    for (let c = 0; c < 3; c++) { const k = key(a + c * 3); let l = at.get(k); if (!l) at.set(k, (l = [])); l.push(t); }
+  }
+  const cosC = Math.cos(crease);
+  for (let t = 0; t < tris; t++) {
+    const fx = fn[t * 3], fy = fn[t * 3 + 1], fz = fn[t * 3 + 2], fl = Math.hypot(fx, fy, fz);
+    if (fl < 1e-12) continue; // degenerate: keep the authored normal
+    for (let c = 0; c < 3; c++) {
+      const v = t * 9 + c * 3;
+      let sx = 0, sy = 0, sz = 0;
+      for (const u of at.get(key(v))) {
+        const gx = fn[u * 3], gy = fn[u * 3 + 1], gz = fn[u * 3 + 2], gl = Math.hypot(gx, gy, gz);
+        if (gl < 1e-12 || (fx * gx + fy * gy + fz * gz) / (fl * gl) < cosC) continue;
+        sx += gx; sy += gy; sz += gz;
+      }
+      const l = Math.hypot(sx, sy, sz) || 1;
+      N[v] = sx / l; N[v + 1] = sy / l; N[v + 2] = sz / l;
+    }
+  }
+  g.attributes.normal.needsUpdate = true;
+}
+
 // Bake a list of meshes (world matrices relative to `rel`) into one geometry with colour + aKind.
 function bake(list, def, rel) {
   const parts = [];
@@ -97,6 +142,7 @@ function bake(list, def, rel) {
     const groupsList = geo.groups.length ? geo.groups : [{ start: 0, count: geo.index ? geo.index.count : geo.attributes.position.count, materialIndex: 0 }];
     const ng = floatGeometry(geo).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     if (!ng.attributes.normal) ng.computeVertexNormals();
+    creaseNormals(ng, (50 * Math.PI) / 180);
     const n = ng.attributes.position.count;
     const col = new Float32Array(n * 3), kind = new Float32Array(n);
     for (const gr of groupsList) {
@@ -135,18 +181,28 @@ async function loadTemplate(kind) {
     const fronts = wheels.filter((w) => w.box.getCenter(C()).z > 0);
     const flList = fronts.filter((w) => w.box.getCenter(C()).x > 0);
     const flBox = flList.reduce((b, w) => b.union(w.box), new THREE.Box3());
-    const r = (flBox.max.y - flBox.min.y) / 2 || 0.33;
-    const wwid = Math.max(0.15, flBox.max.x - flBox.min.x);
     const all = wheels.reduce((b, w) => b.union(w.box), new THREE.Box3());
     const frontZ = flList.length ? flBox.getCenter(C()).z : size.z * 0.32;
     const rears = wheels.filter((w) => w.box.getCenter(C()).z <= 0);
     const rearZ = rears.length ? rears.reduce((b, w) => b.union(w.box), new THREE.Box3()).getCenter(C()).z : -size.z * 0.32;
-    const halfTrack = wheels.length ? (all.max.x - all.min.x) / 2 - wwid / 2 : size.x * 0.42;
+    // Wheel units (a tyre with its rim and hub share a parent node). The drawn wheel is copied from the straightest
+    // single left-hand wheel: some models come with their front wheels turned (the van's are steered ~20 deg) and
+    // some pair a whole axle in one mesh (SUV, taxi rears). Copying the van's steered front wheel to all four
+    // corners made every van wheel wobble round a skewed axis as it spun.
+    const units = new Map();
+    for (const w of wheels) { const k = w.o.parent || w.o; if (!units.has(k)) units.set(k, { list: [], box: new THREE.Box3() }); const u = units.get(k); u.list.push(w.o); u.box.union(w.box); }
+    const singles = [...units.values()].map((u) => ({ ...u, c: u.box.getCenter(C()), s: u.box.getSize(C()) })).filter((u) => u.s.x < 0.6 * u.s.y && Math.abs(u.c.x) > 0.2);
+    const pick = singles.filter((u) => u.c.x > 0).sort((a, b) => a.s.x / a.s.y - b.s.x / b.s.y)[0];
+    const wheelList = pick ? pick.list : flList.map((w) => w.o);
+    const wBox = pick ? pick.box : flBox, wC = wBox.getCenter(C());
+    const r = (wBox.max.y - wBox.min.y) / 2 || 0.33;
+    const wwid = Math.max(0.15, wBox.max.x - wBox.min.x);
+    const halfTrack = singles.length >= 2 ? singles.reduce((s, u) => s + Math.abs(u.c.x), 0) / singles.length
+      : wheels.length ? (all.max.x - all.min.x) / 2 - wwid / 2 : size.x * 0.42;
     const groundLine = wheels.length ? all.min.y : bodyBox.min.y;
-    const flC = flBox.getCenter(C());
     // body: shift so the wheels' ground line is y = 0; wheel: centred on its own axle centre
     const bodyGeo = bake(bodies, def, new THREE.Matrix4().makeTranslation(0, groundLine, 0));
-    const wheelGeo = bake(flList.map((w) => w.o), def, new THREE.Matrix4().makeTranslation(flC.x, flC.y, flC.z));
+    const wheelGeo = bake(wheelList, def, new THREE.Matrix4().makeTranslation(wC.x, wC.y, wC.z));
     return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
   })();
   templates.set(kind, p);
@@ -154,7 +210,10 @@ async function loadTemplate(kind) {
 }
 
 let wheelFilter = null;
-// One InstancedMesh per car model draws every wheel of that model (4 per car) in a single call.
+// One InstancedMesh per car model draws every wheel of that model (4 per car) in a single call. Per instance,
+// aNoFade turns the see-through occluder fade off for the car you're in, as its body has: the wheels share one
+// material with every other car, so in chase cam your rear wheels sat on the camera's sight line and were
+// dithered out completely.
 const wheelPools = new Map();
 export function syncWheels(scene, vehicles) {
   for (const p of wheelPools.values()) p.n = 0;
@@ -162,18 +221,21 @@ export function syncWheels(scene, vehicles) {
     let p = wheelPools.get(v.kind);
     if (!p) {
       const im = new THREE.InstancedMesh(v.tpl.wheelGeo, carMaterial(0x2A2638), 160);
+      im.geometry.setAttribute('aNoFade', new THREE.InstancedBufferAttribute(new Float32Array(160), 1));
       im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
       scene.add(im);
-      p = { im, n: 0 }; wheelPools.set(v.kind, p);
+      p = { im, n: 0, noFade: im.geometry.attributes.aNoFade }; wheelPools.set(v.kind, p);
     }
     if (!v.group.visible) continue;
+    const nf = v.mat.userData.uFadeOff.value > 0.5 ? 1 : 0;
     for (const w of v.wheels) {
       if (p.n >= 160) break;
       w.mark.updateWorldMatrix(true, false);
+      p.noFade.array[p.n] = nf;
       p.im.setMatrixAt(p.n++, w.mark.matrixWorld);
     }
   }
-  for (const p of wheelPools.values()) { p.im.count = p.n; p.im.instanceMatrix.needsUpdate = true; }
+  for (const p of wheelPools.values()) { p.im.count = p.n; p.im.instanceMatrix.needsUpdate = true; p.noFade.needsUpdate = true; }
 }
 export class Vehicle {
   static async create(scene, kind, x, z, yaw, { paint = 0xE84A5F, role = 'traffic' } = {}) {
@@ -193,7 +255,10 @@ export class Vehicle {
     for (let i = 0; i < 4; i++) {
       const piv = new THREE.Group();
       const w = new THREE.Object3D(); // drawn by the per-model instanced wheel pool
-      if (pos[i][0] < 0) w.scale.x = -1;
+      // Right-hand wheels are the left wheel turned round (hub facing out), not mirrored: three.js flips triangle
+      // winding for a mirrored object but not for a mirrored instance, so with scale.x = -1 every right-hand wheel
+      // rendered inside out. The spin is on the parent, so the roll direction is unchanged.
+      if (pos[i][0] < 0) w.rotation.y = Math.PI;
       v.wheels.push({ piv: null, spin: null, mark: w });
       const spin = new THREE.Group(); spin.add(w);
       piv.add(spin);
@@ -234,7 +299,7 @@ export class Vehicle {
     const mass = TUNE.carMass * (this.kind === 'van' ? 1.3 : 1);
     const cd = R.ColliderDesc.roundCuboid(hx - rr, hy - rr, hz - rr, rr).setTranslation(0, y0 + hy, 0)
       .setFriction(0.04).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.15) // bodywork glances off walls instead of sticking
-      // Chassis ignores WALK sidewalk tops (the wheels carry the car); CURB lips keep it on the carriageway.
+      // Chassis ignores WALK sidewalk tops (the wheels carry the car; its floor at 0.26 m clears the 0.15 m kerb).
       .setCollisionGroups(groups(G.CAR, ALL & ~G.WALK))
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS)
       .setMassProperties(mass, { x: 0, y: 0.42, z: 0.05 }, { x: mass * 1.1, y: mass * 1.6, z: mass * 0.55 }, { x: 0, y: 0, z: 0, w: 1 });
@@ -258,8 +323,8 @@ export class Vehicle {
       vc.setWheelSideFrictionStiffness(i, TUNE.sideStiff);
     }
     this.vc = vc;
-    // wheels stand on roads, other cars and sidewalk tops. From the carriageway the CURB lip stops a car before its
-    // wheels can reach a slab; a car knocked onto the pavement rides on it instead of sinking through it.
+    // wheels stand on roads, other cars and sidewalk tops: a wheel reaching the 0.15 m kerb finds the slab top and
+    // the suspension takes the step (travel 0.25 m), so any car rolls up onto the pavement with a bump.
     if (!wheelFilter) wheelFilter = groups(ALL, G.STATIC | G.CAR | G.WALK);
   }
 
@@ -272,25 +337,6 @@ export class Vehicle {
 
   fixedUpdate(dt) {
     this.prevP.copy(this.curP); this.prevQ.copy(this.curQ);
-    // Kerbs behave like real ones. A glancing hit at speed is deflected by the hard CURB lip. Once the car's centre
-    // is past the kerb line (on the pavement) the lips let it drive back off; they block it again only when the whole
-    // car is back on the carriageway (hysteresis: no shove mid-kerb). And a slow, deliberate push — throttle held,
-    // nearly stopped, nose pointing off the road for 0.5 s — bumps the car up the 0.15 m kerb, as a real car would,
-    // instead of leaving it pinned against what reads as an invisible wall.
-    if (phys.rowClearance) {
-      const rc = phys.rowClearance(this.curP.x, this.curP.z);
-      const h = this.heading(), nose = phys.rowClearance(this.curP.x + Math.sin(h) * 2.5, this.curP.z + Math.cos(h) * 2.5);
-      const pushing = this.ctrl.throttle > 0.5 && Math.abs(this.speed) < 1.5 && nose > rc + 0.8;
-      this.kerbPushT = pushing ? (this.kerbPushT || 0) + dt : 0;
-      // a climb lasts until the centre is on the pavement, or the player lets off / backs away for 0.3 s
-      if (this.kerbPushT > 0.5) { this.kerbClimb = true; this.kerbOffT = 0; }
-      if (this.kerbClimb) {
-        this.kerbOffT = this.ctrl.throttle > 0.5 ? 0 : (this.kerbOffT || 0) + dt;
-        if (rc > 0 || this.kerbOffT > 0.3) this.kerbClimb = false;
-      }
-      if (rc > 0 || this.kerbClimb) phys.curbIgnore.add(this.body.handle);
-      else if (rc < -(this.tpl.size.x / 2 + 0.55)) phys.curbIgnore.delete(this.body.handle);
-    }
     const vc = this.vc, c = this.ctrl;
     const fwdSpeed = vc.currentVehicleSpeed();
     this.speed = fwdSpeed;
@@ -445,7 +491,6 @@ export class Vehicle {
   dispose(scene) {
     scene.remove(this.group);
     releaseContactShadow(this.blob);
-    phys.curbIgnore.delete(this.body.handle);
     phys.world.removeVehicleController(this.vc);
     phys.world.removeRigidBody(this.body);
   }

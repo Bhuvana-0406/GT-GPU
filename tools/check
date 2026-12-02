@@ -94,8 +94,8 @@ for (const [k, [x, z]] of Object.entries(place)) {
   if (inBuilding(x, z)) fail(`${k} inside a building footprint`);
 }
 
-// 4. carriageway geometry: no raised corner slab may sit on any street's lanes (a car-only kerb lip there would be
-// an invisible wall across a lane, and a slab would swallow car wheels). Uses the game's own RoadNet + cornerKerbs
+// 4. carriageway geometry: no raised corner slab may sit on any street's lanes (it would be a step across that street's
+// lanes). Uses the game's own RoadNet + cornerKerbs
 // and samples every corner cell on a 6 x 6 grid, denser than the game's own build-time test.
 const { RoadNet } = await import(path.join(ROOT, 'src/world/roadnet.js'));
 const { cornerKerbs, slabSpan, quadOnRoad } = await import(path.join(ROOT, 'src/world/corners.js'));

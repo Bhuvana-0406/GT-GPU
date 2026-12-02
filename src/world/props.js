@@ -70,7 +70,7 @@ export async function buildProps(net, scene, avoid = []) {
         const x = p.x + rx * (e.half + 0.6), z = p.z + rz * (e.half + 0.6);
         if (okSpot(x, z, 0.3)) P.signal.push({ x, z, yaw: Math.atan2(rx, rz), s: 1 });
       }
-      // Junction runoff is closed by raised, kerbed corners with car-only CURB lips (corners.js / streetmesh.js);
+      // Junction corners are raised and kerbed (corners.js / streetmesh.js);
       // bollard fences were cut: they read as a fence and left the apex open.
       let s = r0 + rnd() * 4;
       let k = 0;

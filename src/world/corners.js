@@ -1,11 +1,10 @@
 // Junction corner geometry (pure: no three.js, no physics, so tools/check can validate it offline).
 // Every sidewalk end at a degree>=3 junction is joined to the neighbouring street's sidewalk end, going round the
-// node, by curves through the points where their kerb / lip / outer / ramp lines meet. buildStreets raises a
-// kerbed corner slab on these curves and buildCurbLips puts the car-only lip on the same kerb line, so a car is
-// only ever stopped by a kerb it can see.
-import { WALK_W, CURB_LIP_HALF } from './roadnet.js';
+// node, by curves through the points where their kerb / outer / ramp lines meet. buildStreets raises a kerbed
+// corner slab on these curves.
+import { WALK_W } from './roadnet.js';
 
-// The along-street span [s0, s1] that gets a sidewalk slab and kerb lip (clipped at junction radii), or null.
+// The along-street span [s0, s1] that gets a sidewalk slab (clipped at junction radii), or null.
 export function slabSpan(net, e) {
   const r0 = net.nodeR.get(e.from) || 0, r1 = net.nodeR.get(e.to) || 0;
   const s0 = Math.min(e.len / 2, r0 + 1), s1 = Math.max(e.len / 2, e.len - r1 - 1);
@@ -25,9 +24,6 @@ export function quadOnRoad(net, a, b, c, d) {
   }
   return false;
 }
-
-// Lateral offset of the car-only kerb lip from the street centreline (a few cm inside the visual kerb).
-export const lipLat = (e) => e.half - CURB_LIP_HALF * 0.35;
 
 // Identifies one sidewalk end: street, which end, which side.
 export const endKey = (e, atFrom, side) => `${e.id}:${atFrom ? 'f' : 't'}:${side}`;
@@ -55,18 +51,17 @@ function meet(p, dp, q, dq) {
 /**
  * Builds the corner kerbs for every junction.
  *
- * A corner is kept only where its lip stays out of every carriageway (it may graze its own two streets' edges by
- * a few cm) and no part of the raised slab behind it — sampled across its whole area, not just its edges — sits on
- * any carriageway. When part of a corner runs onto another street's lanes (skewed junctions, merges, short
- * connectors) only that part is dropped: the rest is kept as one or more pieces that run on from the sidewalk
- * ends, so a car cutting the corner is stopped by a kerb it can see wherever one fits. A corner with no usable
- * stretch at all is skipped — open paving, never an invisible wall.
+ * A corner is kept only where no part of its raised slab — sampled across its whole area, not just its edges —
+ * sits on any carriageway (a slab there would be a step across another street's lanes). When part of a corner runs
+ * onto another street's lanes (skewed junctions, merges, short connectors) only that part is dropped: the rest is
+ * kept as one or more pieces that run on from the sidewalk ends, so the kerb goes round the corner wherever it
+ * fits. A corner with no usable stretch at all is skipped (open paving).
  *
  * Args:
  *   net: RoadNet (edges, nodes, deg, nodeR, sample, rowClearance).
  *
  * Returns:
- *   { corners: [{ kerb, lip, outer, ramp, keys }], skipped } — each curve a list of {x, z, y, t} with the same
+ *   { corners: [{ kerb, outer, ramp, keys }], skipped } — each curve a list of {x, z, y, t} with the same
  *   sample count; keys are the endKey()s of the sidewalk ends this piece runs on from (one or both).
  */
 export function cornerKerbs(net) {
@@ -84,7 +79,7 @@ export function cornerKerbs(net) {
         if (!ends.has(nid)) ends.set(nid, []);
         ends.get(nid).push({
           e, d, key: endKey(e, atFrom, side),
-          kerb: at(e.half), lip: at(lipLat(e)), outer: at(e.half + WALK_W), ramp: at(e.half + WALK_W + 1.2),
+          kerb: at(e.half), outer: at(e.half + WALK_W), ramp: at(e.half + WALK_W + 1.2),
         });
       }
     }
@@ -108,11 +103,11 @@ export function cornerKerbs(net) {
       const len = Math.hypot(kc.x - p.kerb.x, kc.z - p.kerb.z) + Math.hypot(q.kerb.x - kc.x, q.kerb.z - kc.z);
       const n = Math.max(2, Math.ceil(len / 1.5));
       const curve = (k) => bez(p[k], meet(p[k], p.d, q[k], q.d), q[k], n).map((c) => ({ ...c, y: (1 - c.t) * p[k].y + c.t * q[k].y }));
-      const kerb = curve('kerb'), lip = curve('lip'), outer = curve('outer'), ramp = curve('ramp');
+      const kerb = curve('kerb'), outer = curve('outer'), ramp = curve('ramp');
       // per-cell clearance: a cell either fits or not, so a corner half on another street keeps the half that fits
       const ok = [];
-      for (let k = 0; k < n; k++) ok.push(cellClear(net, kerb, lip, outer, k));
-      if (ok.every(Boolean)) { corners.push({ kerb, lip, outer, ramp, keys: [p.key, q.key] }); continue; }
+      for (let k = 0; k < n; k++) ok.push(cellClear(net, kerb, outer, k));
+      if (ok.every(Boolean)) { corners.push({ kerb, outer, ramp, keys: [p.key, q.key] }); continue; }
       // keep only runs of clear cells that run on from a sidewalk end; a mid-corner island joins neither
       // sidewalk, so it is dropped rather than left standing in the junction mouth
       let kept = 0;
@@ -124,7 +119,7 @@ export function cornerKerbs(net) {
           if (j === n - 1) keys.push(q.key);
           if (keys.length) {
             const cut = (c) => c.slice(k, j + 2);
-            corners.push({ kerb: cut(kerb), lip: cut(lip), outer: cut(outer), ramp: cut(ramp), keys });
+            corners.push({ kerb: cut(kerb), outer: cut(outer), ramp: cut(ramp), keys });
             kept++;
           }
         }
@@ -136,13 +131,10 @@ export function cornerKerbs(net) {
   return { corners, skipped };
 }
 
-// One cell (samples k..k+1) of a corner: the lip (incl. the chord between its samples) may graze a road edge by
-// < 0.5 m; the slab between the kerb and outer curves may not overlap any carriageway by more than 0.3 m anywhere
-// (sampled on a 5 x 4 grid, including the kerb line itself, whose straight chords between samples can cut toward
-// the road).
-function cellClear(net, kerb, lip, outer, k) {
-  for (const i of [k, k + 1]) if (net.rowClearance(lip[i].x, lip[i].z) < -0.5) return false;
-  if (net.rowClearance((lip[k].x + lip[k + 1].x) / 2, (lip[k].z + lip[k + 1].z) / 2) < -0.5) return false;
+// One cell (samples k..k+1) of a corner: the slab between the kerb and outer curves may not overlap any
+// carriageway by more than 0.3 m anywhere (sampled on a 5 x 4 grid, including the kerb line itself, whose straight
+// chords between samples can cut toward the road).
+function cellClear(net, kerb, outer, k) {
   for (const a of [0, 0.25, 0.5, 0.75, 1]) {
     // a point a of the way along this cell, at lateral fractions between kerb (0) and outer (1)
     const kx = kerb[k].x + (kerb[k + 1].x - kerb[k].x) * a, kz = kerb[k].z + (kerb[k + 1].z - kerb[k].z) * a;

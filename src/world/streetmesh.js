@@ -1,13 +1,12 @@
 // Lane markings (clipped outside intersection radii), curbed sidewalks with colliders, zebra crossings.
-// Sidewalk tops are WALK (people stand on them, and car wheels once a car is on the pavement); invisible car-only
-// CURB lips in front of every sidewalk edge stop a car on the carriageway before its wheels can reach a slab.
+// Sidewalk tops are WALK: people stand on them, and car wheels ride up the 0.15 m kerb onto them like real ones.
 import * as THREE from 'three';
-import { groundY, addTrimesh, G, phys } from '../core/physics.js';
+import { groundY, addTrimesh, G } from '../core/physics.js';
 import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
 import { PAL } from '../core/config.js';
-import { CURB, CURB_LIP, WALK_W } from './roadnet.js';
-import { cornerKerbs, slabSpan, lipLat, endKey, quadOnRoad } from './corners.js';
+import { CURB, WALK_W } from './roadnet.js';
+import { cornerKerbs, slabSpan, endKey, quadOnRoad } from './corners.js';
 
 class Strip {
   constructor() { this.p = []; this.c = []; this.i = []; this.n = []; this.vc = 0; }
@@ -73,7 +72,6 @@ export function buildStreets(net, scene) {
   let walkCut = 0;
   const { corners, skipped: cornersSkipped } = cornerKerbs(net);
   const cornered = new Set(corners.flatMap((c) => c.keys));
-  const endLips = []; // slab ends with no corner: a car-only kerb across each (buildCurbLips)
 
   for (const e of net.edges) {
     const span = slabSpan(net, e);
@@ -128,8 +126,8 @@ export function buildStreets(net, scene) {
         ae[1] = groundAt(ae[0], ae[2], ya) + 0.01; be[1] = groundAt(be[0], be[2], yb) + 0.01;
         if ((Math.abs(ae[1] - ao[1]) > 0.03 || Math.abs(be[1] - bo[1]) > 0.03) && !quadOnRoad(net, ao, bo, be, ae)) walk.quad(ao, bo, be, ae, walkCol);
       }
-      // Where no raised corner continues the sidewalk, the slab's open end closes with a kerb face: a visible
-      // step a car cannot ride up, instead of the old 1.4 m ramp its wheels could climb from the junction mouth.
+      // Where no raised corner continues the sidewalk, the slab's open end closes with a kerb face, as along the
+      // street: a 0.15 m step cars bump up and down, not a ramp.
       for (const k of [0, pts.length - 1]) {
         if (cornered.has(endKey(e, k === 0, side))) continue;
         const a = pts[k], ra = [-a.dz * side, a.dx * side], ya = ys[k];
@@ -137,14 +135,11 @@ export function buildStreets(net, scene) {
         const iB = [i0[0], groundAt(i0[0], i0[2], ya) - 0.05, i0[2]], oB = [o0[0], groundAt(o0[0], o0[2], ya) - 0.05, o0[2]];
         if (quadOnRoad(net, i0, o0, oB, iB)) continue;
         walk.quad(i0, o0, oB, iB, curbCol, false);
-        // car-only wall on the same line (buildCurbLips), so what stops a car is the kerb it can see
-        endLips.push({ ax: i0[0], az: i0[2], ay: i0[1], bx: o0[0], bz: o0[2], by: o0[1] });
       }
     }
   }
   // Raised corner slabs: the sidewalk continues round each kerbed junction corner at kerb height, with a visible
-  // kerb face along the same curve as the car-only lip. The corner used to be flat paving at road level, so the
-  // lip read as an invisible wall; now what stops a car is a kerb you can see.
+  // kerb face along the curve, instead of flat paving at road level.
   for (const c of corners) {
     const at = (p, lift) => [p.x, groundAt(p.x, p.z, p.y) + lift, p.z];
     for (let k = 0; k < c.kerb.length - 1; k++) {
@@ -171,7 +166,7 @@ export function buildStreets(net, scene) {
   });
   const walkMeshes = walk.meshes(walkMat);
   scene.add(...mkMeshes, ...walkMeshes);
-  // Sidewalk tops / ramps: WALK membership. The car chassis ignores them; car wheels stand on them (see CURB lips).
+  // Sidewalk tops / ramps / kerb faces: WALK membership. The car chassis ignores them; car wheels stand on them.
   for (const m of walkMeshes) {
     addTrimesh(
       new Float32Array(m.geometry.attributes.position.array),
@@ -181,90 +176,8 @@ export function buildStreets(net, scene) {
       (G.PED | G.PLAYER | G.STATIC | G.WALK | G.PROP | G.BOUNDARY),
     );
   }
-  // Hard kerb lips along every edge, every raised corner and every uncornered slab end (car-only).
-  const lips = buildCurbLips(net, corners, endLips);
-  console.info(`[streets] curb lips: ${lips.edge} edge segs (${lips.edgeCut} cut inside other streets), ${corners.length} raised corners (${cornersSkipped} skipped) → ${lips.colliders} tiles (car-only); sidewalks on WALK, ${walkCut} slab quads cut off other carriageways`);
-  return { markings: mkMeshes, sidewalks: walkMeshes, curbLips: lips, corners: corners.length };
-}
-
-/**
- * Builds invisible car-only kerb walls as tiled trimeshes along carriageway edges and along the corner kerbs, so
- * angled hits deflect instead of mounting the sidewalk or corner slab.
- *
- * Args:
- *   net: RoadNet with edges, nodeR, and node positions
- *   corners: the cornerKerbs() list the raised corner slabs were built from
- *   endLips: slab ends with no corner to continue onto (see buildStreets), as {ax, az, ay, bx, bz, by}
- *
- * Returns:
- *   { edge, edgeCut, junction, colliders } segment and collider counts
- */
-function buildCurbLips(net, corners, endLips) {
-  const lips = new TiledStrip();
-  const col = new THREE.Color(PAL.curb);
-  let edgeSegs = 0, edgeCut = 0, junctionSegs = 0;
-
-  // Vertical wall quad facing the carriageway: bottom slightly below ground, top at CURB_LIP.
-  const wallQuad = (ax, az, ay, bx, bz, by) => {
-    const y0a = ay - 0.08, y1a = ay + CURB_LIP;
-    const y0b = by - 0.08, y1b = by + CURB_LIP;
-    lips.quad([ax, y0a, az], [bx, y0b, bz], [bx, y1b, bz], [ax, y1a, az], col, false);
-  };
-
-  // Edge lips: same clipped span as the sidewalk ribbon, inset slightly into the carriageway.
-  for (const e of net.edges) {
-    const span = slabSpan(net, e);
-    if (!span) continue;
-    const pts = resample(net, e, span[0], span[1], 4);
-    const L = lipLat(e);
-    for (const side of [1, -1]) {
-      for (let k = 0; k < pts.length - 1; k++) {
-        const a = pts[k], b = pts[k + 1];
-        const ax = a.x - a.dz * side * L, az = a.z + a.dx * side * L;
-        const bx = b.x - b.dz * side * L, bz = b.z + b.dx * side * L;
-        // where this kerb line runs into another street's carriageway (merges, dual carriageways, crossings at
-        // unsignalled nodes) there is no kerb: a lip there would be an invisible wall across that street's lanes
-        if (net.rowClearance(ax, az) < -0.5 || net.rowClearance(bx, bz) < -0.5) { edgeCut++; continue; }
-        wallQuad(ax, az, groundAt(ax, az, a.y), bx, bz, groundAt(bx, bz, b.y));
-        edgeSegs++;
-      }
-    }
-  }
-
-  // Corner kerbs: the same curves the raised corner slabs are built on (see cornerKerbs), so a car is only ever
-  // stopped by a kerb it can see.
-  for (const c of corners) {
-    let prev = null;
-    for (const k of c.lip) {
-      const cur = { x: k.x, z: k.z, y: groundAt(k.x, k.z, k.y) };
-      if (prev) { wallQuad(prev.x, prev.z, prev.y, cur.x, cur.z, cur.y); junctionSegs++; }
-      prev = cur;
-    }
-  }
-  // Uncornered slab ends: the end kerb face (see buildStreets) carries a car-only wall too, so a car cannot drive
-  // up the end of the pavement where a corner was clipped away or skipped.
-  for (const l of endLips) { wallQuad(l.ax, l.az, l.ay, l.bx, l.bz, l.by); junctionSegs++; }
-
-  // Invisible collision only — the visual kerb is the 0.15 m sidewalk face. Each lip carries the contact-filter
-  // hook that makes it one-way (see phys.hooks): it ignores cars already on the pavement.
-  const meshes = lips.meshes(new THREE.MeshBasicMaterial({ visible: false }));
-  let colliders = 0;
-  for (const m of meshes) {
-    const c = addTrimesh(
-      new Float32Array(m.geometry.attributes.position.array),
-      new Uint32Array(m.geometry.index.array),
-      G.CURB,
-      0.12,
-      G.CAR,
-    );
-    c.setActiveHooks(phys.R.ActiveHooks.FILTER_CONTACT_PAIRS);
-    phys.curbHandles.add(c.handle);
-    m.geometry.dispose();
-    colliders++;
-  }
-  // how far a point is from the nearest carriageway edge (> 0: on the pavement); vehicles use it for curbIgnore
-  phys.rowClearance = (x, z) => net.rowClearance(x, z);
-  return { edge: edgeSegs, edgeCut, junction: junctionSegs, colliders };
+  console.info(`[streets] ${corners.length} raised corners (${cornersSkipped} skipped); sidewalks on WALK, ${walkCut} slab quads cut off other carriageways`);
+  return { markings: mkMeshes, sidewalks: walkMeshes, corners: corners.length };
 }
 
 // Zebra crossings from paths.json footway=crossing edges.

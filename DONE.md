@@ -415,6 +415,34 @@ player had to guess which corner breaks line of sight.
   a 90 s idle audit shows 3 traffic crashes, 4 wrong-side samples of 1,791, 0 sky spawns, 0 stuck people; a ~50 s
   drive of the key-1 route 1 crash, 4 of 2,373; self-test no failures; 59.9 fps.
 
+## Cars: real wheels, smooth paint, and kerbs you can drive over
+- **Kerbs are mountable for every car.** The invisible 0.55 m car-only kerb lips are gone, with the one-way contact
+  filter that made them passable once a car was already on the pavement, `phys.rowClearance`, and the "slow push for
+  0.5 s climbs a kerb" workaround they needed. A wheel reaching the visible 0.15 m kerb finds the slab top and the
+  suspension (0.25 m travel) takes the step, so any car rolls up with a bump, at speed or at an angle: angling into
+  the kerb at 30 mph climbs it with all four wheels on the pavement (tyre gaps 0.00-0.05 m). Cost, accepted: AI cars
+  can now leave the carriageway too. 30 s idle: 0 pavement samples of 3,152 (traffic keeps its lane). A chase: police
+  followed the player off the road (88 of 2,005 samples), and one distant cruiser cut a corner onto the pavement for
+  ~2 s. This supersedes the "cars stay on the carriageway" P0 result for AI.
+- **Right-hand wheels rendered inside out.** All four wheels of a model are drawn from one instanced mesh; the right
+  pair reused the left geometry mirrored (`scale.x = -1`). three.js flips triangle winding for a mirrored *object* but
+  not for a mirrored *instance*, so every right-hand wheel showed its inside. They are now the same geometry turned
+  180 deg about Y (hub facing out); the roll direction is unchanged.
+- **Van wheels wobbled.** Its GLB comes with the front wheels steered ~20 deg, and the front-left wheel was copied to
+  all four corners, so every van wheel spun around a skewed axis. The template now takes the straightest single
+  left-hand wheel unit (van: its rear wheel; SUV/taxi/compact unchanged); radii and track widths are unchanged.
+- **Paint was faceted.** The models are authored flat-shaded (SUV body: 74 % of position-shared vertices carry split
+  normals, 29 deg apart on average), so every facet took its own toon band and highlight. `bake` now averages vertex
+  normals across faces sharing a position within a 50 deg crease (area-weighted, oriented by the authored normal),
+  keeping panel lines and tyre sidewalls hard.
+- **Rear tyres disappeared in chase cam.** Every car's wheels shared one material with the see-through occluder fade
+  on, while the player's body had it off; the player's rear wheels sat on the camera's sight line and were dithered
+  away. The fade is now per wheel instance (`aNoFade`, 0/1 from `uFadeOff`), so the player's wheels never fade.
+- **Sinking tyres.** Measured live per wheel in telemetry `tg`: within 0.05 m of the ground in normal driving. The
+  kerb-scrape wheel lift came from the lip walls and is gone with them. A car parked off-road can still draw one
+  hanging wheel up to ~0.4 m into the raised surface beside it.
+- `tools/check` OK (1,123 kerbed corners; walk lines 0.3 % on road), self-test clean, 59.9 fps, draw calls unchanged.
+
 ## Known gaps
 - Pedestrians use paths.json footways; where 2nd/Mission-style streets have no mapped sidewalk footway, a kerbside walk line is
   derived from streets.json (joined to the nearest footway node).
