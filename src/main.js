@@ -20,6 +20,7 @@ import { syncContactShadows } from './entities/shadowblob.js';
 import { setupTestKeys } from './systems/testkeys.js';
 import { buildProps } from './world/props.js';
 import { installLooseTestKeys } from './world/looseprops.js';
+import { installFrontageKeys } from './world/frontage.js';
 import { FootGraph, Peds } from './systems/peds.js';
 import { buildPedNavMesh } from './world/pednav.js';
 import { HUD } from './ui/hud.js';
@@ -170,7 +171,7 @@ setTimeout(() => loadJSON('/assets/nav/ped-navmesh.json').then((d) => {
 }).catch((err) => console.warn('ped navmesh unavailable, walk graph only', err)), 1500);
 wireFeedback(game);
 game.pause = new PauseMenu(game);
-if (TEST_MODE) { setupTestKeys(game); installLooseTestKeys(game, props, input, groundY); }
+if (TEST_MODE) { setupTestKeys(game); installLooseTestKeys(game, props, input, groundY); installFrontageKeys(game, input); }
 installSelfTest(game);
 if (TEST_MODE) { game.telemetry = new Telemetry(game); game.chaseBot = new ChaseBot(game); }
 

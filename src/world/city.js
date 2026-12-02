@@ -123,8 +123,10 @@ export function finishCity(city, net, scene) {
   city.footprints = net.footprints;
   const fac = buildFacades(city.footprints, scene);
   city.facadeMats = fac.mats;
+  city.buildingColliders = new Set(); // handles, so a pavement ray can skip walls and cornices (frontage.js)
   for (const m of fac.group.children) {
     const g = m.geometry;
-    addTrimesh(new Float32Array(g.attributes.position.array), new Uint32Array(g.index.array), G.STATIC, 0.9);
+    const c = addTrimesh(new Float32Array(g.attributes.position.array), new Uint32Array(g.index.array), G.STATIC, 0.9);
+    city.buildingColliders.add(c.handle);
   }
 }
