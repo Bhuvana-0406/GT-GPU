@@ -26,6 +26,8 @@ carriageway edge, per-wheel contact/suspension, kerb state, heat/gauge, each cru
 flush all rows as one `TELEMETRY [...]` console.error line (the screenshot harness keeps only the first 10 console lines).
 `\` (backslash) kerb views on curved blocks (each press: next spot, car at rest in the kerbside lane, founder on the pavement).
 `-` kerb step view: a pedestrian 2.5 m out on the nearest crossing walks up the kerb toward the founder (KERBSTEP height trace).
+`Ctrl+B` rider kerb approach (on a bike at rest in the 2nd St kerbside lane, 35° to the kerb; hold W). `Alt+B` rider kerb
+sweep: every rideable up and down the kerb at several speeds/angles, then a car / post / wall (KERBRIDE lines, ~4 min).
 Setup keys only place position/state; they never touch tuning, assists or pursuer pace. Key 9 only logs.
 
 ## Cold-start route (no `--test`, all within ~200 m of spawn)
@@ -1252,6 +1254,70 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
   ±0.03 limit, a walker on a plain sidewalk); a later 3-run set had one `ped_sole` 0.373 m at (-24.8, -127.9), a
   0.26 m kerb where a walker rides the edge (see gaps).
 - Files: src/systems/kerbstep.js (new), src/systems/peds.js, src/systems/selftest.js, src/systems/testkeys.js.
+
+## Riders roll up and down the kerb (bikes, e-scooters, kick scooters)
+- **Cause.** Riding moves the founder's own KCC capsule (r 0.3 m), and it hit the same kerb problem the walkers had:
+  the capsule's round foot meets the kerb corner 0.26 m short of the face. Rapier's autostep didn't lift it at riding
+  pace, so the step lost most of its forward motion, and the head-on rule in `Ride.step` then cut the speed to what was
+  made (a dead stop at the kerb). Above the crash speed (bike 6.5, e-scooter 6.0 m/s) the same rule threw the rider
+  off. At a shallow angle (20-30°) the controller slid the capsule along the face for good. The front-wheel ray was
+  not the cause: it doesn't probe WALK, so it never sees a kerb face.
+- **Fix** (same KCC and settings, no second vehicle physics, no hop):
+  - `Ride.step` runs the walkers' step-up, `kerbStepMove` (kerbstep.js), on the rider's capsule. It reacts to an abrupt
+    0.05-0.35 m rise seen ahead or a kerb face pressed against. The capsule is lifted to the kerb top in one move and
+    held there, with gravity and snap-to-ground off, while the ride carries it over the edge. Once its centre is over
+    the slab it is set down. Two changes in kerbstep.js, both no-ops for walkers: the look-ahead grows with the step
+    length (`max(0.45, 0.3 + 2 x move)`, so at 8.5 m/s the lift lands before the corner contact), and a new
+    `offKerb` option lets a rider rolling off at a shallow angle go down instead of being stepped back up onto the
+    corner (walkers keep -0.34).
+  - `Founder.moveBy` now reports which collision groups were touched on near-vertical faces, plus a `kerbPress`
+    direction for WALK faces. If the only thing pressed is a climbable kerb face, the step is neither a crash nor a
+    dead stop; it scrubs 10 % and the kerb step lifts on the next step. Walls, cars, posts and furniture (STATIC / CAR /
+    PROP faces) take the old rules unchanged.
+  - Rolling up a kerb costs speed: on the lift the speed drops to at most walkBoost + 1 (bike 4.7, scooters 4.5 m/s).
+    The existing sidewalk rule then eases it to walking pace within ~0.4 s.
+  - `Founder.render` while riding eases the drawn rider and machine height at <= 3 m/s, so the one-step lift reads as
+    a bump (largest per-frame visual change 0.11 m at ~30 fps, against a physics step of 0.16-0.21 m).
+- **Measured** (test key Alt+B, `src/systems/kerbride.js`). It is a sweep on the 2nd St kerb (0.15 m). Each run puts
+  the rider mounted a few metres from the kerb at the run's speed (initial state only), with the corridor checked
+  clear of furniture and traffic, and W held through `input.sim`. One `KERBRIDE` line per run. "Clean" means standing
+  grounded on the other level (up: slab >= 7 cm above the road beside the rider; down: road >= 7 cm below the slab).
+  Same harness and build except for the three fix files:
+
+  | approaches (speeds x angles 90/60/45/30/20°) | before (HEAD 6d5281e) | after |
+  |---|---|---|
+  | up, bike 2.5 / 5 / 8.5 m/s | 7 of 15 clean, 4 stopped dead, 2 slid along the face 6 s, 2 thrown (8.5 at 90° and 20°) | 15 of 15 |
+  | up, e-scooter 2.5 / 5 / 7.2 | 9 of 15, 3 stopped, 2 slid, 1 thrown (7.2 at 90°) | 15 of 15 |
+  | up, kick 2.5 / 4.8 | 1 of 9, 4 stopped, 4 slid | 10 of 10 |
+  | down (1.5 m/s and the sidewalk cap, 90/45/30/20°), all kinds | 18 of 18 | 22 of 22 |
+  | time from start to standing on the slab (up) | - | 0.42-2.25 s (shorter at speed) |
+  | speed 0.5-1.0 s after reaching the slab | bike 0.1-5.6, e-scooter 0.1-4.4, kick 3.0 m/s | bike 2.2-3.2, e-scooter 2.4-3.0, kick 2.4-3.0 m/s |
+
+  Approaches that found no clear spot (furniture or traffic) are left out of the counts. That was 9 before and 4
+  after; the post runs for scooters were the gap both times.
+- **Still stops / throws off:** a parked car in the lane at 8.5 (bike) and 7.2 (e-scooter) m/s throws the rider,
+  before and after. At 4 m/s it stops the front wheel (blocked 0.5 s). A shop wall at walking pace stops, before and
+  after. A post 1-2 m behind the kerb ridden at head-on at 8.5 m/s: before, the rider was thrown at the kerb itself
+  (across -0.21 m). After, the kerb scrubs the speed to 4.7 m/s, under the crash speed, so the front wheel stops at
+  the post instead of the rider being thrown.
+- **Contact sheet:** `tools/shots/kerbride.png` (test key Ctrl+B: bike at rest in the kerbside lane of 2nd St, 2.6 m
+  out, 35° to the kerb; burst 12 x 150 ms with W held). Frames 1-4 show the lane, frame 5 the slab ("sidewalk: walking
+  pace"), then riding along the paving until a parking meter stops the front wheel (frames 8-12).
+- **Ride proof** (B, F, W 4 s, F): `RIDE end escooter ... ridden 21.4 m in 5.2 s, max 7.2 m/s, front wheel blocked
+  0.0 s` (baseline ~19.9 m).
+- **Budget** (self-test key 0 after a 14 s settle, 3 runs each, `SELFTEST` vals line temporarily sent to
+  console.error): before 279 / 275 / 281 draw calls, 648k / 630k / 653k triangles, 56 asset textures; after 276 / 279 /
+  282 calls, 652k / 662k / 646k triangles, 56 asset textures. That is within the run-to-run swing: no new draws,
+  geometry or textures (logic only). Self-test: 3 PASS on the final build, plus 6 PASS in the budget runs; no
+  `SELFTEST FAIL`. `tools/check` ok.
+- Files: src/systems/ride.js, src/entities/founder.js, src/systems/kerbstep.js; test only: src/systems/kerbride.js
+  (new), src/systems/testkeys.js (Alt+B sweep, Ctrl+B kerb approach), src/main.js (sweep tick).
+- Gaps: kerbs over 0.35 m (none measured on 2nd St; DONE notes 0.26 m kerbs near spawn) still stop the rider, but they
+  never throw them, because a WALK face is exempt from the crash rule only when it is climbable. The sweep runs on one
+  straight 0.15 m kerb (2nd St). Corner kerbs and the 0.2-0.3 m kerbs near spawn were not swept. Flat-out into a
+  kerbside post right behind the kerb now stops rather than throws (see above). Riding along the gutter pressed
+  against the kerb at < 20° can still step the rider up onto it through the walkers' edge-riding rule. The rider
+  takes the kerb as one lift, with no pitch of the machine.
 
 ## Known gaps
 - Kerbs: walkers still ride a kerb corner 1.4 % of walking time (was 2.9 %), mostly at 0.2-0.3 m kerbs near spawn
