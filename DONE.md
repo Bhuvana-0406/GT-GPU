@@ -24,6 +24,7 @@ foggy at night. You are a founder in a lime shirt with an idea and no compute.
 `9` telemetry: press to start recording a row every 0.2 s (speed, steer, yaw rate, heading vs street, offset past the
 carriageway edge, per-wheel contact/suspension, kerb state, heat/gauge, each cruiser's distance/sight/state); press again to
 flush all rows as one `TELEMETRY [...]` console.error line (the screenshot harness keeps only the first 10 console lines).
+`G` kerb views on curved blocks (each press: next spot, car at rest in the kerbside lane, founder on the pavement).
 Setup keys only place position/state; they never touch tuning, assists or pursuer pace. Key 9 only logs.
 
 ## Cold-start route (no `--test`, all within ~200 m of spawn)
@@ -757,6 +758,7 @@ failures in 4 of 5 runs; one `ped_sole` flake (pedestrians; it also showed on th
   no lane-keeping beyond the sidewalk speed limit; bikes don't go back into docks; peds walking into a parked machine
   turn round as they do at other furniture; the HUD speedometer shows only for cars.
 
+<<<<<<< HEAD
 ## Setback behind the band, legal wayfinding, a parody rival, a billboard at spawn
 - **Buildings fully behind the 3.6 m sidewalk band (src/world/setback.js).** The pass pushed 2 m vertices to exactly
   WALK_W and re-simplified at 0.12 m, so chords round junction arcs and merged runs left walls 2.8-3.6 m off the
@@ -856,6 +858,55 @@ to anyone (src/world/looseprops.js):
   than along its own axis; peds don't avoid a fallen can (it has no collider, they walk through it); news boxes and
   cones only exist where the placement rules put them (cones are in the kit but none are placed on streets);
   bike racks, benches and parked bikes stay solid on foot (micromobility.js owns the parked machines).
+=======
+## Kerb on the carriageway edge, asphalt round the bends
+The sidewalk, kerb and corners now sit exactly outside the one carriageway the rest of the game uses (RoadNet half-width,
+measured by `rowClearance`: the union of round-capped street segments), with no allowance.
+- **Cause.** (1) Slab quads were 4 m chords between centreline samples, each side offset by `e.half`; on the outside of a
+  bend the chord cut inside the round edge, and slab / ramp / end-face / corner pieces were kept as long as they reached
+  no more than 0.3 m onto a lane (`quadOnRoad` and `cellClear` at -0.3, tools/check at -0.3 / -0.35). (2) The visible
+  "hex under cars at bends": the city mesh's roads are one straight strip per segment, so on the outside of every bend
+  the strips part and a wedge of hex-paved terrain at road level reaches from the kerb into the lane (up to ~2 m deep on
+  South Park, `tools/shots/before-southpark.png`). Anthony St itself barely bends (0.3° and 1.6°): its slab measured clean
+  even before (0 samples on a lane), so the curved blocks shot are South Park and The Embarcadero.
+- **Fix (src/world/corners.js, streetmesh.js).** `sideStations` places the kerb stations on the edge itself: plain
+  stations along a segment, a fan of stations round the outside of a bend on the circumscribed polygon (chords touch the
+  arc, never cut it), one mitre station on the inside. `polyClearance` is an exact segment-to-polygon RoW distance; every
+  slab, ramp and corner cell must be >= -5 mm (float slack), and a piece that runs onto another street's lanes is trimmed
+  to its clear parts (halving down to 0.25 m) instead of dropped whole or kept with 0.3 m. A trimmed run ends in a kerb
+  face. Corner kerb curves (beziers that dipped up to 0.3 m into junction end caps) are pushed out onto the carriageway
+  edge. The white edge line is drawn on the same stations, parallel to the kerb round bends. `roadJoinFans` /
+  `fillRoadJoins` append 2,253 fan triangles to the city's own roads mesh (same mesh, material and draw call; no second
+  ground mesh, no new texture) to close the wedges; the terrain collider under them is unchanged.
+- **Measured (offline, game's own RoadNet + build code; 8 x 8 samples per piece, tolerance 5 mm):**
+  | | before (b4e8536) | after |
+  |---|---|---|
+  | sidewalk-slab samples on a carriageway | 2,872 of 2.0 M (2,706 on the kerb line), worst -0.295 m | 0 of 2.28 M |
+  | corner-slab samples on a carriageway | 6,870 of 442 k, worst -0.298 m | 0 of 467 k |
+  | slab kept / trimmed off lanes | 339,202 m² (quads dropped whole) | 341,074 m² kept, 23,798 m² of lane-overlapping slab trimmed |
+  | corner slab | 1,123 pieces, 15,740 m² | 1,124 pieces, 16,267 m² |
+  | carriageway not covered by asphalt (hex at road level) | 4,115 m² | 3,089 m² (rest: round end caps at dead ends / map edge) |
+  | lane poses (2 m apart, 68,924) with hex at road level under the car | 1,002 | 210 |
+  | lane poses with raised slab under the car's carriageway footprint | 5 (Market St, Grote Pl, a corner) | 0 |
+- **tools/check** now rebuilds the sidewalk with the game's `sidewalkPieces` and samples every slab (8 x 4), kerb line
+  (16 per piece), ramp, end face, corner cell (6 x 6) and corner ramp at 5 mm tolerance (3.1 M samples), fails if less than
+  335,000 m² of slab is kept, and fails if any lane pose has slab under the car footprint's carriageway ground.
+- **Screens:** `tools/shots/before-southpark.png` / `after2-southpark.png` (key G three times: hex wedges in the lane and a
+  kinked kerb before; continuous asphalt, kerb and edge line on the curve after), `after-anthony.png`,
+  `after-embarcadero.png`. Test key **G** (test mode, positions only) cycles kerb views: Anthony St x2, South Park x2, The
+  Embarcadero curve — the parked car at rest in the kerbside lane before the bend, the founder on the pavement 9 m on.
+- **Budget (spawn view, key 0):** sidewalk + edge-line triangles within 150 m of spawn 6,474 → 7,036 (+562, upper bound
+  counting every kept ramp) plus 24 fan triangles; whole map 240.6 k → 270.2 k sidewalk triangles + 2,253 fan triangles;
+  +0 draw calls (same 250 m tile meshes, roads mesh unchanged in count), +0 textures. Whole-frame self-test totals swing
+  with traffic: before 256 / 266 / 282 calls, 630-728 k triangles, 53-56 textures; after 258 / 265 / 266 / 272 calls,
+  664-695 k triangles, 56 textures. Build time: sidewalk pieces ~0.7-1.1 s in node vs ~1.5-1.8 s for the old sampled tests.
+- Self-test: no failures in 4 runs (3 after a 9 s settle, 1 after 4 s); 2 other 4 s-settle runs (loaded machine) showed the known
+  `ped_sole` flake (a loitering pedestrian at spawn mid-recycle, -25 m), 0 of 3 on b4e8536. Pedestrian NavMesh not
+  regenerated: it is made from RoadNet clearance and footprints, not from the slab mesh, and tools/check's re-judge passes.
+- Gaps: degree-2 nodes still leave a 2 m gap in the slab (each street's slab stops 1 m short of the node and closes
+  with a kerb face, unchanged); the remaining bare carriageway is RoadNet's round end caps beyond the city mesh's square road
+  ends; where fitToBuildings narrowed a street, the city mesh's wider asphalt runs under the slab (hidden, as before).
+>>>>>>> worktree-agent-acbbcbb2df4544038
 
 ## Known gaps
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on

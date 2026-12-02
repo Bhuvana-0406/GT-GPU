@@ -11,18 +11,239 @@ export function slabSpan(net, e) {
   return s1 - s0 < 2 ? null : [s0, s1];
 }
 
-// Does a raised sidewalk quad (corners a, b, c, d as [x, y, z]) overlap any carriageway by more than 0.3 m?
-// Samples a 5 x 5 grid over the quad, not just its corners: a quad is ~4 m long, and on merges and short
-// connectors a lane can pass under its middle with all four corners off-road (cars then sink through the slab).
+// Float slack (m) when a sidewalk edge is built exactly on a carriageway edge: rounding only, not an allowance.
+export const ROW_TOL = 0.005;
+
+const cross = (ax, az, bx, bz) => ax * bz - az * bx;
+const orient = (a, b, c) => cross(b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1]);
+function ptSeg(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-12;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+  return Math.hypot(ax + dx * t - px, az + dz * t - pz);
+}
+// Distance between segments a-b and c-d (0 where they cross).
+function segSeg(a, b, c, d) {
+  const d1 = orient(a, b, c), d2 = orient(a, b, d), d3 = orient(c, d, a), d4 = orient(c, d, b);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+  return Math.min(ptSeg(a[0], a[1], c[0], c[1], d[0], d[1]), ptSeg(b[0], b[1], c[0], c[1], d[0], d[1]),
+    ptSeg(c[0], c[1], a[0], a[1], b[0], b[1]), ptSeg(d[0], d[1], a[0], a[1], b[0], b[1]));
+}
+function inTri(p, t) {
+  const a = orient(t[0], t[1], p), b = orient(t[1], t[2], p), c = orient(t[2], t[0], p);
+  return (a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0);
+}
+const _segs = [];
+/**
+ * Exact Right-of-Way clearance of a flat piece of ground: the least distance from any point of `poly` (a segment
+ * [[x, z], [x, z]] or a triangle / quad, quads taken as two triangles so a slightly bent one is still exact) to any
+ * carriageway, i.e. min over the street segments near it of (segment-to-polygon distance - half-width). Negative
+ * = that much of it lies on a carriageway. The same measure as RoadNet.rowClearance, over a whole area instead of
+ * one point, so no sampling grid can miss a lane passing between its samples.
+ */
+export function polyClearance(net, poly) {
+  let cx = 0, cz = 0;
+  for (const p of poly) { cx += p[0] / poly.length; cz += p[1] / poly.length; }
+  let r = 0;
+  for (const p of poly) r = Math.max(r, Math.hypot(p[0] - cx, p[1] - cz));
+  const tris = poly.length === 4 ? [[poly[0], poly[1], poly[2]], [poly[0], poly[2], poly[3]]] : poly.length === 3 ? [poly] : [];
+  let m = 1e9;
+  for (const s of net.grid.query(cx, cz, r + 0.01, _segs)) {
+    const a = [s.ax, s.az], b = [s.bx, s.bz];
+    let d = 1e9;
+    for (let i = 0; i < poly.length && d > 0; i++) {
+      if (poly.length === 2 && i === 1) break;
+      d = Math.min(d, segSeg(a, b, poly[i], poly[(i + 1) % poly.length]));
+    }
+    for (const t of tris) if (d > 0 && (inTri(a, t) || inTri(b, t))) d = 0;
+    m = Math.min(m, d - s.e.half);
+  }
+  return m;
+}
+
+// Does a raised piece (corners a, b, c, d as [x, y, z]) lie on any carriageway at all (beyond float slack)?
 export function quadOnRoad(net, a, b, c, d) {
-  for (let u = 0; u <= 1; u += 0.25) {
-    const x0 = a[0] + (b[0] - a[0]) * u, z0 = a[2] + (b[2] - a[2]) * u; // along the a-b edge
-    const x1 = d[0] + (c[0] - d[0]) * u, z1 = d[2] + (c[2] - d[2]) * u; // along the d-c edge
-    for (let v = 0; v <= 1; v += 0.25) {
-      if (net.rowClearance(x0 + (x1 - x0) * v, z0 + (z1 - z0) * v) < -0.3) return true;
+  return polyClearance(net, [[a[0], a[2]], [b[0], b[2]], [c[0], c[2]], [d[0], d[2]]]) < -ROW_TOL;
+}
+
+/**
+ * Stations along one side of a street's sidewalk span: centreline point (x, y, z) and an offset vector (ox, oz)
+ * such that (x + ox * L, z + oz * L) is the point L metres out from the centreline, for any L. Between stations
+ * every offset line is a straight chord, and the stations are placed so those chords never cut into the street's
+ * own carriageway (the union of round-capped segments RoadNet.rowClearance measures):
+ *   - along a segment the offset is its normal, so the chord runs on the carriageway edge;
+ *   - on the outside of a bend the edge is an arc round the polyline vertex: stations fan round it at
+ *     <= 10 degree steps on the circumscribed polygon (offset 1 / cos(step / 2)), whose chords touch the arc;
+ *   - on the inside of a bend the two edges meet at the mitre point: one station there (offset 1 / cos(turn / 2)
+ *     along the bisector), and the plain stations that would fold back behind it are dropped.
+ */
+export function sideStations(net, e, s0, s1, side, step = 4, reach = WALK_W + 1.2) {
+  const P = e.pts, cum = e.cum, out = [];
+  const nrm = (i) => { const a = P[i], b = P[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return [(-(b.z - a.z) / l) * side, ((b.x - a.x) / l) * side]; };
+  const at = (s) => { const p = net.sample(e, s, {}); return { x: p.x, y: p.y, z: p.z, ox: -p.dz * side, oz: p.dx * side, s }; };
+  // vertices strictly inside the span, with how far plain stations must keep off them
+  const verts = [];
+  for (let i = 1; i < P.length - 1; i++) {
+    if (cum[i] <= s0 + 0.05 || cum[i] >= s1 - 0.05) continue;
+    const n0 = nrm(i - 1), n1 = nrm(i);
+    const turn = Math.acos(Math.max(-1, Math.min(1, n0[0] * n1[0] + n0[1] * n1[1])));
+    if (turn < 1e-3) continue;
+    const a = P[i - 1], b = P[i], c = P[i + 1];
+    const d1 = [c.x - b.x, c.z - b.z];
+    const convex = n0[0] * d1[0] + n0[1] * d1[1] < 0; // the next segment turns away from this side
+    verts.push({ i, s: cum[i], n0, n1, turn, convex, a, b, keep: convex ? 0 : (e.half + reach) * Math.tan(Math.min(turn, 2.6) / 2) });
+  }
+  const plain = [];
+  const n = Math.max(1, Math.ceil((s1 - s0) / step));
+  for (let k = 0; k <= n; k++) plain.push(s0 + ((s1 - s0) * k) / n);
+  for (const v of verts) plain.push(v.s);
+  plain.sort((a, b) => a - b);
+  for (const s of plain) {
+    const v = verts.find((q) => Math.abs(q.s - s) < 1e-9);
+    if (v) {
+      const b = v.b;
+      if (v.convex) {
+        const m = Math.max(1, Math.ceil(v.turn / (Math.PI / 18))), dA = v.turn / m;
+        const a0 = Math.atan2(v.n0[1], v.n0[0]), a1 = Math.atan2(v.n1[1], v.n1[0]);
+        let dir = a1 - a0; while (dir > Math.PI) dir -= 2 * Math.PI; while (dir < -Math.PI) dir += 2 * Math.PI;
+        const sg = Math.sign(dir);
+        out.push({ x: b.x, y: b.y, z: b.z, ox: v.n0[0], oz: v.n0[1], s });
+        for (let k = 0; k < m; k++) {
+          const ang = a0 + sg * dA * (k + 0.5), f = 1 / Math.cos(dA / 2);
+          out.push({ x: b.x, y: b.y, z: b.z, ox: Math.cos(ang) * f, oz: Math.sin(ang) * f, s });
+        }
+        out.push({ x: b.x, y: b.y, z: b.z, ox: v.n1[0], oz: v.n1[1], s });
+      } else {
+        const bx = v.n0[0] + v.n1[0], bz = v.n0[1] + v.n1[1], bl = Math.hypot(bx, bz) || 1, f = 1 / Math.cos(v.turn / 2);
+        out.push({ x: b.x, y: b.y, z: b.z, ox: (bx / bl) * f, oz: (bz / bl) * f, s });
+      }
+      continue;
+    }
+    // a plain station inside a concave vertex's mitre zone would fold the slab back: skip (keeping the span ends)
+    if (s !== s0 && s !== s1 && verts.some((q) => !q.convex && Math.abs(q.s - s) < q.keep)) continue;
+    out.push(at(s));
+  }
+  return out;
+}
+
+/**
+ * The asphalt the city mesh leaves out on the outside of every bend. Its roads are one straight strip per street
+ * segment, so where a street bends the strips part on the outer side and an open wedge of ground (the hex-paved
+ * terrain, at road level) reaches from the kerb toward the lane centre — up to ~2 m on South Park's curves, under
+ * cars in the lane. RoadNet's carriageway there is the arc round the vertex; these fans fill it, on the same
+ * circumscribed stations the kerb follows (sideStations), so asphalt meets kerb with no gap. Bends between two
+ * streets at a degree-2 node are filled the same way.
+ *
+ * Returns [{ c: [x, y, z], a: [x, z], b: [x, z] }] triangles (c = the bend's centreline vertex).
+ */
+export function roadJoinFans(net) {
+  const tris = [];
+  const fan = (c, n0, n1, R) => {
+    const turn = Math.acos(Math.max(-1, Math.min(1, n0[0] * n1[0] + n0[1] * n1[1])));
+    if (turn < 0.01) return;
+    const m = Math.max(1, Math.ceil(turn / (Math.PI / 18))), dA = turn / m, f = R / Math.cos(dA / 2);
+    const a0 = Math.atan2(n0[1], n0[0]);
+    let d = Math.atan2(n1[1], n1[0]) - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    const sg = Math.sign(d);
+    const pts = [[c.x + n0[0] * R, c.z + n0[1] * R]];
+    for (let k = 0; k < m; k++) { const ang = a0 + sg * dA * (k + 0.5); pts.push([c.x + Math.cos(ang) * f, c.z + Math.sin(ang) * f]); }
+    pts.push([c.x + n1[0] * R, c.z + n1[1] * R]);
+    for (let k = 0; k < pts.length - 1; k++) tris.push({ c: [c.x, c.y, c.z], a: pts[k], b: pts[k + 1] });
+  };
+  // left normal of direction (dx, dz), scaled by side
+  const nrm = (dx, dz, side) => { const l = Math.hypot(dx, dz) || 1; return [(-dz / l) * side, (dx / l) * side]; };
+  const bend = (c, din, dout, R) => {
+    for (const side of [1, -1]) {
+      const n0 = nrm(din[0], din[1], side), n1 = nrm(dout[0], dout[1], side);
+      if (n0[0] * dout[0] + n0[1] * dout[1] < 0) fan(c, n0, n1, R); // outside of the bend on this side
+    }
+  };
+  for (const e of net.edges) {
+    const P = e.pts;
+    for (let i = 1; i < P.length - 1; i++) bend(P[i], [P[i].x - P[i - 1].x, P[i].z - P[i - 1].z], [P[i + 1].x - P[i].x, P[i + 1].z - P[i].z], e.half);
+  }
+  for (const [nid, list] of net.adj) {
+    if ((net.deg.get(nid) || 0) !== 2 || list.length !== 2 || list[0] === list[1]) continue;
+    // direction into the node along the first street, then out of it along the second
+    const into = (e) => { const P = e.pts, atTo = e.to === nid; const a = atTo ? P[P.length - 2] : P[1], b = atTo ? P[P.length - 1] : P[0]; return [b.x - a.x, b.z - a.z, b]; };
+    const [ix, iz, c] = into(list[0]), [ox, oz] = into(list[1]);
+    bend(c, [ix, iz], [-ox, -oz], Math.max(list[0].half, list[1].half));
+  }
+  return tris;
+}
+
+export const lerpSt = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, ox: a.ox + (b.ox - a.ox) * t, oz: a.oz + (b.oz - a.oz) * t });
+export const offPt = (st, L) => [st.x + st.ox * L, st.z + st.oz * L];
+
+// The parts [t0, t1] of the band L0..L1 between stations a and b that lie off every carriageway: the whole piece if
+// it is clear, else halves tried recursively down to 1/16 of it (0.25 m for a 4 m piece); touching parts merged.
+function clearParts(net, a, b, L0, L1, side, depth = 4) {
+  const parts = [];
+  const rec = (t0, t1, d) => {
+    const A = lerpSt(a, b, t0), B = lerpSt(a, b, t1);
+    const q = [offPt(A, L0), offPt(B, L0), offPt(B, L1), offPt(A, L1)];
+    // folded (inner edge running backwards, e.g. a mitre on a very short segment): not built
+    const ok = [orient(q[0], q[1], q[2]), orient(q[0], q[2], q[3]), orient(q[0], q[1], q[3]), orient(q[1], q[2], q[3])].every((o) => o * side > 1e-6);
+    if (ok && polyClearance(net, q) >= -ROW_TOL) {
+      const last = parts[parts.length - 1];
+      if (last && Math.abs(last[1] - t0) < 1e-9) last[1] = t1; else parts.push([t0, t1]);
+      return;
+    }
+    if (!ok && d === depth) return; // a fold is a fold at any scale
+    if (d === 0) return;
+    const m = (t0 + t1) / 2;
+    rec(t0, m, d - 1); rec(m, t1, d - 1);
+  };
+  rec(0, 1, depth);
+  return parts;
+}
+
+/**
+ * The raised sidewalk along every street, as pure geometry (no three.js / physics, so tools/check can rebuild and
+ * re-measure exactly what the game builds). Each side of each slab span is cut into pieces between stations
+ * (sideStations); every piece of slab (kerb line e.half .. e.half + WALK_W) and of the ramp behind it (.. + 1.2 m)
+ * is kept only where it lies off every carriageway (polyClearance >= -ROW_TOL): a piece that runs onto another
+ * street's lanes is trimmed to the parts that don't, not dropped whole and not kept with an allowance.
+ *
+ * Returns { sides: [{ e, side, stations, runs: [[{ a, b, ramp: [[t0, t1]...] }...]...], ends: [bool, bool] }], stats }
+ * where a and b are stations (interpolated where a piece was trimmed), runs are unbroken stretches of slab, and
+ * ends say whether the run's first / last station is the span's own start / end.
+ */
+export function sidewalkPieces(net) {
+  const sides = [];
+  const stats = { pieces: 0, slabM2: 0, cutM2: 0, rampM2: 0 };
+  const area = (a, b, L0, L1) => { const q = [offPt(a, L0), offPt(b, L0), offPt(b, L1), offPt(a, L1)]; return Math.abs(orient(q[0], q[1], q[2]) + orient(q[0], q[2], q[3])) / 2; };
+  for (const e of net.edges) {
+    const span = slabSpan(net, e);
+    if (!span) continue;
+    for (const side of [1, -1]) {
+      const st = sideStations(net, e, span[0], span[1], side);
+      const inner = e.half, outer = e.half + WALK_W;
+      const runs = [];
+      let run = null;
+      for (let k = 0; k < st.length - 1; k++) {
+        const a = st[k], b = st[k + 1];
+        const full = area(a, b, inner, outer);
+        const parts = clearParts(net, a, b, inner, outer, side);
+        let kept = 0;
+        for (const [t0, t1] of parts) {
+          const A = lerpSt(a, b, t0), B = lerpSt(a, b, t1);
+          A.atSpan = k === 0 && t0 === 0 ? 'start' : null; B.atSpan = k === st.length - 2 && t1 === 1 ? 'end' : null;
+          const ramp = clearParts(net, A, B, outer, outer + 1.2, side, 3);
+          const piece = { a: A, b: B, ramp };
+          if (run && t0 === 0 && run.joinable) run.list.push(piece);
+          else { run = { list: [piece] }; runs.push(run); }
+          run.joinable = t1 === 1;
+          kept += area(A, B, inner, outer);
+          for (const [r0, r1] of ramp) stats.rampM2 += area(lerpSt(A, B, r0), lerpSt(A, B, r1), outer, outer + 1.2);
+          stats.pieces++;
+        }
+        if (!parts.length || parts[parts.length - 1][1] !== 1) { if (run) run.joinable = false; }
+        stats.slabM2 += kept; stats.cutM2 += Math.max(0, full - kept);
+      }
+      sides.push({ e, side, stations: st, runs: runs.map((r) => r.list) });
     }
   }
-  return false;
+  return { sides, stats };
 }
 
 // Identifies one sidewalk end: street, which end, which side.
@@ -104,6 +325,7 @@ export function cornerKerbs(net) {
       const n = Math.max(2, Math.ceil(len / 1.5));
       const curve = (k) => bez(p[k], meet(p[k], p.d, q[k], q.d), q[k], n).map((c) => ({ ...c, y: (1 - c.t) * p[k].y + c.t * q[k].y }));
       const kerb = curve('kerb'), outer = curve('outer'), ramp = curve('ramp');
+      fitKerb(net, kerb, outer);
       // per-cell clearance: a cell either fits or not, so a corner half on another street keeps the half that fits
       const ok = [];
       for (let k = 0; k < n; k++) ok.push(cellClear(net, kerb, outer, k));
@@ -131,17 +353,37 @@ export function cornerKerbs(net) {
   return { corners, skipped };
 }
 
-// One cell (samples k..k+1) of a corner: the slab between the kerb and outer curves may not overlap any
-// carriageway by more than 0.3 m anywhere (sampled on a 5 x 4 grid, including the kerb line itself, whose straight
-// chords between samples can cut toward the road).
-function cellClear(net, kerb, outer, k) {
-  for (const a of [0, 0.25, 0.5, 0.75, 1]) {
-    // a point a of the way along this cell, at lateral fractions between kerb (0) and outer (1)
-    const kx = kerb[k].x + (kerb[k + 1].x - kerb[k].x) * a, kz = kerb[k].z + (kerb[k + 1].z - kerb[k].z) * a;
-    const ox = outer[k].x + (outer[k + 1].x - outer[k].x) * a, oz = outer[k].z + (outer[k + 1].z - outer[k].z) * a;
-    for (const b of [0, 0.15, 0.5, 1]) {
-      if (net.rowClearance(kx + (ox - kx) * b, kz + (oz - kz) * b) < -0.3) return false;
+// The corner's kerb curve is a bezier between two kerb lines; where a junction's round end caps or a skewed street
+// bulge past it, it dips onto the carriageway (up to 0.3 m). Each kerb sample is moved out toward its outer sample
+// just far enough to stand on the carriageway edge (at most 1 m, keeping >= 2.6 m of slab), then any chord that
+// still cuts in is moved out by its own depth: the kerb follows the edge of the road instead of crossing it.
+function fitKerb(net, kerb, outer) {
+  const left = kerb.map(() => 1.0); // metres each sample may still move
+  const push = (k, d) => {
+    const p = kerb[k], o = outer[k], L = Math.hypot(o.x - p.x, o.z - p.z) || 1;
+    const m = Math.min(d, left[k]);
+    if (m <= 1e-6) return false;
+    p.x += ((o.x - p.x) / L) * m; p.z += ((o.z - p.z) / L) * m; left[k] -= m;
+    return true;
+  };
+  for (let k = 0; k < kerb.length; k++) {
+    for (let it = 0; it < 6; it++) {
+      const r = net.rowClearance(kerb[k].x, kerb[k].z);
+      if (r >= 0 || !push(k, -r + 0.002)) break;
     }
   }
-  return true;
+  for (let it = 0; it < 4; it++) {
+    let any = false;
+    for (let k = 0; k < kerb.length - 1; k++) {
+      const r = polyClearance(net, [[kerb[k].x, kerb[k].z], [kerb[k + 1].x, kerb[k + 1].z]]);
+      if (r < -ROW_TOL) { push(k, -r + 0.002); push(k + 1, -r + 0.002); any = true; }
+    }
+    if (!any) break;
+  }
+}
+
+// One cell (samples k..k+1) of a corner: the slab between the kerb and outer curves, as built (straight chords
+// between the samples), may not lie on any carriageway at all (exact polyClearance, float slack only).
+function cellClear(net, kerb, outer, k) {
+  return polyClearance(net, [[kerb[k].x, kerb[k].z], [kerb[k + 1].x, kerb[k + 1].z], [outer[k + 1].x, outer[k + 1].z], [outer[k].x, outer[k].z]]) >= -ROW_TOL;
 }

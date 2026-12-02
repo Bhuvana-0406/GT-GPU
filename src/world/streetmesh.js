@@ -6,7 +6,7 @@ import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
 import { PAL } from '../core/config.js';
 import { CURB, WALK_W } from './roadnet.js';
-import { cornerKerbs, slabSpan, endKey, quadOnRoad } from './corners.js';
+import { cornerKerbs, slabSpan, endKey, quadOnRoad, sidewalkPieces, offPt, lerpSt, roadJoinFans } from './corners.js';
 
 class Strip {
   constructor() { this.p = []; this.c = []; this.i = []; this.n = []; this.vc = 0; }
@@ -69,7 +69,6 @@ export function buildStreets(net, scene) {
   const mk = new TiledStrip();
   const walk = new TiledStrip();
   const curbCol = new THREE.Color(PAL.curb), walkCol = new THREE.Color(PAL.sidewalk);
-  let walkCut = 0;
   const { corners, skipped: cornersSkipped } = cornerKerbs(net);
   const cornered = new Set(corners.flatMap((c) => c.keys));
 
@@ -89,8 +88,6 @@ export function buildStreets(net, scene) {
       const lw = Math.min(3.3, e.width / e.lanes);
       for (let k = 1; k < e.lanes; k++) lines.push({ off: (k - e.lanes / 2) * lw, w: 0.12, col: white, dash: true });
     }
-    // edge lines
-    lines.push({ off: e.half - 0.35, w: 0.12, col: white, dash: false }, { off: -(e.half - 0.35), w: 0.12, col: white, dash: false });
     for (const L of lines) {
       for (let k = 0; k < pts.length - 1; k++) {
         const a = pts[k], b = pts[k + 1];
@@ -103,38 +100,46 @@ export function buildStreets(net, scene) {
           [b.x + rb[0] * (L.off + h), yb, b.z + rb[1] * (L.off + h)], [a.x + ra[0] * (L.off + h), ya, a.z + ra[1] * (L.off + h)], L.col);
       }
     }
-    // sidewalks + curbs on both sides. A quad that would lie on another street's carriageway (merges, dual
-    // carriageways, skewed crossings, short connectors) is not built: ~6 % of the slab used to sit on live lanes,
-    // where cars either climbed it mid-road or (with WALK being foot-only) sank through it.
-    for (const side of [1, -1]) {
-      const inner = e.half, outer = e.half + WALK_W;
-      for (let k = 0; k < pts.length - 1; k++) {
-        const a = pts[k], b = pts[k + 1];
-        const ra = [-a.dz * side, a.dx * side], rb = [-b.dz * side, b.dx * side];
-        const ya = ys[k], yb = ys[k + 1];
-        const ai = [a.x + ra[0] * inner, ya + CURB, a.z + ra[1] * inner], bi = [b.x + rb[0] * inner, yb + CURB, b.z + rb[1] * inner];
-        const ao = [a.x + ra[0] * outer, ya + CURB, a.z + ra[1] * outer], bo = [b.x + rb[0] * outer, yb + CURB, b.z + rb[1] * outer];
-        if (quadOnRoad(net, ai, bi, bo, ao)) { walkCut++; continue; }
+  }
+  // Sidewalks + kerbs on both sides of every street, from the pure geometry in corners.js (sidewalkPieces): the kerb
+  // line runs on the carriageway edge RoadNet.rowClearance measures, round the outside of bends and into the mitre on
+  // the inside, and every piece of slab or ramp is trimmed to the parts that lie off all carriageways (other
+  // streets' lanes at merges, dual carriageways, skewed crossings, short connectors) — exactly, no allowance.
+  const { sides, stats: swStats } = sidewalkPieces(net);
+  for (const S of sides) {
+    const { e, side } = S, inner = e.half, outer = e.half + WALK_W;
+    // ground under a station's centreline point, as the slab has always been levelled
+    const gy = (st) => (st.gy ??= groundAt(st.x, st.z, st.y));
+    const P = (st, L, y) => { const p = offPt(st, L); return [p[0], y, p[1]]; };
+    // white edge line 0.35 m inside the kerb, on the same stations so it stays parallel to the kerb round bends
+    const st = S.stations;
+    for (let k = 0; k < st.length - 1; k++) {
+      const a = st[k], b = st[k + 1], ya = gy(a) + 0.03, yb = gy(b) + 0.03;
+      mk.quad(P(a, inner - 0.41, ya), P(b, inner - 0.41, yb), P(b, inner - 0.29, yb), P(a, inner - 0.29, ya), white);
+    }
+    for (const run of S.runs) {
+      for (const { a, b, ramp } of run) {
+        const ya = gy(a), yb = gy(b);
+        const ai = P(a, inner, ya + CURB), bi = P(b, inner, yb + CURB), ao = P(a, outer, ya + CURB), bo = P(b, outer, yb + CURB);
         walk.quad(ai, bi, bo, ao, walkCol);
         // curb face (vertical), facing the road
-        const aiL = [ai[0], ya - 0.1, ai[2]], biL = [bi[0], yb - 0.1, bi[2]];
-        walk.quad(aiL, biL, bi, ai, curbCol, false);
+        walk.quad([ai[0], ya - 0.1, ai[2]], [bi[0], yb - 0.1, bi[2]], bi, ai, curbCol, false);
         // outer edge: blend the raised slab back down (or up) to the ground behind it with a short ramp, so a car that
         // runs wide never beaches its chassis on a hidden ledge
-        const ex = outer + 1.2;
-        const ae = [a.x + ra[0] * ex, 0, a.z + ra[1] * ex], be = [b.x + rb[0] * ex, 0, b.z + rb[1] * ex];
-        ae[1] = groundAt(ae[0], ae[2], ya) + 0.01; be[1] = groundAt(be[0], be[2], yb) + 0.01;
-        if ((Math.abs(ae[1] - ao[1]) > 0.03 || Math.abs(be[1] - bo[1]) > 0.03) && !quadOnRoad(net, ao, bo, be, ae)) walk.quad(ao, bo, be, ae, walkCol);
+        for (const [t0, t1] of ramp) {
+          const A = lerpSt(a, b, t0), B = lerpSt(a, b, t1), yA = ya + (yb - ya) * t0, yB = ya + (yb - ya) * t1;
+          const Ao = P(A, outer, yA + CURB), Bo = P(B, outer, yB + CURB), Ae = P(A, outer + 1.2, 0), Be = P(B, outer + 1.2, 0);
+          Ae[1] = groundAt(Ae[0], Ae[2], yA) + 0.01; Be[1] = groundAt(Be[0], Be[2], yB) + 0.01;
+          if (Math.abs(Ae[1] - Ao[1]) > 0.03 || Math.abs(Be[1] - Bo[1]) > 0.03) walk.quad(Ao, Bo, Be, Ae, walkCol);
+        }
       }
       // Where no raised corner continues the sidewalk, the slab's open end closes with a kerb face, as along the
-      // street: a 0.15 m step cars bump up and down, not a ramp.
-      for (const k of [0, pts.length - 1]) {
-        if (cornered.has(endKey(e, k === 0, side))) continue;
-        const a = pts[k], ra = [-a.dz * side, a.dx * side], ya = ys[k];
-        const i0 = [a.x + ra[0] * inner, ya + CURB, a.z + ra[1] * inner], o0 = [a.x + ra[0] * outer, ya + CURB, a.z + ra[1] * outer];
-        const iB = [i0[0], groundAt(i0[0], i0[2], ya) - 0.05, i0[2]], oB = [o0[0], groundAt(o0[0], o0[2], ya) - 0.05, o0[2]];
-        if (quadOnRoad(net, i0, o0, oB, iB)) continue;
-        walk.quad(i0, o0, oB, iB, curbCol, false);
+      // street: a 0.15 m step cars bump up and down, not a ramp (also where a trimmed run stops short of another
+      // street's lanes).
+      for (const [p, atFrom] of [[run[0].a, true], [run[run.length - 1].b, false]]) {
+        if (p.atSpan && cornered.has(endKey(e, atFrom, side))) continue;
+        const y = gy(p), i0 = P(p, inner, y + CURB), o0 = P(p, outer, y + CURB);
+        walk.quad(i0, o0, [o0[0], groundAt(o0[0], o0[2], y) - 0.05, o0[2]], [i0[0], groundAt(i0[0], i0[2], y) - 0.05, i0[2]], curbCol, false);
       }
     }
   }
@@ -176,8 +181,51 @@ export function buildStreets(net, scene) {
       (G.PED | G.PLAYER | G.STATIC | G.WALK | G.PROP | G.BOUNDARY),
     );
   }
-  console.info(`[streets] ${corners.length} raised corners (${cornersSkipped} skipped); sidewalks on WALK, ${walkCut} slab quads cut off other carriageways`);
+  console.info(`[streets] ${corners.length} raised corners (${cornersSkipped} skipped); sidewalks on WALK, ${Math.round(swStats.slabM2)} m2 of slab kept, ${Math.round(swStats.cutM2)} m2 trimmed off carriageways`);
   return { markings: mkMeshes, sidewalks: walkMeshes, corners: corners.length };
+}
+
+/**
+ * Closes the city mesh's asphalt round the outside of every bend (roadJoinFans): the fans are appended to the
+ * existing roads mesh's geometry (same mesh, material and draw call; no second ground surface), at ground height.
+ * The terrain collider already lies under them, so physics is unchanged.
+ */
+export function fillRoadJoins(net, roads) {
+  const tris = roadJoinFans(net);
+  if (!tris.length || !roads) return 0;
+  const g = roads.geometry;
+  roads.updateWorldMatrix(true, false);
+  const inv = roads.matrixWorld.clone().invert(), v = new THREE.Vector3();
+  const nv = tris.length * 3, base = g.attributes.position.count;
+  const add = new Float32Array(nv * 3);
+  let o = 0;
+  for (const t of tris) {
+    for (const [x, z] of [[t.c[0], t.c[2]], t.a, t.b]) {
+      v.set(x, groundAt(x, z, t.c[1]), z).applyMatrix4(inv);
+      add[o++] = v.x; add[o++] = v.y; add[o++] = v.z;
+    }
+  }
+  const grown = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(g.attributes)) {
+    const arr = new Float32Array((base + nv) * attr.itemSize);
+    for (let i = 0; i < base; i++) for (let c = 0; c < attr.itemSize; c++) arr[i * attr.itemSize + c] = attr.getComponent(i, c);
+    if (name === 'position') arr.set(add, base * 3);
+    if (name === 'normal') for (let i = base; i < base + nv; i++) arr[i * 3 + 1] = 1;
+    grown.setAttribute(name, new THREE.BufferAttribute(arr, attr.itemSize));
+  }
+  const idx = [];
+  if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(g.index.getX(i)); else for (let i = 0; i < base; i++) idx.push(i);
+  // keep the fans' winding facing up, like the road strips
+  for (let k = 0; k < tris.length; k++) {
+    const i = base + k * 3, a = add.subarray(k * 9, k * 9 + 9);
+    const up = (a[3] - a[0]) * (a[8] - a[2]) - (a[5] - a[2]) * (a[6] - a[0]) < 0;
+    if (up) idx.push(i, i + 1, i + 2); else idx.push(i, i + 2, i + 1);
+  }
+  grown.setIndex(idx);
+  grown.computeBoundingSphere(); grown.computeBoundingBox();
+  g.dispose();
+  roads.geometry = grown;
+  return tris.length;
 }
 
 // Zebra crossings from paths.json footway=crossing edges.
