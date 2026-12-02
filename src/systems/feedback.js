@@ -2,6 +2,12 @@
 // crash detection (speed loss), drift squeal/smoke, ram collisions, capture hitstop.
 import * as THREE from 'three';
 import { phys } from '../core/physics.js';
+import { Guide } from './guide.js';
+
+// '0.4 mi' (or feet under a tenth of a mile)
+const dist = (m) => (m < 161 ? `${Math.round(m * 3.28084)} ft` : `${(m / 1609.34).toFixed(1)} mi`);
+const pct = (f) => (f < 0.1 ? (f * 100).toFixed(1) : Math.floor(f * 100)) + '%';
+const tripLine = (G) => `On foot ${dist(G.footM)} · Driven ${dist(G.driveM)} · ${pct(G.explored())} explored`;
 
 export function wireFeedback(game) {
   const { hud, audio, fx, events } = game;
@@ -38,6 +44,7 @@ export function wireFeedback(game) {
   };
   // hitting a person: they go flying (Peds.hitCheck); the car barely notices (3 % speed), the player's car gets a thud
   game.pedHits = 0;
+  game.guide = new Guide(game);
   const onPedHit = (v, ped, sp) => {
     game.pedHits++;
     const lv = v.body.linvel();
@@ -113,8 +120,14 @@ export function wireFeedback(game) {
       // off-screen objective arrow
       const t = M.target;
       hud.arrow(0, game.camera, t ? { x: t.x, y: (t.y ?? f.cur.y) + 1.5, z: t.z } : null);
+      // wayfinding: route + street chevrons, heading/street, trip meter, drift feet
+      const G = game.guide;
+      G.update(dt);
+      hud.nav(G.heading, G.street, tripLine(G));
+      hud.drift(G.drift.on ? G.drift.ft : null);
       // minimap
       const icons = [];
+      icons.route = G.path;
       if (t) icons.push({ x: t.x, z: t.z, color: '#B6F03C', shape: 'diamond', size: 9 });
       for (const v of game.heat.pursuers) icons.push({ x: v.curP.x, z: v.curP.z, color: v.seen ? '#FF5A5F' : '#C98A8C', size: 7 });
       if (game.parkedCar && !car) icons.push({ x: game.parkedCar.curP.x, z: game.parkedCar.curP.z, color: '#9B6BFF', size: 6 });
