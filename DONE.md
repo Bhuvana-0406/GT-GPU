@@ -24,7 +24,7 @@ foggy at night. You are a founder in a lime shirt with an idea and no compute.
 `9` telemetry: press to start recording a row every 0.2 s (speed, steer, yaw rate, heading vs street, offset past the
 carriageway edge, per-wheel contact/suspension, kerb state, heat/gauge, each cruiser's distance/sight/state); press again to
 flush all rows as one `TELEMETRY [...]` console.error line (the screenshot harness keeps only the first 10 console lines).
-`G` kerb views on curved blocks (each press: next spot, car at rest in the kerbside lane, founder on the pavement).
+`\` (backslash) kerb views on curved blocks (each press: next spot, car at rest in the kerbside lane, founder on the pavement).
 Setup keys only place position/state; they never touch tuning, assists or pursuer pace. Key 9 only logs.
 
 ## Cold-start route (no `--test`, all within ~200 m of spawn)
@@ -891,9 +891,9 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
 - **tools/check** now rebuilds the sidewalk with the game's `sidewalkPieces` and samples every slab (8 x 4), kerb line
   (16 per piece), ramp, end face, corner cell (6 x 6) and corner ramp at 5 mm tolerance (3.1 M samples), fails if less than
   335,000 m² of slab is kept, and fails if any lane pose has slab under the car footprint's carriageway ground.
-- **Screens:** `tools/shots/before-southpark.png` / `after2-southpark.png` (key G three times: hex wedges in the lane and a
+- **Screens:** `tools/shots/before-southpark.png` / `after2-southpark.png` (test key \ three times: hex wedges in the lane and a
   kinked kerb before; continuous asphalt, kerb and edge line on the curve after), `after-anthony.png`,
-  `after-embarcadero.png`. Test key **G** (test mode, positions only) cycles kerb views: Anthony St x2, South Park x2, The
+  `after-embarcadero.png`. Test key **\** (backslash; test mode, positions only) cycles kerb views: Anthony St x2, South Park x2, The
   Embarcadero curve — the parked car at rest in the kerbside lane before the bend, the founder on the pavement 9 m on.
 - **Budget (spawn view, key 0):** sidewalk + edge-line triangles within 150 m of spawn 6,474 → 7,036 (+562, upper bound
   counting every kept ramp) plus 24 fan triangles; whole map 240.6 k → 270.2 k sidewalk triangles + 2,253 fan triangles;
