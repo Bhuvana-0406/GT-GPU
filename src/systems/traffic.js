@@ -204,7 +204,10 @@ export class Traffic {
     if (busy && toNode > R - 1) {
       if (!waits.has(node)) waits.set(node, new Map());
       if (!waits.get(node).has(v)) waits.get(node).set(v, this.time);
-      return Math.max(0, toNode - R - 1);
+      // Stop line 3.5 m short of the box edge (was 1 m). Measured at 2nd/Mission and Anthony/Mission: a car turning
+      // out of the box at ~5 m/s swings wide into the street it enters and met the nose of the car waiting
+      // there at the old line (contact at ~4 m centre to centre, ~130 deg apart), shoving it 0.2-1.2 m back into its queue.
+      return Math.max(0, toNode - R - 3.5);
     }
     waits.get(node)?.delete(v);
     if (!this.holds.has(node)) this.holds.set(node, new Set());
