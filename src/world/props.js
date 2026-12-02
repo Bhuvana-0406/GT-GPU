@@ -8,7 +8,7 @@ import { groundY, G, phys, groups, ALL } from '../core/physics.js';
 import { loadGLTF } from '../core/assets.js';
 import { CURB, WALK_W } from './roadnet.js';
 import { hash01, seeded, floatGeometry } from '../utils/math.js';
-import { SIGN_NAMES, makeSignAtlas } from './signs.js';
+import { SIGN_NAMES, makeSignLayer, billboardSpots } from './signs.js';
 
 const RADIUS = 190;
 const KIND_R = { tree: 0.68, palm: 0.68, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
@@ -205,19 +205,9 @@ export async function buildProps(net, scene, avoid = []) {
     }
   }
 
-  // signs: one merged mesh per stream (needs per-sign UVs into the atlas)
-  const atlas = makeSignAtlas();
-  const signMat = toonMat({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffffff, side: THREE.DoubleSide }, {
-    key: 'signs',
-    // Night glow, scaled down by how white the texel is (its lowest channel): a white sign background used to emit
-    // ~1.05, over the bloom threshold (1.0), and blew out to a white rectangle that swallowed the lettering (L9).
-    // White now emits ~0.5; saturated letters keep most of their glow and still bloom like neon.
-    hooks: { emissive: `{ float w = min(min(totalEmissiveRadiance.r, totalEmissiveRadiance.g), totalEmissiveRadiance.b);
-      totalEmissiveRadiance *= (0.1 + uNight * 0.95) * (1.0 - 0.5 * clamp(w, 0.0, 1.0)); }` },
-  });
-  const signMesh = new THREE.Mesh(new THREE.BufferGeometry(), signMat);
-  signMesh.frustumCulled = false;
-  scene.add(signMesh);
+  // signs: fascias, blades and rooftop billboards, one merged mesh + one atlas rebuilt per stream (signs.js)
+  const signLayer = await makeSignLayer(scene, signs); // also thins out signs that would overlap
+  const boards = billboardSpots(net);
 
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
   let lastC = null;
@@ -248,41 +238,10 @@ export async function buildProps(net, scene, avoid = []) {
       im.computeBoundingSphere();
       visible.counts[k] = n;
     }
-    // rebuild signs near the player
+    // rebuild signs near the player (billboards read from further off)
     const near = signs.filter((s) => Math.hypot(s.x - center.x, s.z - center.z) < RADIUS * 0.8);
-    const pos = [], uv = [], nrm = [], idx = [];
-    for (const s of near) {
-      const cell = atlas.cells[s.id % atlas.cells.length];
-      const tx = -s.nz, tz = s.nx; // along wall
-      let corners;
-      if (s.blade) {
-        const w = 1.5, h = 0.75, out = 0.25;
-        const cx = s.x + s.nx * (out + w / 2), cz = s.z + s.nz * (out + w / 2);
-        corners = [[cx - s.nx * w / 2, s.y - h / 2, cz - s.nz * w / 2], [cx + s.nx * w / 2, s.y - h / 2, cz + s.nz * w / 2], [cx + s.nx * w / 2, s.y + h / 2, cz + s.nz * w / 2], [cx - s.nx * w / 2, s.y + h / 2, cz - s.nz * w / 2]];
-        for (const sd of [1, -1]) {
-          const b = pos.length / 3;
-          for (const c of corners) { pos.push(c[0] + tx * 0.03 * sd, c[1], c[2] + tz * 0.03 * sd); nrm.push(tx * sd, 0, tz * sd); }
-          if (sd < 0) uv.push(cell.u1, cell.v0, cell.u0, cell.v0, cell.u0, cell.v1, cell.u1, cell.v1);
-          else uv.push(cell.u0, cell.v0, cell.u1, cell.v0, cell.u1, cell.v1, cell.u0, cell.v1);
-          idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
-        }
-      } else {
-        const w = 3.0, h = 0.75, cx = s.x + s.nx * 0.12, cz = s.z + s.nz * 0.12;
-        corners = [[cx - tx * w / 2, s.y - h / 2, cz - tz * w / 2], [cx + tx * w / 2, s.y - h / 2, cz + tz * w / 2], [cx + tx * w / 2, s.y + h / 2, cz + tz * w / 2], [cx - tx * w / 2, s.y + h / 2, cz - tz * w / 2]];
-        const b = pos.length / 3;
-        for (const c of corners) { pos.push(...c); nrm.push(s.nx, 0, s.nz); }
-        // u runs along +t; if the sign faces away, flip so text reads left-to-right
-        uv.push(cell.u1, cell.v0, cell.u0, cell.v0, cell.u0, cell.v1, cell.u1, cell.v1);
-        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    signMesh.geometry.dispose();
-    signMesh.geometry = g;
+    for (const s of boards) if (Math.hypot(s.x - center.x, s.z - center.z) < RADIUS * 1.6) near.push(s);
+    signLayer.build(near);
     visible.counts.signs = near.length;
   }
   return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck };
