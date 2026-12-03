@@ -14,7 +14,8 @@ const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle',
 // a car spawned out of sight, at most one in the traffic ring at a time. Never in the start-up fill, so the spawn
 // view's fleet is as before.
 const POLICE_SHARE = 1 / 10;
-const _p = {};
+const _p = {}, _q = {}, _q2 = {};
+const XTRACK = 1.5; // steering back from left of the lane path: atan(1.5 * dev / (speed + 2)) rad
 let nextPrio = 0; // per-car right-of-way rank for mutual blocks (lower goes first); fixed for the car's lifetime
 
 // Distance of `o` ahead of `v` if it sits in v's obstacle cone (22 m ahead, 2 m either side of its heading), else -1.
@@ -332,12 +333,25 @@ export class Traffic {
         ai.e = n.e; ai.dir = n.e.oneway ? 1 : fwd; ai.s = ai.dir > 0 ? n.s : n.e.len - n.s; ai.lane = 0; ai.next = null; ai.plan = null; ai.path = null;
       }
     }
-    // steer for a point ahead along the lane path (lane, junction curve, next lane): pure pursuit by arc length
+    // steer for a point ahead along the lane path (lane, junction curve, next lane): pure pursuit by arc length.
+    // Left turns: pure pursuit cuts every bend toward its inside, and the inside of a left turn is the oncoming lane
+    // of the street being entered, right where its first car waits at the stop line. Measured (idle audit, 6 x 100 s):
+    // 17 % of left-turn samples ran > 0.8 m left of the path, up to 1.6 m, and every traffic-vs-traffic crash was a
+    // left-turner clipping the opposing car at the mouth (dev +0.4..+1.0 m). So on a left bend the aim point comes in
+    // (2.6 + 0.3 v instead of 4 + 0.45 v) and any drift left of the path is steered back (cross-track term). A right
+    // turn keeps the long look: its cut goes toward the kerb corner, which the junction throats leave room for, and
+    // the tight right-turn curve needs that anticipation to stay inside the steering lock.
     const path = ai.ensurePath(p);
-    const look = 4 + Math.abs(speed) * 0.45;
+    const as = Math.abs(speed);
+    const q = path.at(ai.ps, _q), q2 = path.at(ai.ps + 8, _q2);
+    const leftBend = q2.dx * q.dz - q2.dz * q.dx > 0.2; // the path 8 m on points > ~12 deg left of here
+    const kAhead = leftBend ? path.maxCurv(ai.ps - 1, ai.ps + 6 + as * 0.5) : 0;
+    const wBend = clamp((kAhead - 0.03) / 0.07, 0, 1);
+    const look = (4 + as * 0.45) * (1 - wBend) + (2.6 + as * 0.3) * wBend;
     const t = path.at(ai.ps + look, _p);
     const want = Math.atan2(t.x - p.x, t.z - p.z);
-    const err = angDiff(v.heading(), want);
+    const dev = (p.x - q.x) * q.dz - (p.z - q.z) * q.dx; // + = left of the path (toward the oncoming lane)
+    const err = angDiff(v.heading(), want) - Math.atan(XTRACK * Math.max(0, dev) / (as + 2));
     v.ctrl.steer = clamp(err * 1.8, -1, 1);
     // obstacle check ahead: other cars ON this path within 24 m (their centre within 1.7 m of it). The old straight
     // 22 m cone swept the oncoming lane on every curve, so cars stopped for traffic that was never in their way and

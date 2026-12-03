@@ -50,6 +50,18 @@ export class DrivePath {
     return best;
   }
 
+  /** Largest curvature (1/m) at the vertices between arc lengths s0 and s1. */
+  maxCurv(s0, s1) {
+    const { cum, k } = this;
+    let m = 0;
+    for (let i = 1; i < k.length - 1; i++) {
+      if (cum[i] < s0) continue;
+      if (cum[i] > s1) break;
+      if (k[i] > m) m = k[i];
+    }
+    return m;
+  }
+
   /**
    * Fastest speed (m/s) a car at arc length s may carry now so it can brake to every bend's limit within `horizon`
    * metres ahead: bend limit sqrt(aLat / k), reachable from here at decel aBrake over the distance to it.
