@@ -550,8 +550,13 @@ export class Peds {
       try {
         const k = i % LOITER_IDLES.length;
         const p = await Ped.create(this.g.scene, types[k], null, 0, 1);
+        // Ped.create put the body in the scene unplaced (at the world origin), and the loiter idle may still be
+        // downloading: with the game already running (main.js streams the crowd in) they would stand at (0, 0) for
+        // those frames, so they stay hidden until they stand on their spot (Peds.render moves the group there)
+        p.group.visible = false;
         await p.avatar.setIdle(LOITER_IDLES[k]);
         p.edge = this.graph.sidewalks[0]; p.loiter = true; p.place({ x: sp.x, z: sp.z }); p.yaw = sp.yaw;
+        p.group.visible = true;
         this.list.push(p);
       } catch (e) { console.warn('loiterer', e); }
     }

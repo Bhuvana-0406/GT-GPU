@@ -19,7 +19,7 @@ import { liveryClasses, liveryDetail } from './livery.js';
 // (default 0.15 x 0.07); tail: the same for tail-lamp patches (withLamps). Either is laid on only when the model has
 // no lamp faces of that kind itself (tail only when its texture paints none either). lens: lamps modelled as lens
 // geometry, picked by position (shadeBody).
-const CAR_MODELS = {
+export const CAR_MODELS = {
   suv: { url: 'vehicles-quaternius/objects/cars__SUV/cars__SUV.glb', paint: /^white$/i, wheel: /wheel/i },
   taxi: { url: 'vehicles-quaternius/objects/cars__Taxi/cars__Taxi.glb', paint: /^yellow$/i, wheel: /wheel/i },
   van: { url: 'vehicles-objaverse/objects/french-delivery-van-a350a422/french-delivery-van-a350a422.glb', paint: /^body$/i, wheel: /wheel_/i, mass: 1.3 },

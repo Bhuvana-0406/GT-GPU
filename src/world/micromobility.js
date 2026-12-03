@@ -17,7 +17,7 @@ import { makeContactShadow } from '../entities/shadowblob.js';
 // fwdX: the bicycle is authored along +x (the rest along +z); tris: baked triangle budget per model.
 // paint: materials recoloured per instance (frame / deck / post); everything else gets a fixed toon colour.
 // hub: the kick scooter's wheel cores are /hub/ parts, not rims.
-const MODELS = {
+export const MODELS = {
   bike: { url: 'usdcraft-props/bicycle.glb', fwdX: true, paint: /frame/i, rim: 'torus', tris: 2000 },
   escooter: { url: 'usdcraft-props/electric-scooter.glb', paint: /deck_black|stem_grey/i, rim: 'disc', tris: 1100 },
   kick: { url: 'usdcraft-props/kick-scooter.glb', paint: /aluminium/i, rim: 'disc', hub: true, tris: 800 },

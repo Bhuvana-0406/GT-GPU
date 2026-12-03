@@ -14,7 +14,7 @@ import { floatGeometry } from '../utils/math.js';
 // fine at their first bake. No trash can: its slatted shell folds into an open sheet even at 264 tris, so the kit bin
 // stays. No hydrant: at 219 tris (240 budget) the 2 m eye gate still shows a flattened plank body with the side ports
 // and bonnet flange as grey shards and a boxy steamer port, so the kit hydrant stays (bake rules 1 and 3).
-const MODELS = {
+export const MODELS = {
   lamp: ['street-lamp', 180, 0.018, 1.2],
   meter: ['parking-meter', 80, 0.018, 1.2], bench: ['park-bench', 300, 0.008, 1.05],
   signal: ['traffic-light', 200, 0.018, 1.2], busstop: ['bus-stop-sign', 140, 0.018, 1.2],

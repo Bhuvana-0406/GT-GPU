@@ -29,7 +29,7 @@ const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1,
 // sampled once per triangle into flat vertex colours (bark brown, leaf greens, frond highlights) and then dropped:
 // no texture reaches the GPU. Before, every tree was painted one solid green because the material colour is a
 // neutral 0.5 grey and the leaf test (`g > r * 0.9`) matched every triangle.
-const TREE_GLB = {
+export const TREE_GLB = {
   oak: 'trees-google-poly/objects/oak-tree-0dtszfstwza/oak-tree-0dtszfstwza.glb',
   sycamore: 'trees-google-poly/objects/sycamore-tree-2s3-h6xexyc/sycamore-tree-2s3-h6xexyc.glb',
   elm: 'trees-google-poly/objects/elm-tree-68ool4zl6co/elm-tree-68ool4zl6co.glb',
