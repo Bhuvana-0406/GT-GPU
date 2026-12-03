@@ -26,7 +26,7 @@ export class Telemetry {
     this.aud = {
       seen: new WeakSet(), spawns: 0, skySpawn: 0, maxDrop: 0, inView: 0,
       pairs: new Map(), crashes: 0, crashLog: [],
-      turn: { L: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, R: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, S: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, spdN: 0, spdSum: 0, lastE: new WeakMap(), jPass: 0, waitN: 0, waitOver1: 0, waitMin: 99, close: new Map(), closeN: 0, closeLog: [] },
+      turn: { L: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, R: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, S: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, spdN: 0, spdSum: 0, lastE: new WeakMap(), jPass: 0, waitN: 0, waitOver1: 0, waitMin: 99, close: new Map(), closeN: 0, closeLog: [], rDev: [], rYaw: [], rWideLog: [], same: new Map(), sameN: 0, sameLog: [], exitTrack: new WeakMap(), exit: { R: { dev: [], yaw: [] }, L: { dev: [], yaw: [] }, S: { dev: [], yaw: [] } } },
       sideN: 0, wrongSide: 0, againstOneway: 0, wrongLog: [], offN: 0, offRoad: 0, offLog: [],
       pedN: 0, pedRoadStill: 0, stillT: new WeakMap(), pedStuck: new Set(), pedStuckLog: [],
       fHits: 0, fHitLog: [], fWatch: null,
@@ -195,6 +195,12 @@ export class Telemetry {
       const k = pd.bend > 20 ? 'L' : pd.bend < -20 ? 'R' : 'S';
       const b = T[k]; b.n++; b.maxLeft = Math.max(b.maxLeft, r2(pd.dev)); if (pd.dev > 0.8) b.left08++; if (pd.dev > 1.2) b.left12++;
       b.devSum = r2((b.devSum || 0) + pd.dev); if (pd.dev < -0.8) b.right08 = (b.right08 || 0) + 1; if (Math.abs(pd.yaw) > 15) b.yaw15 = (b.yaw15 || 0) + 1;
+      // right turns: the whole distribution of how wide (+ = left of the path, i.e. outside a right turn) and how
+      // yawed against the path, moving samples only (a car halted on the curve isn't swinging), and where the widest were
+      if (k === 'R' && spd > 1 && T.rDev.length < 60000) {
+        T.rDev.push(pd.dev); T.rYaw.push(Math.abs(pd.yaw));
+        if (pd.dev > 1.2 && T.rWideLog.length < 10) T.rWideLog.push({ t: r2(this.t), at: [Math.round(v.curP.x), Math.round(v.curP.z)], dev: r2(pd.dev), yaw: Math.round(pd.yaw), bend: Math.round(pd.bend), spd: r2(spd), st: v.ai.e.name });
+      }
     }
     // where junction waiters stand: centre distance past their box edge (the stop line is 3.5 m short of it)
     if (v.ai.blockBy === 'junction' && Math.abs(v.speed) < 0.3) {
@@ -202,19 +208,50 @@ export class Telemetry {
       const gap = v.ai.e.len - v.ai.s - R;
       T.waitN++; if (gap < 2.5) T.waitOver1++; T.waitMin = Math.min(T.waitMin, r2(gap));
     }
-    const prevE = T.lastE.get(v);
+    const prevE = T.lastE.get(v), net = this.g.net;
     if (prevE && prevE !== v.ai.e) {
       const node = prevE.to === v.ai.e.from || prevE.to === v.ai.e.to ? prevE.to : prevE.from;
-      if ((this.g.net.deg.get(node) || 0) >= 3) T.jPass++;
+      if ((net.deg.get(node) || 0) >= 3) {
+        T.jPass++;
+        // which way it turned: travel direction at the end of the old street against the start of the new one
+        const a = net.sample(prevE, prevE.to === node ? prevE.len - 0.5 : 0.5, {}), sa = prevE.to === node ? 1 : -1;
+        const q0 = net.lanePose(v.ai.e, v.ai.dir, 0, 1, {});
+        const cr = a.dx * sa * q0.fz - a.dz * sa * q0.fx, dot = a.dx * sa * q0.fx + a.dz * sa * q0.fz;
+        const type = dot > 0.7 ? 'S' : cr > 0 ? 'R' : 'L';
+        T.exitTrack.set(v, { e: v.ai.e, type, R: Math.max(5, net.nodeR.get(node) || 6), maxLeft: -9, maxYaw: 0 });
+      }
+    }
+    // Lane-referenced exit audit (independent of the path the car follows): from the box edge to 8 m into the new
+    // street (where the first car waiting at its stop line stands), how far left of its own lane line the car runs
+    // (+ = toward that waiting car) and its yaw against the lane
+    const xt = T.exitTrack.get(v);
+    if (xt) {
+      if (xt.e !== v.ai.e) T.exitTrack.delete(v);
+      else if (v.ai.s > xt.R + 8) { T.exit[xt.type].dev.push(xt.maxLeft); T.exit[xt.type].yaw.push(xt.maxYaw); T.exitTrack.delete(v); }
+      else if (v.ai.s >= xt.R - 1) {
+        const q = net.lanePose(v.ai.e, v.ai.dir, v.ai.lane, v.ai.s, {});
+        xt.maxLeft = Math.max(xt.maxLeft, (v.curP.x - q.x) * q.fz - (v.curP.z - q.z) * q.fx);
+        xt.maxYaw = Math.max(xt.maxYaw, Math.abs(angDiff(Math.atan2(q.fx, q.fz), v.heading())) * 180 / Math.PI);
+      }
     }
     T.lastE.set(v, v.ai.e);
     const h = v.heading(), fx = Math.sin(h), fz = Math.cos(h);
     for (const w of this.g.vehicles) {
       if (w === v || w.role !== 'traffic' || !w.ai || w.collider.handle < v.collider.handle) continue;
       const dx = w.curP.x - v.curP.x, dz = w.curP.z - v.curP.z;
-      if (Math.abs(dx) > 6 || Math.abs(dz) > 6 || Math.cos(w.heading() - h) > -0.5) continue;
+      if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue;
       const lon = dx * fx + dz * fz, lat = dx * -fz + dz * fx;
       const key = v.collider.handle + ':' + w.collider.handle;
+      // same way within 40 deg, side by side with the bodies overlapping (|lon| < 4 m, |lat| < 1.9 m): two cars
+      // squeezing into one lane (both turning into the same exit lane), not a queue (a queue is >= 4.4 m nose to tail)
+      if (Math.cos(w.heading() - h) > 0.77) {
+        if (Math.abs(lon) < 4 && Math.abs(lat) < 1.9) {
+          if (!T.same.has(key)) { T.sameN++; if (T.sameLog.length < 10) T.sameLog.push({ t: r2(this.t), at: [Math.round(v.curP.x), Math.round(v.curP.z)], lat: r2(lat), lon: r2(lon), a: [v.ai.e.name, v.ai.lane, r2(Math.abs(v.speed)), v.ai.hold ? 1 : 0, v.ai.blockBy], b: [w.ai.e.name, w.ai.lane, r2(Math.abs(w.speed)), w.ai.hold ? 1 : 0, w.ai.blockBy] }); }
+          T.same.set(key, this.t);
+        }
+        continue;
+      }
+      if (Math.cos(w.heading() - h) > -0.5) continue;
       if (Math.abs(lon) < 5 && Math.abs(lat) < 2.0) {
         if (!T.close.has(key)) {
           T.closeN++;
@@ -224,6 +261,7 @@ export class Telemetry {
       }
     }
     for (const [k, t] of T.close) if (this.t - t > 3) T.close.delete(k);
+    for (const [k, t] of T.same) if (this.t - t > 3) T.same.delete(k);
   }
 
   // Does a lane-AI car that wants to stand still actually stand still? Per car every 0.2 s: signed travel along its
@@ -308,6 +346,20 @@ export class Telemetry {
       // junction passes and mean traffic speed (throughput), off-path toward the oncoming lane by bend
       closeOpp: a.turn.closeN, closeLog: a.turn.closeLog, jPass: a.turn.jPass, meanSpd: r2(a.turn.spdSum / (a.turn.spdN || 1)),
       turnDev: { L: a.turn.L, R: a.turn.R, S: a.turn.S },
+      // right turns, moving samples: offset outside the path (m, + = left = wide) and |yaw| against it (deg)
+      rTurn: (() => {
+        const q = (arr, f) => { if (!arr.length) return null; const s = arr.slice().sort((x, y) => x - y); return r2(s[Math.min(s.length - 1, Math.floor(s.length * f))]); };
+        const d = a.turn.rDev, y = a.turn.rYaw;
+        return { n: d.length, devP50: q(d, 0.5), devP95: q(d, 0.95), devMax: q(d, 1), wide08: d.filter((x) => x > 0.8).length, wide12: d.filter((x) => x > 1.2).length, inP05: q(d, 0.05), yawP50: q(y, 0.5), yawP95: q(y, 0.95), yawMax: q(y, 1), yaw20: y.filter((x) => x > 20).length, log: a.turn.rWideLog };
+      })(),
+      sameLane: a.turn.sameN, sameLog: a.turn.sameLog,
+      // per junction pass, by turn: the most it ran left of its lane line (m) and its largest |yaw| to the lane (deg)
+      // from the box edge to 8 m into the street it entered
+      exit: Object.fromEntries(['R', 'L', 'S'].map((k) => {
+        const q = (arr, f) => { if (!arr.length) return null; const s = arr.slice().sort((x, y) => x - y); return r2(s[Math.min(s.length - 1, Math.floor(s.length * f))]); };
+        const E = a.turn.exit[k];
+        return [k, { n: E.dev.length, devP50: q(E.dev, 0.5), devP95: q(E.dev, 0.95), devMax: q(E.dev, 1), over1: E.dev.filter((x) => x > 1).length, yawP50: q(E.yaw, 0.5), yawP95: q(E.yaw, 0.95), yawMax: q(E.yaw, 1), dev: E.dev.map(r2), yaw: E.yaw.map(Math.round) }];
+      })),
       jWait: { n: a.turn.waitN, past1m: a.turn.waitOver1, minGap: a.turn.waitMin },
       sideSamples: a.sideN, wrongSide: a.wrongSide, againstOneway: a.againstOneway, wrongLog: a.wrongLog,
       pursuit: { ...a.pur, maxRc: r2(a.pur.maxRc), jMaxRc: r2(a.pur.jMaxRc) }, player: { ...a.ply, maxRc: r2(a.ply.maxRc), jMaxRc: r2(a.ply.jMaxRc) },
