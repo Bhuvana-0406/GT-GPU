@@ -21,7 +21,7 @@ const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA
 // drawn by the one greenery BatchedMesh (all tree species, lawn beds, shrubs, flower beds), not an InstancedMesh each
 const GREEN = new Set(['tree', 'palm', 'lawn', 'bush', 'flowers']);
 // kit pieces with a front / long axis: local x runs along the street, local -z faces the road at yaw = faceRoad
-const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'ev', 'vending', 'atm', 'signpost', 'jersey', 'barrier']);
+const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'ev', 'vending']);
 const HEADROOM = 2.3; // m: awnings and wall signs clear a standing person over the paving below them
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
