@@ -756,7 +756,7 @@ export class Peds {
       // (KERB line)
       if (p.grounded && p.avatar.root.visible && !p.kstep && !(p.visLag > 0.01)) {
         const gy = groundY(x, z, p.cur.y + 2, 4);
-        if (gy !== null) { const e = p.avatar.soleWorldY() - gy, S = kerbStats().sole; S.n++; if (Math.abs(e) > 0.03) S.bad++; if (Math.abs(e) > Math.abs(S.worst)) S.worst = e; }
+        if (gy !== null) { const e = p.avatar.soleWorldY() - gy, S = kerbStats().sole; S.n++; if (Math.abs(e) > 0.03) { S.bad++; if (Math.abs(e) > 0.08 && S.log.length < 12) S.log.push({ at: [Math.round(x * 10) / 10, Math.round(z * 10) / 10], e: +e.toFixed(3), body: +(p.cur.y - gy).toFixed(3), vis: +(p.visY - gy).toFixed(3), rideT: +(p.rideT || 0).toFixed(2), why: p.rideWhy || null, holds: p.edgeHolds || 0 }); } if (Math.abs(e) > Math.abs(S.worst)) S.worst = e; }
       }
       if (busy || p.waitPlan) { p._ph = null; p._stuckT = 0; continue; }
       (p._ph ||= []).push({ x, z });

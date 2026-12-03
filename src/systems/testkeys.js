@@ -436,6 +436,49 @@ export function setupTestKeys(game) {
       game.crowdLines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(v), new THREE.LineBasicMaterial({ color: 0xB6F03C }));
       game.scene.add(game.crowdLines);
     }
+    if (code === 'Minus' && (input.down('AltLeft') || input.down('AltRight'))) { // Alt+- : spawn kerb corners (logging + a test camera)
+      // Shift+Alt+- back to the player's camera
+      if (input.down('ShiftLeft') || input.down('ShiftRight')) { game.testCam = null; return; }
+      // KERBMAP: ground height (cm over the spot's centre) on a 0.25 m grid 4 x 4 m round the kerb corners walkers
+      // rode by spawn (! = off the ped mesh); KERBHEIGHTS: street centreline ground vs streets.json y, kerb heights
+      for (const [x0, z0] of [[-25.5, -128], [-32, -121], [-11.9, -121], [-7, -117], [14, -87.5], [23, -82.5], [-19, -131]]) {
+        const rows = [], base = groundY(x0, z0, 50, 100);
+        for (let dz = -2; dz <= 2.001; dz += 0.25) {
+          let r = '';
+          for (let dx = -2; dx <= 2.001; dx += 0.25) {
+            const g = groundY(x0 + dx, z0 + dz, base + 2, 4);
+            const on = pedRegionAt(game.pedNav, x0 + dx, z0 + dz) ? '' : '!';
+            r += (g === null ? '  ?' : String(Math.round((g - base) * 100)).padStart(3)) + (on || ' ');
+          }
+          rows.push(`${(z0 + dz).toFixed(2)} ${r}`);
+        }
+        console.error(`KERBMAP ${x0},${z0} base ${base?.toFixed(3)} cm, x ${x0 - 2}..${x0 + 2} step 0.25, ! off mesh, rc ${net.rowClearance(x0, z0).toFixed(2)}\n` + rows.join('\n'));
+      }
+      // citywide: street centreline ground vs the streets.json y, and kerb heights (slab 0.4 m in, road 0.4 m out)
+      const hist = (a) => { const s = [...a].sort((p, q) => p - q), q = (f) => +s[Math.min(s.length - 1, Math.floor(s.length * f))].toFixed(3); return { n: s.length, p01: q(0.01), p10: q(0.1), p50: q(0.5), p90: q(0.9), p99: q(0.99) }; };
+      const dc = [], kh = [], near = [];
+      for (const e of net.edges) {
+        for (let s = 2; s < e.len - 2; s += 4) {
+          const p = net.sample(e, s, {}), g = groundY(p.x, p.z, p.y + 5, 10);
+          if (g === null) continue;
+          dc.push(g - p.y);
+          for (const side of [1, -1]) {
+            const nx = -p.dz * side, nz = p.dx * side, L = e.half;
+            const slab = groundY(p.x + nx * (L + 0.4), p.z + nz * (L + 0.4), g + 1, 2), road = groundY(p.x + nx * (L - 0.4), p.z + nz * (L - 0.4), g + 1, 2);
+            if (slab === null || road === null || slab - road < 0.05) continue;
+            kh.push(slab - road);
+            if (Math.hypot(p.x + 20, p.z - -120) < 60) near.push(slab - road);
+          }
+        }
+      }
+      console.error('KERBHEIGHTS ' + JSON.stringify({ centreGroundMinusStreetY: hist(dc), kerb: hist(kh), kerbNearSpawn: hist(near), over20: kh.filter((h) => h > 0.2).length }));
+      // the 2nd St corner at (-25.5, -128) seen from the crossing, 3.5 m off at knee-to-eye height
+      const cx = -22.6, cz = -126.2, cy = (groundY(cx, cz, 20, 40) ?? 7.2) + 1.3;
+      if (game.player.car) game.player.exitCar();
+      game.founder.teleport(-20.5, groundY(-20.5, -124, 20, 40) ?? 7.2, -124, 0); // streams the area, out of shot
+      game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(-25.5, cy - 1.2, -128.2); cam.updateMatrixWorld(); };
+      return;
+    }
     if (code === 'Minus') { // - : kerb step view (positions and a mesh path only)
       // the crossing nearest the founder (ahead of them first): a pedestrian 2.5 m out in the road walks a NavMesh
       // path up the kerb onto the sidewalk; the founder stands on the sidewalk 3.5 m on and 2.2 m aside, facing the kerb
