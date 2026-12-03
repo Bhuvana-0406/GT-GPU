@@ -1573,15 +1573,89 @@ each layer against the band: `surface` (asphalt / raised slab / bare hex by zone
   Waiters still overshoot the line now and then (140 samples > 1 m past it), from speeds the look-ahead doesn't brake
   for in time. Measured at spawn only (the three mouths above dominate there).
 
+## Walkers stop riding the spawn kerb corners: the junction fill is solid ground, ramps meet the real ground
+- **Cause** (height maps, key Alt+-: ground on a 0.25 m grid round each corner the KERB line named): the "0.2-0.26 m
+  kerbs" by spawn were not kerbs. Along every corner kerb there ran a **trench 0.3-0.5 m wide and 0.23-0.26 m deep**
+  between the road and the kerb face, e.g. at (-25.5, -128): road 0, trench -25/-26 cm, corner slab +11..14 cm. The
+  city's road ribbon (sf-city.glb `roads`) stops 0.25-0.75 m short of the curved corner kerb; under it the terrain
+  lies 0.22-0.25 m lower by spawn; the asphalt drawn up to the kerb there (`cornerFills`, appended to the roads mesh)
+  was drawing only. A walker's capsule (r 0.3) bridged the trench, resting on the kerb corner and the ribbon's edge
+  with the ground under its centre 0.3-0.4 m down: that is the riding (lift 0.30-0.34 m in the ride cells at
+  (-25, -128) and (-32, -120)), the 0.35-0.46 m sole misses and the `ped_sole` flake (visual feet follow the body
+  once the ground under the centre is > 0.2 m away). The other two corners were slab **ramps ending in mid-air**:
+  at (-11.9, -121) and (-7, -117) the ramp behind the slab ended 0.17-0.25 m over the terrain (a step off its end).
+  Root of both: `buildStreets` runs before any physics step, so every ground ray in it missed (201,745 of 201,745,
+  measured) and slabs, ramps and fill all took the street data's y. For slabs that is right (street centreline
+  ground - street y p10-p90 -0.003..+0.005 m; kerbs along streets p10-p90 0.146-0.153 m, unchanged); for ramp ends and
+  the fill it is not.
+- **Fix** (street geometry, not the controller):
+  - the corner fill and the bend fans are now **one static collider** (6,328 triangles, STATIC like the roads, no new
+    draw), laid on the road ribbon: each vertex at the ribbon's height under it, or at the nearest ribbon point within
+    1.5 m (it bridges the gap at the ribbon edge's height), 2 cm under it so the ribbon stays the surface where both
+    overlap. The visual fill takes the same heights (it had floated up to 0.1 m over the ribbon in places).
+  - ramp ends (behind the slab and round corners) sit on the ground actually there: city.js keeps the terrain / roads
+    colliders and streetmesh.js rays them one by one (each trimesh has its own BVH from creation, no step needed);
+    a ramp is halved down to ~1 m where that ground bends > 4 cm from a straight edge (+2.6 k sidewalk triangles city
+    wide, 213 k -> 216 k). Open slab ends' kerb faces reach down to it too.
+  - kerbstep.js: a step-up is also set down once the ground under the centre is a raised slab (> 0.08 m over where it
+    started), not only its seen top. A corner slab sloping away from where its top was seen (23, -82.5) held walkers
+    hovering over it until the 1.2 s timeout (ride cell n 290-359 a run, 75-93 % of it mid-step, -> 91-111).
+  After (-25.5, -128): road 0, gap -2..-5 cm, slab +11..14; (-32, -121): 0, -2, +12; ramps at (-11.9, -121) and
+  (-7, -117) run continuously to the ground (+26 -> -10 cm, +32 -> 0 cm).
+- **Measured** (3 pairs x 3 min, before and after side by side in the same load, `--wait 16000 --hold Quote:100
+  --wait 180000 --hold Semicolon:100`; 20-30 fps on this loaded machine):
+
+  | | before (main) | after |
+  |---|---|---|
+  | walker-steps riding a kerb edge | 1.61 % (1.27 / 2.03 / 1.55) | 0.66 % (0.77 / 0.59 / 0.63), ~55 % of it mid step-up |
+  | sole > 3 cm (0.5 s samples) | 121 / 18,441 (0.66 %), worst 0.351 / 0.385 / 0.386 m | 68 / 17,718 (0.38 %), worst 0.365 (a prop, see gaps) / 0.232 / 0.219 m |
+  | kerb-up events: stuck / flicker / drop | 300: 0 / 1 / 4 | 327: 0 / 0 / 2 |
+  | kerb-down events: stuck / flicker / drop | 503: 16 / 56 (11.1 %) / 37 (7.4 %) | 352: 2 / 6 (1.7 %) / 16 (4.5 %) |
+  | visual feet pops > 5 cm per 10 k frames | 15.9 | 6.5 |
+  | ride cells (top; before: main + this telemetry, 2 runs) | (-25,-128) lift 0.34, (-32,-120) 0.30, (14,-88) 0.21, (12,-98) 0.21 | (-15,-126) 0.14, (-19,-131) 0.14, (16,-87) 0.17, (-25,-128) 0.12-0.14 (plain 0.14 m kerb steps, ride < 0.2 s) |
+
+  Down events fall from ~170 to ~117 a run: the trench made walking past a corner count as a 0.23-0.26 m step down.
+  Pops depend on frame time at this load (two solo before runs at 60 fps: 0.6-0.9). Up-step p50 / p90 0.33-0.37 /
+  0.42-0.45 s, unchanged. PEDNAV trace: bld 0 / 0; road 129 vs 85 samples of ~29.6 k, both from the same walker
+  standing in the 2nd St junction by spawn in the first 10 s after `'` (seen before and after); planned paths
+  offMesh 5 vs 2, bld 0 / 0. Self-test (`--wait 14000 --hold 0:200 --wait 4000`), side by side: main 2 `ped_sole`
+  FAIL in 24 (0.295 m at (29.4, -80.0), 0.360 m at (-32.7, -121.2)), this branch 0 in 24 (14 on intermediate builds
+  of the fill, the last 10 on the final build; worst ped_sole there 0.024 m).
+- **Budget** (those last 10 pairs; self-test `console.log` switched to `console.error`, reverted): draws 266-288 vs
+  274-284, triangles 585-674 k (mean 648 k) vs 623-668 k (mean 647 k), asset textures 56 / 56. Load: street build
+  +~0.15 s (1.73-1.86 -> 1.94-1.99 s, ramp and fill rays).
+- **Proofs:** `npm run build` ok; `tools/check` ok (ped navmesh not regenerated: the mesh rules don't read heights).
+  NAVPROOF 0 off-mesh, 0 in buildings (217 samples). GUIDEPROOF legalWrong 0 (2 fallback routes, 429 samples, as
+  before). Idle traffic audit, key 9, 55 s: 0 crashes, 0 wrongSide, 0 againstOneway, 0 aiOnPavement of 5,994 AI
+  samples, 55 spawns, 0 in view, largest spawn drop 0.04 m. Rider kerb sweep (Alt+B, 72 runs, 2nd St): every
+  approach that found a clear spot is clean, up 40 / 40, down 23 / 23 (one e-scooter 20 deg run found no clear spot;
+  main in the same session: up 40 / 40, down 20 / 20 with 4 no-spot runs); car / post / wall runs as main (bike and
+  e-scooter thrown or stopped by the parked car, walls stop, post runs no clear spot on both). Ride proof (B, F, W 4 s):
+  e-scooter 21.5 m in 5.1 s at up to 7.2 m/s, 0.0 s front wheel blocked, 0.0 s on the sidewalk.
+- **Telemetry** (KERB line): `ride` now gives `pct`, `ks` (steps mid step-up), `aborts`, and the top 1 m `cells`
+  (n, ks, mean / max lift, why the riding rule had not stepped them up yet); `sole.log` the misses over 8 cm with body
+  and visual height. Key Alt+-: KERBMAP height grids round the seven corners above, a citywide KERBHEIGHTS line, and a
+  test camera on the (-25.5, -128) corner (Shift+Alt+- back).
+- Files: src/world/streetmesh.js, src/world/city.js, src/main.js, src/systems/kerbstep.js, src/systems/peds.js
+  (telemetry), src/systems/testkeys.js (Alt+-).
+- **Gaps:** most sole misses left (0.13-0.23 m) are the first fixed step after a walker's centre crosses a kerb line
+  stepping down, before the next render updates the visual feet (the visual is on the slab corner, the ray under the
+  centre already on the road); at 60 fps that is one frame per step-down. The 0.365 m and 0.22 m misses at (14, -88)
+  and (49.7, -122.5) stand on something no ground ray sees (only road and terrain under them): a low prop, not a kerb.
+  181 of the fill's 18,984 vertices find no ribbon within 1.5 m and keep the street's y. The same build-time ray
+  miss still places the dual-carriageway median asphalt at its fallback y = 0 rather than on the street, and makes
+  `buildCrossings` skip every zebra stripe (its ray has no fallback; not checked on screen): neither touched here.
+
 ## Known gaps
 - Police: the roof bar of a parked or patrolling police car doesn't glow (vertex colour only); the door lettering
   is dropped (clean white door, see the fleet bake section); responders still wear the cyan/purple lab light bar, not red/blue.
   Key 2 / chase-driver (J/K/L/H/U) runs now have a police sedan as the near pursuer (slightly different size and
   wheel radius from the SUV), so chase-driver numbers are not directly comparable with older runs.
-- Kerbs: walkers still ride a kerb corner 1.4 % of walking time (was 2.9 %), mostly at 0.2-0.3 m kerbs near spawn
-  ((-25, -128), (-32, -121)) and after stepping down beside the face; there the body is up to 0.37 m over the road
-  and ped_sole can fail. Down events: 6.9 % still show an up-down-up of >= 2 cm and 14 a drop; 'stuck' down events
-  (9) are mostly walkers held along the slab edge with the road ahead (telemetry counts them, they are walking).
+- Kerbs: walkers' capsules sit on a kerb edge 0.66 % of walking steps (was 1.6 %; over half of it the step-up's own
+  hover), 0.12-0.17 m kerbs, no corner over 0.2 m left by spawn (the trenches were filled, see "Walkers stop riding
+  the spawn kerb corners"). Sole misses 0.38 % of samples, mostly the first step over a kerb line stepping down; two
+  spots ((14, -88), (49.7, -122.5)) have walkers standing 0.2-0.37 m up on something no ground ray sees (a low prop).
+  Down events: 1.7 % up-down-up, 4.5 % a drop.
 - Poaching van: it spawns ~40 m from Ada, possibly in view (a story beat, not traffic). The founder standing on
   foot in its lane also stops it (traffic brakes for the founder) but never fills the gauge: a car is needed.
   Right behind the van, the chase camera can sit inside its body (no occluder fade for vehicles).
