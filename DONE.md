@@ -2175,3 +2175,44 @@ every shot below was taken on the merged build (`npm run build`, then a scratch 
   `laneA_atm_before_after.png` -> `laneA_atm_current.png`; `laneA_signpost_before_after.png` ->
   `laneA_signpost_current.png`; `laneA_jersey_before_after.png` -> `laneA_jersey_current.png`;
   `laneA_barrier_before_after.png` -> `laneA_barrier_current.png`.
+
+## Wave merge: cable car collider, mantle safety, evidence truth-up, 2026-12-03
+- **Merged on `main`:** `fix/cablecar-collider` (`a420d7c`, merge `bfb7c04`) -> `fix/mantle-safe` (`6393d35`,
+  merge `658b87d`) -> `fix/done-evidence` (`2fce766`, merge `8ed9cb6`). DONE.md tail conflicts kept both sides. A
+  follow-up commit `dedf996` rebinds the cable car proof keys from Home/End to PageUp/PageDown — both tracks had
+  bound Home, and two handlers on one key would have corrupted later evidence runs.
+- **Cable car collider (src/world/cablecar.js):** collider now derived from the baked vertices, not a hand box:
+  low box x ±1.519 / y 0-0.363 / z ±4.191 (out to the running boards), high box x ±1.300 / y 0.363-3.180 (body,
+  roof, poles), stacked with no seam; footprint = baked.size = tpl.size, so cars and Peds.hitCheck strike one
+  volume. Measured old box vs mesh: 0.269 m inside each running board, 0.109 m proud of each end. Car contact
+  now within 0.038-0.003 m of the drawn surface (was 0.159 m short at the nose, 0.269 m inside at the flank).
+  Known near-fit, documented not hidden: the low box spans the 4.3 m between the two running-board runs (0.22 m
+  proud there below board height) and its corners stand 0.19-0.21 m proud; splitting per board would break the
+  rectangle Peds.hitCheck shares, so it was kept. Behaviour change: walking into the moving tram's side now stops
+  at the boards instead of knocking you aside. DoubleSide rendering untouched — the collider fix was not hidden
+  behind it.
+- **Mantle (src/entities/founder.js):** the pull-up no longer uses raw kinematic teleports. Start requires a
+  capsule-overlap-free landing spot; every step is `kcc.computeColliderMovement` with the walking filter (cars
+  are obstacles); the path lifts before it steps, catch-up is capped at 0.12 m/step and the climb must land within
+  0.15 s + 0.1 s or the founder lets go (airborne, no coyote jump). G.CAR is excluded from mantle faces and tops:
+  `MANTLE_MASK = STATIC|WALK|PROP` — the old "mantle onto the parked car hood" claim is retired. A/B: old build
+  ended 0.095 m inside a prop collider on the tight bike-by-wall case; new build 0.000 m in every run; clean bike
+  dock and bench still mantle (feet = top + 0.02 controller skin). Coyote 110 ms, buffer 100 ms, held 0.629 m /
+  tap 0.491 m, sprint-kerb 5.37 m unchanged old vs new. Honest gaps: the let-go path never triggered in-game (no
+  scene found where the capsule fit passes but the controller blocks); the moving-car case was not tested (parked
+  car only); a held jump can still leave the founder resting on a car collider's shoulder via the pre-existing
+  "held up mid-fall = grounded" rule, unchanged here.
+- **Evidence truth-up:** all 12 cited-but-missing shots were addressed — current-state recaptures
+  (`treelod_01_start` … `_05_return`, `laneA_final_spawn`) and struck before/after pairs replaced by honest
+  current-state shots (`layout_embarcadero_current_topcam`, `laneA_{atm,signpost,jersey,barrier}_current`). No
+  before-state was faked; the two limits are written in the Evidence truth-up section (a still cannot prove LOD
+  hysteresis; the top-cam is current state, not a before/after).
+- **Combined verification after the last merge:** `npm run build` OK; `node tools/check` OK (1,101 kerbed
+  corners, 30,367 sidewalk pieces, 124 dual edges, 1,612/1,614 offered turns, navmesh 86,634 regions
+  re-checked); cold key-0 self-test `ok:true`, no SELFTEST FAIL, 59.9 fps, 3 hitches, no page errors
+  (`wave_final_key0.png`). Caps hold: the wave adds no textures and no meshes; the collider change adds one
+  collider, the mantle adds no assets.
+- **Still open / untouched by this wave:** `vehicle.js` ambulance overlays (`withVanMarkings`) — deliberately not
+  parallel-edited, still open; G4 wide same-name medians (optional track running); hydrant pack-vs-kit eye gate
+  (optional track running); the wagon-size stills are not proof of LOD hysteresis (original logged 70.5/54.3 m
+  transitions remain the evidence); traffic queued beside the tram can touch the low-box corners at <0.6 m/s.
