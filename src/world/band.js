@@ -2,7 +2,7 @@
 // One layout for everything that lines a street, derived from the RoadNet carriageway (half-width, lane poses,
 // rowClearance) and the WALK_W sidewalk band beyond it. Lane paint, the kerb, street furniture, walk lines and
 // spawn / mission spots all take their offsets from here instead of each keeping its own `half + N`.
-import { WALK_W } from './roadnet.js';
+import { WALK_W } from './dims.js';
 
 /** Two sidewalk bands need this much room: a median narrower than this has no sidewalk in it. */
 export const MEDIAN_MIN = 2 * WALK_W;
