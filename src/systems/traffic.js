@@ -6,10 +6,15 @@ import { groundY, rayToi, G } from '../core/physics.js';
 import { angDiff, clamp } from '../utils/math.js';
 import { DrivePath } from './drivepath.js';
 
-const PAINTS = [0xE84A5F, 0x5B8DEF, 0xF2C14E, 0x2EC4B6, 0xF7F3E8, 0x9B6BFF, 0x3A3A55, 0xFF8FA3, 0x7FD1AE];
+const PAINTS = [
+  0xE84A5F, 0xB85C38, 0xD9822B, 0xF2C14E, 0xF7F3E8, 0xC9C3B6,
+  0x5B8DEF, 0x3976A8, 0x66B3C8, 0x2EC4B6, 0x247B70, 0x7FD1AE,
+  0x9B6BFF, 0x76528F, 0xC65D8D, 0xFF8FA3, 0x884B45, 0x6D7748,
+  0x3A3A55, 0x59616B, 0x24252D, 0xB7A1D6,
+];
 // Fleet mix (weights by repetition): robotaxis and SUVs stay the most common, with vans, a cab, minis, classic
 // sedans and muscle cars, and the odd ambulance. Each kind on screen costs one instanced wheel draw call.
-const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle', 'vintage', 'cab', 'mini', 'muscle', 'cab', 'ambulance'];
+const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle', 'vintage', 'cab', 'mini', 'muscle', 'cab', 'ambulance', 'kei', 'kei', 'bus', 'fire'];
 // The occasional police sedan on patrol: plain traffic (lane AI, no siren), taking the place of the kind drawn for
 // a car spawned out of sight, at most one in the traffic ring at a time. Never in the start-up fill, so the spawn
 // view's fleet is as before.

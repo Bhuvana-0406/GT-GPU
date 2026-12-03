@@ -1860,3 +1860,46 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
 - Verified with a 30 s player-page run (59.9 fps, no console/page errors), a self-test + key-2 chase run (no page
   errors), `npm run build`, and `node tools/check`. Story-directed arrivals (for example the poaching van pulling up
   to Ada) are not silent background spawns and retain their staged placement.
+
+## HUD: radio identity, durable credits, ride speed and objective distance
+- Radio changes show a fading DOM card with station, track, artist and CC0; the same eight track records drive the
+  pause menu's Music Credits list, with source links and the CC0 1.0 license link. No new textures or draw calls.
+- Pause now has explicit Resume / Music Credits buttons (controls and links no longer resume the game), a master
+  volume slider and mute checkbox. Adjusting them while paused does not resume the suspended AudioContext.
+- The existing speedometer also appears on bikes and scooters. Active objectives show straight-line distance in
+  feet / miles beside the objective, including in the pause summary. No next-turn banner: street chevrons already
+  carry that information.
+- Verified in the running game: scooter `0 MPH` with `F Hop off`, driving `17 MPH` with `LOFI FOG FM / Dreamers /
+  HoliznaCC0 · CC0`, pause controls, and all eight credits. `npm run build` and `node tools/check` OK; no page errors.
+
+## Fleet: burnt-orange hero muscle car, utility vehicles, 22 paint colours
+- The founder's parked starter is now the classic muscle car in burnt orange (`#B85C38`), not the purple SUV.
+- Japanese mini truck, 12 m city bus and 9.5 m fire truck join ordinary traffic. All use measured suspension wheels,
+  dynamic Rapier chassis, the shared texture-free toon material and existing lane AI. Paint choices expanded from 9
+  related colours to 22 warm/cool, light/dark colours.
+- The mini truck's source atlas is not retained: paint, cab glass and dark trim are explicit roles, with clipped panel
+  boundaries and colour-preserving vertex clustering (27,068 -> 8,099 triangles including four wheels). The bus uses
+  clipped cream/teal/glass bands (7,686 triangles); the fire truck red/silver/glass equipment zones (2,771). Both keep
+  their authored silhouettes and real sizes. Fire-truck source wheel meshes are removed by their material/node names;
+  all fleet wheels now consistently use dark rubber, grey rims and darker hubs rather than preserving red source hubs.
+- Test-only `]` car row includes the three additions and logs per-kind triangles, sizes and wheel radii. Close-ups:
+  `tools/shots/kei_final.png`, `bus_panels.png`, `fire_wheels_final.png`; the final fire truck is 2,665 triangles and
+  its visible tyres/rims match the fleet.
+
+## Citywide USD Craft street furniture, with kit far LOD
+- `world/packprops.js` drops Collisions proxies and all textures, converts material roles to vertex colours, clusters
+  the CAD meshes, centres them on the existing kit footprint and normalises height. `props.js` draws the pack within
+  45 m and the original kit beyond it, nearest-first inside each existing radius and MAX pool. Existing colliders,
+  loose-prop movement, car knock reactions, bands and mission keep-outs are shared.
+- Baked source -> near triangles: lamp 10,390 -> 239; hydrant 9,648 -> 92; meter 4,831 -> 72; bench 3,768 -> 112;
+  trash 7,456 -> 256; signal 11,612 -> 166; cone 6,292 -> 69; mailbox 5,744 -> 80; bus-stop sign 3,236 -> 90.
+  Jersey 56 -> 56 and traffic barrier 632 -> 112 are baked and ready, but no barrier placement rule currently exists.
+  Lamp/trash exceed the initial stretch targets (180/100) to preserve their silhouettes; whole-frame budgets pass.
+- Added 238 shelter-adjacent bus-stop markers, 158 mailboxes and 119 sidewalk cones. Kit shelter/cart/news boxes,
+  bike rack, vent, planter, awnings and greenery remain: the pack has no full shelter, food cart or news-box twin.
+  Cable car, bridge and Sutra tower stay procedural; there is no streetcar GLB in this pack.
+- Three cold-load self-test/key-0 captures completed with no SELFTEST FAIL or page errors, all at 59.9 fps. Exact
+  settled spawn snapshot: 293 draw calls, 650,468 triangles, 38 asset textures (142 GPU textures including composer
+  and bone targets), 0 stock PBR, tyre gap 0.001 m, body floor 0.006 m, 0 dead bodies. `node tools/check` and
+  `node tools/band-audit.mjs` pass. The additional near/far pools leave only 7 draw calls of spawn headroom in that
+  view; a future BatchedMesh consolidation would create more headroom without reducing asset detail.

@@ -125,6 +125,7 @@ game.heat = new Heat(game);
 props.stream(founder.cur, true);
 micro.stream(founder.cur, true);
 if (TEST_MODE) {
+  console.error('PACKPROPS ' + JSON.stringify(props.packStats));
   console.error('MICRO ' + JSON.stringify(micro.stats));
   // exact render cost of the parked fleet: the same frame drawn with and without its BatchedMesh (logging only)
   setTimeout(() => {
@@ -141,7 +142,7 @@ if (TEST_MODE) {
   const p = net.lanePose(sEdge.e, dir, net.lanesFor(sEdge.e, dir) - 1, s, {});
   const off = sEdge.e.half - 1.1 - Math.abs(net.laneOffset(sEdge.e, dir, net.lanesFor(sEdge.e, dir) - 1));
   p.x += -p.fz * off; p.z += p.fx * off;
-  game.parkedCar = await Vehicle.create(scene, 'suv', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0x7B4BFF, role: 'parked' });
+  game.parkedCar = await Vehicle.create(scene, 'muscle', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0xB85C38, role: 'parked' });
   game.vehicles.push(game.parkedCar);
 }
 game.traffic = new Traffic(game, 16);
@@ -184,7 +185,7 @@ input.onKey((code) => {
   game.audio.unlock();
   game.hud.hideTitle();
   if (code === 'KeyN') sky.toggleNight();
-  if (code === 'KeyQ' && game.player.car) { const n = game.audio.setRadio(game.audio.station + 1); if (n) game.hud.radio('RADIO · ' + n); }
+  if (code === 'KeyQ' && game.player.car) { const track = game.audio.setRadio(game.audio.station + 1); if (track) game.hud.radio(track); }
 });
 window.addEventListener('pointerdown', () => { game.audio.unlock(); game.hud.hideTitle(); });
 

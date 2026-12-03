@@ -30,7 +30,12 @@ export class HUD {
     this.titleT = 6;
   }
   set(key, el, val, prop = 'textContent') { if (this.cache[key] !== val) { this.cache[key] = val; el[prop] = val; } }
-  objective(stage, text, sub = '') { this.set('st', this.el.stage, stage); this.set('ot', this.el.text, text, 'innerHTML'); this.set('os', this.el.sub, sub, 'innerHTML'); }
+  objective(stage, text, sub = '', distance = '') {
+    this.set('st', this.el.stage, stage);
+    this.objectiveDistance = distance;
+    this.set('ot', this.el.text, `${text}${distance ? `<span class="distance">${distance}</span>` : ''}`, 'innerHTML');
+    this.set('os', this.el.sub, sub, 'innerHTML');
+  }
   stats(cash, gpus, heat, flashing) {
     this.set('cash', this.el.cash, '$' + Math.round(cash).toLocaleString('en-US'));
     this.set('gpus', this.el.gpus, gpus > 0 ? `GPUs ${gpus}` : '');
@@ -65,7 +70,10 @@ export class HUD {
     if (this.cache.dOn !== on) { this.cache.dOn = on; this.el.drift.style.opacity = on ? 1 : 0; }
     if (on) this.set('dr', this.el.drift, `DRIFT <b>${Math.round(ft)}</b><small>FT</small>`, 'innerHTML');
   }
-  radio(text) { this.set('rd', this.el.radio, text); this.el.radio.style.opacity = 1; this.radioT = 3; }
+  radio(track) {
+    this.set('rd', this.el.radio, `<span class="station">${track.station}</span>${track.title ? `<span class="track">${track.title}</span><span class="artist">${track.artist} · CC0</span>` : ''}`, 'innerHTML');
+    this.el.radio.style.opacity = 1; this.radioT = 4;
+  }
   barrierFlash() { this.el.flash.style.opacity = 1; this.flashT = 0.35; }
   update(dt) {
     this.promptT -= dt; this.toastT -= dt; this.titleT -= dt;

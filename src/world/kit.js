@@ -133,6 +133,10 @@ export function buildKit() {
   }
   K.bollard = merge([part(cyl(0.11, 0.13, 0.95, 8), 0x3C3A4E, 0, 0.47, 0), part(cyl(0.12, 0.12, 0.1, 8), 0xF2C14E, 0, 0.82, 0)]);
   K.cone = merge([part(new THREE.ConeGeometry(0.17, 0.6, 8), 0xF27A3A, 0, 0.32, 0), part(box(0.36, 0.04, 0.36), 0xF27A3A, 0, 0.02, 0)]);
+  K.busstop = merge([part(cyl(0.035, 0.04, 2.4, 6), POLE, 0, 1.2, 0), part(box(0.48, 0.64, 0.05), 0x3976A8, 0, 2.15, 0)]);
+  K.mailbox = merge([part(box(0.55, 0.85, 0.5), 0x3976A8, 0, 0.55, 0), part(box(0.42, 0.08, 0.03), DARK, 0, 0.8, 0.27)]);
+  K.jersey = merge([part(box(2.0, 0.75, 0.45), 0xC9BFB2, 0, 0.38, 0)]);
+  K.barrier = merge([part(box(1.8, 0.18, 0.08), 0xF4ECDD, 0, 0.85, 0), part(box(0.08, 0.9, 0.08), POLE, -0.75, 0.45, 0), part(box(0.08, 0.9, 0.08), POLE, 0.75, 0.45, 0)]);
   // awning: sloped striped canopy (stripes baked as alternating colours). A fixed canopy on a steel frame: no wind
   // sway at all (the valance used to flap at full strength and the whole canopy wobbled with it).
   {

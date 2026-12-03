@@ -8,6 +8,7 @@ import { phys, G, groups, ALL, groundY } from '../core/physics.js';
 import { TUNE } from '../core/config.js';
 import { makeContactShadow, releaseContactShadow } from './shadowblob.js';
 import { clamp, floatGeometry } from '../utils/math.js';
+import { decimate } from '../core/decimate.js';
 import { liveryClasses, liveryDetail } from './livery.js';
 
 // paint: material name(s) repainted per car; 'auto' finds the paint on a one-texture atlas car; null keeps a livery.
@@ -29,6 +30,9 @@ const CAR_MODELS = {
   // wheelsLike: its wheel is the cab's (94 triangles both, radius 0.359 vs 0.354 m), so it rides in the cab's wheel
   // pool: police and cabs on screen together draw their wheels in one call, not two.
   police: { url: 'vehicles-objaverse/objects/police-sedan-692c68c4/police-sedan-692c68c4.glb', paint: null, wheel: 'auto', wheelsLike: 'cab', livery: 'painted', lamp: [0.46, 0.58] },
+  kei: { url: 'vehicles-objaverse/objects/japanese-mini-truck-d5d93879/japanese-mini-truck-d5d93879.glb', paint: null, wheel: 'auto', mass: 0.85, decimate: 0.28, service: 'kei', lamp: [0.38, 0.65] },
+  bus: { url: 'vehicles-objaverse/objects/city-bus-050e8acd/city-bus-050e8acd.glb', paint: null, wheel: 'auto', mass: 1.8, service: 'bus', lamp: [0.35, 0.65] },
+  fire: { url: 'vehicles-objaverse/objects/fire-truck-e0fadd42/fire-truck-e0fadd42.glb', paint: null, wheel: /bombllanta|bombrueda/i, mass: 1.6, service: 'fire', lamp: [0.4, 0.65] },
 };
 
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
@@ -514,9 +518,8 @@ function shadeWheel(g, R) {
   };
   const rad = (v) => Math.hypot(v.p[1], v.p[2]) / R;
   const face = (vs, outer) => {
-    const l = vs.reduce((s, v) => s + lum(...v.c), 0) / 3;
     const rr = vs.reduce((s, v) => s + rad(v), 0) / 3;
-    const col = outer ? RUBBER : l < 0.1 ? (rr < 0.22 ? HUB : RIM) : null;
+    const col = outer ? RUBBER : rr < 0.22 ? HUB : RIM;
     for (const v of vs) { oP.push(...v.p); oN.push(...v.n); oC.push(...(col || v.c)); }
   };
   for (let a = 0; a < P.length / 3; a += 3) {
@@ -536,6 +539,66 @@ function shadeWheel(g, R) {
   ng.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(oP.length / 3), 1));
   ng.computeBoundingSphere();
   return ng;
+}
+
+// Service vehicles use designed colour zones instead of smeared atlas texels. Their source silhouettes and measured
+// wheels stay intact; broad glass, body, stripe and equipment panels match the rest of the texture-free toon fleet.
+function serviceLivery(g, kind, bodyBox, groundLine) {
+  const P = g.attributes.position, N = g.attributes.normal;
+  const H = bodyBox.max.y - bodyBox.min.y, L = bodyBox.max.z - bodyBox.min.z;
+  const colors = {
+    cream: new THREE.Color(0xE4D7BE), teal: new THREE.Color(0x367C80), red: new THREE.Color(0xB64235),
+    silver: new THREE.Color(0x9299A0), dark: new THREE.Color(0x343642), white: new THREE.Color(0xFFFFFF),
+  };
+  // Large source triangles cross several panels. Clip them at every boundary before assigning a constant role;
+  // per-vertex roles would interpolate and turn the whole side of a bus into a cream/glass gradient.
+  const cuts = {
+    y: [0.12, 0.25, 0.38, 0.4, 0.48, 0.5, 0.68, 0.91].map((v) => bodyBox.min.y + v * H - groundLine),
+    z: (kind === 'bus' ? Array.from({ length: 13 }, (_, i) => i / 12) : kind === 'kei' ? [0, 0.48, 1] : [0, 0.5, 0.55, 1]).map((v) => bodyBox.min.z + v * L),
+  };
+  const clip = (poly, axis, value, keepAbove) => {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], da = a.p[axis] - value, db = b.p[axis] - value;
+      const ina = keepAbove ? da >= 0 : da <= 0, inb = keepAbove ? db >= 0 : db <= 0;
+      if (ina) out.push(a);
+      if (ina !== inb) {
+        const t = da / (da - db), p = a.p.map((v, k) => v + (b.p[k] - v) * t), n = a.n.map((v, k) => v + (b.n[k] - v) * t);
+        out.push({ p, n });
+      }
+    }
+    return out;
+  };
+  const OP = [], ON = [], OC = [], OK = [];
+  for (let t = 0; t < P.count; t += 3) {
+    let polys = [[0, 1, 2].map((k) => ({ p: [P.getX(t + k), P.getY(t + k), P.getZ(t + k)], n: [N.getX(t + k), N.getY(t + k), N.getZ(t + k)] }))];
+    for (const axis of [1, 2]) for (const cut of cuts[axis === 1 ? 'y' : 'z']) {
+      const next = [];
+      for (const poly of polys) {
+        const a = clip(poly, axis, cut, true), b = clip(poly, axis, cut, false);
+        if (a.length >= 3) next.push(a); if (b.length >= 3) next.push(b);
+      }
+      polys = next;
+    }
+    for (const poly of polys) {
+      const c = poly.reduce((s, v) => s.map((x, k) => x + v.p[k] / poly.length), [0, 0, 0]);
+      const y = (c[1] + groundLine - bodyBox.min.y) / H, z = (c[2] - bodyBox.min.z) / L;
+      const vertical = Math.abs(poly[0].n[1]) < 0.6;
+      let color = kind === 'bus' ? colors.cream : kind === 'kei' ? colors.white : colors.red, role = kind === 'kei' ? 1 : 0;
+      if (vertical && y > 0.5 && y < 0.91 && (kind === 'bus' || (kind === 'kei' ? z > 0.48 : z > 0.55))) role = 2;
+      else if (y < 0.12) { color = colors.dark; role = 0; }
+      else if (kind === 'bus' && y > 0.25 && y < 0.38) color = colors.teal;
+      else if (kind === 'fire' && ((y > 0.4 && y < 0.48) || (y > 0.68 && z < 0.5))) color = colors.silver;
+      for (let i = 1; i < poly.length - 1; i++) for (const v of [poly[0], poly[i], poly[i + 1]]) {
+        OP.push(...v.p); ON.push(...v.n); OC.push(color.r, color.g, color.b); OK.push(role);
+      }
+    }
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(OP, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(ON, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(OC, 3));
+  g.setAttribute('aKind', new THREE.Float32BufferAttribute(OK, 1));
+  g.computeBoundingSphere();
 }
 
 async function loadTemplate(kind) {
@@ -603,6 +666,17 @@ async function loadTemplate(kind) {
         screen: (c, n) => n[2] > 0.55 && n[1] > 0.2 && c[1] > glassMinY * 1.1 && c[2] > bodyBox.max.z - L * 0.35,
       });
       bodyGeo = withHeadlamps(bodyGeo, top * def.lamp[0], size.x / 2, def.lamp[1]);
+    }
+    if (def.service) {
+      serviceLivery(bodyGeo, def.service, bodyBox, groundLine);
+      bodyGeo = withHeadlamps(bodyGeo, (bodyBox.max.y - groundLine) * def.lamp[0], size.x / 2, def.lamp[1]);
+    }
+    // Dense imports are clustered only after their texture colours and material roles are baked. Keep different
+    // roles/colours apart so a simplified truck still has clean glass, paint, trim and lamps.
+    if (def.decimate) {
+      bodyGeo.setIndex(Array.from({ length: bodyGeo.attributes.position.count }, (_, i) => i));
+      const C = bodyGeo.attributes.color, K = bodyGeo.attributes.aKind;
+      bodyGeo = decimate(bodyGeo, def.decimate, { apart: (v, s) => K.getX(v) !== K.getX(s) || Math.abs(C.getX(v) - C.getX(s)) + Math.abs(C.getY(v) - C.getY(s)) + Math.abs(C.getZ(v) - C.getZ(s)) > 0.12 });
     }
     const wheelGeo = shadeWheel(buildGeo(S, pick.tris, wC.x, wC.y, wC.z), r);
     return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };

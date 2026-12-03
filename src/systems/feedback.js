@@ -22,7 +22,7 @@ export function wireFeedback(game) {
   events.on('cash', (n, why) => { audio.play('cash', 0.8); fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 1.5, game.founder.cur.z)); hud.toast('+$' + n.toLocaleString('en-US'), why); });
   events.on('stage', (name) => { setTimeout(() => hud.toast(name === 'IPO' ? 'YOU RANG THE BELL' : 'STAGE: ' + name, name === 'IPO' ? 'Grand Theft GPU — IPO complete' : 'Your startup levelled up', 3.5), 2700); });
   events.on('talkBlip', () => audio.play('blip', 0.4));
-  events.on('enterCar', () => { audio.play('start', 0.5); if (audio.ctx && !audio.radioSrc && audio.station !== 4) { const n = audio.setRadio(audio.station); if (n) hud.radio('RADIO · ' + n + '   (Q to switch)'); } });
+  events.on('enterCar', () => { audio.play('start', 0.5); if (audio.ctx && !audio.radioSrc && audio.station !== 4) { const track = audio.setRadio(audio.station); if (track) hud.radio(track); } });
   events.on('exitCar', () => audio.play('blip', 0.3));
   events.on('reset', () => { audio.play('blip', 0.5); hud.toast('BACK ON THE ROAD', ''); });
   events.on('ram', (n) => { audio.play('metal', 0.9); game.rig.shake(0.25, 0.3); hud.toast(`HIT ${n}/3`, n < 3 ? 'Again!' : ''); });
@@ -102,8 +102,11 @@ export function wireFeedback(game) {
         const p = car.curP, h = car.heading();
         fx.smoke(new THREE.Vector3(p.x - Math.sin(h) * 1.8, p.y + 0.3, p.z - Math.cos(h) * 1.8));
       }
-      hud.speedo(car ? Math.abs(car.speed) * 2.237 : null);
-      hud.objective(M.stageName(), M.objText, M.objSub);
+      const speed = car ? Math.abs(car.speed) : game.ride.item ? Math.abs(game.ride.speed) : null;
+      hud.speedo(speed === null ? null : speed * 2.237);
+      const targetFrom = car ? car.curP : f.cur;
+      const targetDistance = M.target ? dist(Math.hypot(M.target.x - targetFrom.x, M.target.z - targetFrom.z)) : '';
+      hud.objective(M.stageName(), M.objText, M.objSub, targetDistance);
       hud.stats(M.cash, M.gpus, game.heat.heat, game.heat.anySeen);
       hud.gauge(game.heat.gauge);
       {

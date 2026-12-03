@@ -13,14 +13,16 @@ import { hash01, seeded, floatGeometry } from '../utils/math.js';
 import { SIGN_NAMES, makeSignLayer, billboardSpots, openingView } from './signs.js';
 import { findParkSites } from './parks.js';
 import { makeLooseProps, LIGHT } from './looseprops.js';
+import { bakeStreetFurniture } from './packprops.js';
 
 const RADIUS = 190;
-const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7 };
-const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 0, palm: 0, bush: 0, flowers: 0, lawn: 0 };
+const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7, busstop: 0.55, mailbox: 0.55 };
+const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 0, palm: 0, bush: 0, flowers: 0, lawn: 0, busstop: 30, mailbox: 60 };
+const PACK_NEAR_D = 45;
 // drawn by the one greenery BatchedMesh (all tree species, lawn beds, shrubs, flower beds), not an InstancedMesh each
 const GREEN = new Set(['tree', 'palm', 'lawn', 'bush', 'flowers']);
 // kit pieces with a front / long axis: local x runs along the street, local -z faces the road at yaw = faceRoad
-const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'bikerack', 'bench']);
+const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench']);
 const HEADROOM = 2.3; // m: awnings and wall signs clear a standing person over the paving below them
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
@@ -115,6 +117,7 @@ async function treeGeometry(url) {
 
 export async function buildProps(net, scene, avoid = [], mapData = null) {
   const kit = buildKit();
+  const pack = await bakeStreetFurniture(kit);
   const species = Object.keys(TREE_GLB);
   const treeGeos = Object.fromEntries((await Promise.all(species.map((k) => treeGeometry(TREE_GLB[k]).catch((err) => { console.warn('tree', k, err); return null; }))))
     .map((g, i) => [species[i], g]).filter(([, g]) => g));
@@ -154,7 +157,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         if (!median && okSpot(curbX, curbZ)) {
           if (k % 4 === 0) P.lamp.push({ x: curbX, z: curbZ, yaw: faceRoad, s: 1 });
           else if (k % 4 === 2) {
-            let type = h < 0.38 ? 'tree' : h < 0.5 ? 'hydrant' : h < 0.62 ? 'bikerack' : h < 0.7 ? 'newsA' : h < 0.76 ? 'newsB' : h < 0.81 ? 'newsC' : h < 0.86 ? 'cart' : h < 0.9 ? 'vent' : h < 0.95 ? 'shelter' : 'palm';
+            let type = h < 0.38 ? 'tree' : h < 0.5 ? 'hydrant' : h < 0.62 ? 'bikerack' : h < 0.73 ? 'newsA' : h < 0.76 ? 'mailbox' : h < 0.76 ? 'newsB' : h < 0.81 ? 'newsC' : h < 0.86 ? 'cart' : h < 0.875 ? 'vent' : h < 0.9 ? 'cone' : h < 0.95 ? 'shelter' : 'palm';
             if ((type === 'tree' || type === 'palm') && avoided(curbX, curbZ)) type = h < 0.2 ? 'newsA' : 'bikerack';
             // Furniture with a front or a long axis sits square to the kerb: shelters, carts, news boxes and bike
             // racks run along the street (they used to take up to +-17 deg of random skew, and bike racks stood
@@ -269,6 +272,11 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     const bp = at(0.5, 1 + 0.75 / r), out = Math.atan2(bp.x - site.x, bp.z - site.z);
     if (okSpot(bp.x, bp.z, 2) && !net.insideBuilding(bp.x, bp.z, 1)) P.bench.push({ ...bp, yaw: out, s: 1 });
   }
+  // A pack bus-stop marker stands at the end of each existing shelter; no full shelter mesh exists in the pack.
+  for (const it of P.shelter) {
+    const x = it.x + Math.cos(it.yaw) * 2.2, z = it.z - Math.sin(it.yaw) * 2.2;
+    if (okSpot(x, z, 0.3)) P.busstop.push({ x, z, yaw: it.yaw, s: 1 });
+  }
   console.info(`[props] ${nParks} park pockets of ${parkSites.length} open sites; ${P.tree.length} broadleaf trees, ${P.palm.length} palms`);
 
   // test mode: where every placed piece stands relative to the carriageway edge (BANDPROPS line, tools/band-audit.mjs
@@ -290,13 +298,18 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   for (const [k, list] of Object.entries(P)) {
     for (const it of list) if (it.y === undefined) it.y = groundY(it.x, it.z, 200) ?? 0;
     if (!kit[k] || !list.length || GREEN.has(k)) continue;
-    const im = new THREE.InstancedMesh(kit[k], mat, Math.min(MAX[k], list.length));
+    const im = new THREE.InstancedMesh(pack.geos[k] || kit[k], mat, Math.min(MAX[k], list.length));
     im.castShadow = ['lamp', 'tree', 'palm', 'shelter', 'signal', 'cart'].includes(k);
     im.receiveShadow = true;
     im.frustumCulled = false;
     im.count = 0;
     scene.add(im);
-    meshes[k] = { im, list };
+    let farIm = null;
+    if (pack.geos[k]) {
+      farIm = new THREE.InstancedMesh(kit[k], mat, Math.min(MAX[k], list.length));
+      farIm.receiveShadow = true; farIm.frustumCulled = false; farIm.count = 0; scene.add(farIm);
+    }
+    meshes[k] = { im, farIm, list };
   }
   // All greenery in one BatchedMesh: eight tree species, the far-LOD tree, lawn beds, shrubs and flower beds are one
   // draw call (plus one in the shadow pass), where the old tree + palm InstancedMeshes cost four and one per species
@@ -322,7 +335,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   let treesUsed = 0;
   // Street furniture blocks people but not cars: a car that clips a lamp, hydrant or meter knocks it over
   // (sparks + clang + a speed toll) instead of stopping dead on an invisible post.
-  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'bush', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart'];
+  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'bush', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart'];
   const knockGrid = new Map();
   const cellKey = (x, z) => Math.floor(x / 20) + ':' + Math.floor(z / 20);
   {
@@ -359,7 +372,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       .setTranslation(it.x + cx * c + cz * sn, it.y + b.min.y * s + hy, it.z - cx * sn + cz * c)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCollisionGroups(grp));
   }
-  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, bush: 0.6, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8 };
+  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, bush: 0.6, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, mailbox: 0.3, busstop: 0.25, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8 };
   function knockCheck(vehicles, onKnock) {
     for (const v of vehicles) {
       const sp = Math.abs(v.speed);
@@ -404,8 +417,9 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     if (it.tilt) _q.premultiply(it.tilt);
     _s.setScalar(it.s);
     _p.set(it.x, it.y, it.z);
-    m.im.setMatrixAt(it._ii, _m.compose(_p, _q, _s));
-    dirty.add(m.im);
+    const im = it._far ? m.farIm : m.im;
+    im.setMatrixAt(it._ii, _m.compose(_p, _q, _s));
+    dirty.add(im);
   };
   const loose = makeLooseProps({ net, groundY, phys, grid: knockGrid, place, onEvent: null });
   // fixed step: people on foot (and riders) push light props; `people` = [{ p, vx, vz, who }]
@@ -424,8 +438,8 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   function stream(center, force = false) {
     if (!force && lastC && Math.hypot(center.x - lastC.x, center.z - lastC.z) < 60) return;
     lastC = { x: center.x, z: center.z };
-    for (const [k, { im, list }] of Object.entries(meshes)) {
-      let n = 0;
+    for (const [k, { im, farIm, list }] of Object.entries(meshes)) {
+      let n = 0, nf = 0;
       const rad = RADIUS * (KIND_R[k] || 1);
       const items = list.filter((it) => {
         it._ii = -1;
@@ -434,23 +448,27 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         return near;
       }).sort((a, b) => Math.hypot(a.x - center.x, a.z - center.z) - Math.hypot(b.x - center.x, b.z - center.z));
       for (const it of items) {
-        if (n >= im.instanceMatrix.count) break;
+        const d = Math.hypot(it.x - center.x, it.z - center.z), far = farIm && d > PACK_NEAR_D;
+        const target = far ? farIm : im, slot = far ? nf : n;
+        if (slot >= target.instanceMatrix.count) continue;
         _q.setFromAxisAngle(UP, it.yaw);
         if (it.tilt) _q.premultiply(it.tilt);
         if (k === 'awning') _s.set(it.s, 1, 1); else _s.setScalar(it.s);
         _p.set(it.x, it.y, it.z);
         _m.compose(_p, _q, _s);
-        im.setMatrixAt(n, _m);
-        it._ii = n;
+        target.setMatrixAt(slot, _m);
+        it._ii = slot; it._far = !!far;
         _c.set(it.col || 0xffffff);
-        if (k === 'awning' || it.col) im.setColorAt(n, _c);
-        n++;
+        if (k === 'awning' || it.col) target.setColorAt(slot, _c);
+        if (far) nf++; else n++;
       }
-      im.count = n;
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.computeBoundingSphere();
-      visible.counts[k] = n;
+      for (const target of farIm ? [im, farIm] : [im]) {
+        target.count = target === farIm ? nf : n;
+        target.instanceMatrix.needsUpdate = true;
+        if (target.instanceColor) target.instanceColor.needsUpdate = true;
+        target.computeBoundingSphere();
+      }
+      visible.counts[k] = n + nf;
     }
     {
       const tr = RADIUS * KIND_R.tree, sr = RADIUS * KIND_R.bush, lr = RADIUS * KIND_R.lawn;
@@ -486,5 +504,5 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     signLayer.build(near);
     visible.counts.signs = near.length;
   }
-  return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck, pushCheck, flush, loose };
+  return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats };
 }

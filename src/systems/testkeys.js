@@ -367,7 +367,7 @@ export function setupTestKeys(game) {
       const ax = n.dx, az = n.dz, yaw = Math.atan2(ax, az);
       if (game.carRowBusy) return; // still loading the row
       if (!game.carRow) {
-        const kinds = ['vintage', 'muscle', 'compact', 'suv', 'ambulance', 'taxi', 'police', 'cab', 'van', 'mini'];
+        const kinds = ['vintage', 'muscle', 'compact', 'suv', 'ambulance', 'taxi', 'police', 'cab', 'van', 'mini', 'kei', 'bus', 'fire'];
         game.carRowBusy = true;
         const row = [];
         for (let i = 0; i < kinds.length; i++) {
@@ -381,17 +381,18 @@ export function setupTestKeys(game) {
         const tris = Object.fromEntries(game.carRow.map((v) => [v.kind, v.tpl.bodyGeo.attributes.position.count / 3 + 4 * (v.tpl.wheelGeo.attributes.position.count / 3)]));
         const livery = Object.fromEntries(game.carRow.filter((v) => v.tpl.bodyGeo.userData.livery).map((v) => [v.kind, v.tpl.bodyGeo.userData.livery]));
         const lamps = Object.fromEntries(game.carRow.map((v) => { const k = v.tpl.bodyGeo.attributes.aKind.array, n = [0, 0]; for (let i = 0; i < k.length; i += 3) if (k[i] === 3 || k[i] === 4) n[k[i] - 3]++; return [v.kind, n]; }));
-        console.error('CARTRIS ' + JSON.stringify({ tris, livery, lamps }));
+        const sizes = Object.fromEntries(game.carRow.map((v) => [v.kind, { size: v.tpl.size.toArray().map((n) => +n.toFixed(2)), ground: +v.tpl.groundLine.toFixed(2), wheelR: +v.tpl.r.toFixed(2) }]));
+        console.error('CARTRIS ' + JSON.stringify({ tris, sizes, livery, lamps }));
       }
       // [m, deg toward the front, row slot framed]; 25 m at 35 deg is inside a corner block. Presses 1-6: the
       // ambulance (slot 4); 7-9: robotaxi, police and cab side by side (slot 6, the police car), broadside 16 m,
       // front quarter 12 m, rear quarter 15 m; 10-11: the other kinds (vintage..suv, then van and mini) at 16 m.
       // The camera stands in Folsom St, so the row slides along 2nd St to put the framed slot at the junction.
       const shots = [[15, 0, 4], [25, 0, 4], [15, 35, 4], [25, 15, 4], [15, -50, 4], [8, 35, 4],
-        [16, 0, 6], [12, 35, 6], [15, -50, 6], [16, 0, 1.5], [14, 0, 8.5]];
+        [16, 0, 6], [12, 35, 6], [15, -50, 6], [16, 0, 1.5], [14, 0, 8.5], [16, 0, 10], [20, 20, 11], [16, 20, 12]];
       const [D, deg, slot] = shots[(game.carRowShot = (game.carRowShot + 1) % shots.length)];
       // the whole row back in its slots (traffic shunts it between presses)
-      game.carRow.forEach((v, i) => v.teleport(J.x + ax * (i - slot) * 6.8, J.z + az * (i - slot) * 6.8, yaw));
+      game.carRow.forEach((v, i) => v.teleport(J.x + ax * (i - slot) * 13, J.z + az * (i - slot) * 13, yaw));
       const amb = { curP: { x: J.x, y: game.carRow[Math.round(slot)].curP.y, z: J.z } }; // aim point: the framed slot
       // the side of the row that looks down Folsom (carriageway, not a facade)
       let sx = -az, sz = ax;
