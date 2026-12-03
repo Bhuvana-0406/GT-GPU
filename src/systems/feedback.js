@@ -22,6 +22,12 @@ export function wireFeedback(game) {
   events.on('cash', (n, why) => { audio.play('cash', 0.8); fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 1.5, game.founder.cur.z)); hud.toast('+$' + n.toLocaleString('en-US'), why); });
   events.on('stage', (name) => { setTimeout(() => hud.toast(name === 'IPO' ? 'YOU RANG THE BELL' : 'STAGE: ' + name, name === 'IPO' ? 'Grand Theft GPU — IPO complete' : 'Your startup levelled up', 3.5), 2700); });
   events.on('talkBlip', () => audio.play('blip', 0.4));
+  // founder landing a jump or a mantle (v: fall speed, m/s): a footstep thud and a small camera settle, both scaled
+  events.on('founderLand', (v) => {
+    const k = Math.min(1, v / 5);
+    audio.play('step' + Math.floor(Math.random() * 5), 0.3 + 0.5 * k, 0.85);
+    game.rig.shake(0.02 + 0.05 * k, 0.12 + 0.1 * k);
+  });
   events.on('enterCar', () => { audio.play('start', 0.5); if (audio.ctx && !audio.radioSrc && audio.station !== 4) { const track = audio.setRadio(audio.station); if (track) hud.radio(track); } });
   events.on('exitCar', () => audio.play('blip', 0.3));
   events.on('reset', () => { audio.play('blip', 0.5); hud.toast('BACK ON THE ROAD', ''); });

@@ -8,7 +8,7 @@ const CONTROLS = [
   ['WASD / ARROWS', 'Move · drive'],
   ['SHIFT', 'Sprint'],
   ['E / F / ENTER', 'Interact · enter / exit car'],
-  ['SPACE', 'Jump · handbrake drift'],
+  ['SPACE', 'Jump (foot) · handbrake (car)'],
   ['CLICK + MOUSE', 'Look around'],
   ['C', 'Change car camera'],
   ['R', 'Back onto the road'],

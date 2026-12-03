@@ -12,7 +12,7 @@ foggy at night. You are a founder in a lime shirt with an idea and no compute.
 | Z / CapsLock | toggle walk |
 | E | talk / grab / advance dialogue |
 | F (or Enter) | get in / out of a car (walks to the driver door, exit raycasts for clearance) |
-| Space | handbrake drift (rear side grip → 1/3, restores over 0.3 s) |
+| Space | on foot: jump (tap ~0.35 m, hold ~0.63 m; pulls up onto a ledge / car hood / planter 0.2–1.2 m up) · in a car: handbrake drift (rear side grip → 1/3, restores over 0.3 s) |
 | C | cycle the two driving cams (chase / low chase) |
 | R | put a stuck car back onto the nearest lane (prompt appears when stuck) |
 | Q | switch radio station (while driving) |
@@ -1922,3 +1922,77 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   closing speed calls the existing `Heat.add(1.5)` and `Heat.adopt(patrol)`, giving that car the existing light bar
   and chase state. Parking nudges, ordinary traffic, props and existing pursuers do not trigger it. No new meter or
   textures. Code/build/check verified; an end-to-end patrol collision -> LOS escape has not yet been driven.
+
+## Street furniture audit, kei roles, fire-truck rear rims, Rail Island cable car
+- **Furniture (src/world/packprops.js):** every pack kind shot close at sidewalk distance against its kit piece and the
+  near-source mesh (`tools/shots/packprops_<kind>_before_after.png`). Raised kinds start at a finer cluster cell
+  (0.008) and step 1.05 so the bake lands near its budget (1.2 steps from 0.018 undershot by up to a third: trash sat
+  at 42 for a 100 budget). Source -> baked tris (budget): hydrant 9,648 -> 92 (120) **-> 219 (240)**, ports, cap and
+  base back; bench 3,768 -> 112 (120) **-> 278 (300)**, both end frames with front and rear posts, armrests and slats
+  (146 still lost the rear posts: `packprops_bench_frames_146_src_278_465.png`); mailbox 5,744 -> 80 (120) **-> 166
+  (200)**, plinth back; cone 6,292 -> 69 (80) **-> 279 (320)**, reflective bands back. Unchanged (read fine): lamp
+  10,390 -> 170, meter 4,831 -> 72, signal 11,612 -> 166, bus-stop sign 3,236 -> 90; jersey 56 / barrier 112 still
+  unplaced. **Trash: kit bin (80 tris).** The slatted shell folds into an open sheet at 42 and is still crumpled at 264
+  (2.6x budget), so the pack bake is dropped for it. Settled-spawn cost of the change (instances shown x tris, none of
+  these cast shadows): about +4.5k triangles.
+- **Kei (src/entities/vehicle.js):** the height-band service livery painted the bed, chassis and bumpers one colour and
+  the single-sided source glass was back-face culled, so the cab read as an empty, melted cage. New `parts` option:
+  roles per source mesh (Object_3 glass, drawn both sides; Object_8/9 cab shell, bed floor and rails = paint;
+  Object_4-6 bumpers/chassis/axles = dark trim; Object_7 grille/mirrors/hooks = grey). Decimate 0.28 -> 0.45
+  (8,099 -> 8,835 tris) keeps the grille, lamps and mirrors at 5-8 m. Shots vs SUV/taxi: `kei_*_before_after.png`.
+- **Fire truck:** the rear rim mesh is named `bomruedaback` (no "b"), so `/bombllanta|bombrueda/` left both rear rims
+  in the body as flat grey discs while the drawn rear wheels were bare tyre rings. The regex now takes `bomrueda` too:
+  every wheel unit is tyre + rim (r 0.501 m, all tyres one radius, no duals in this model); tyre gap 0.000 m on all
+  four wheels at rest; body 2,665 -> 2,353 tris. `fire_rear_before_after.png`.
+- **Cable car (src/world/cablecar.js):** body is now Rail Island Factory's San Francisco cable car (CC0; GLB and
+  NOTICE.md in `public/assets/gt-gpu/vehicles-external/sf-cable-car/`, exported 2026-12-03 from the model page's
+  "ZIP of GLB files"). Baked once to vertex colours (no textures): authored colours kept, Powell maroon body ->
+  International Orange, dark glass. 5,510 tris (old boxes ~400), measured 3.04 x 3.18 x 8.38 m (tpl.size for
+  hitCheck), headlamp sphere at the source lamp. Path, queueing, people check, collider, bell, lamp and
+  loop-out-of-sight are unchanged. `cablecar_before_after.png`, `cablecar_close_before_after.png`, `cablecar_side.png`.
+- **Verified:** `npm run build`, `node tools/check`, `node tools/band-audit.mjs` OK. Three cold-load dist runs, key 0
+  at the settled spawn: SELFTEST PASS each, 59.9 fps, 279 / 279 / 282 draw calls, 711,617 / 698,538 / 720,386
+  triangles, 38 asset textures, tyre gap <= 0.002 m, no page errors (dev run: 287 draws, 732,843 tris,
+  screenMovingCars 4 with the tram). Spawn triangles vary about +-30k with traffic; headroom to 750k is now ~17-50k.
+
+## USDCRAFT Lane A (EV charger, vending machine), founder jump, ambulance livery, lamp patches
+- **Lane A (src/world/packprops.js, props.js, kit.js):** `ev-charging-station` 10,823 -> 224 tris (budget 240) and
+  `vending-machine` 48,614 -> 866 (900), baked like the rest of the furniture (cluster -> vertex colour, kit height and
+  footprint, 0 textures). Vending needs a 4 mm start cell and crease normals (a box smoothed across its corners shaded
+  as diagonal two-tone faces, and its thin door panels folded at 8 mm), and its bottles and labels are skipped (they
+  were most of the source and melted into noise). Kit stubs for both. Placement is sparse: EV takes ~1 in 25 kerb
+  meter slots, vending ~1 in 12 frontage slots (a 0.6 m clearance). At spawn: 3 EV and 1 vending shown, key 0 PASS
+  (278 draws, 726,779 tris). Plazas not placed yet. Shot: `laneA_ev_vending_vs_kit.png`.
+- **Founder jump (src/entities/founder.js, main.js, feedback.js, pause.js):** on foot only (Space is still the
+  handbrake in a car). Gravity 9.81, no float: coyote time 110 ms, input buffer 100 ms; held jump 0.629 m peak
+  (0.72 m nominal launch, measured with the capsule), early release caps the rise (tap 0.385 m). Air control is 50 % of
+  ground acceleration, with no braking in the air and the take-off speed kept, so a sprint jump took off 1.52 m before
+  a kerb and landed 1.26 m past it. Mantle: airborne, pressing into a contact whose top is 0.2-1.2 m up (and within
+  1.25 m of take-off height) with headroom, the founder is pulled up and over in 0.15 s, measured onto the parked
+  muscle car's hood (feet 0.87-0.89 m, collider top 0.887). No wall-run, no double jump. Landing: a foot thud (step
+  sample, louder with fall speed) and a small camera shake, no assist. Locked while reacting/entering a car, riding,
+  in the intro, or out of foot mode. A founder standing on a parked bike stayed "airborne" forever; while falling, a
+  move the KCC holds up now counts as grounded. In the car, Space still drifts (`drift: true`, founder not jumping).
+  Shots: `founder_jump_{spawn_held,sprint_kerb,mantle_hood,on_hood}.png`.
+- **Ambulance (src/entities/livery.js, vehicle.js):** the photo bake tore in three places, each fixed where it broke.
+  (1) Black: the papercraft photo prints the tyres and arch shadows on its side views and the grille as dark slats, so
+  738 body triangles came out as ragged black along the sills and nose. Photo black is now body white; a dark grille
+  between the headlamps and dark bumpers front and back are laid on as flat patches (raycast onto the body like the
+  headlamps; the bumper height is probed per end, above the tail's tow step). (2) Windows: each glass island is grown
+  to its convex hull and cut as finely as the markings, so the panes have straight sides; glass specks < 400 texels
+  merge away. (3) Cross: clean in texels but smeared on the van (it sits where the side panel's uv folds), so it is
+  lifted out of the map and laid back on as a flat 0.4 m red plus at the 3-D point its centre maps to (each flank's
+  photo puts it in a different place, and so does the game). The photo's "03" numbers on the nose and the rear
+  door take no red. Body 4,267 -> 3,971 livery tris + ~160 patch tris (CARTRIS ambulance 8,611 -> 8,479), same toon,
+  +0 textures. Shots: `ambulance_before_after.png` (6 m, 8 m 3/4, 10 m side), `ambulance_cross_3m.png`,
+  `ambulance_tail_nose.png`.
+- **Lamp patches (vehicle.js `withPatches`/`withLamps`):** CARTRIS `lamps` (aKind 3 / 4 triangles) showed vintage
+  0/0, muscle 376/0, kei 0/0, bus 8/0, fire 8/0. New `tail: [height, x, w, h]` per car (and `lamp` takes a size):
+  patches are laid after decimate (decimate had merged the kei's headlamp patches away; an indexed body keeps its
+  index), only where the model has no lamp faces of that kind. Now vintage 8/8 (headlamps on its fender pods), muscle
+  376/8 (bars at the ends of its black tail panel), kei 8/8, bus 8/8, fire 8/8; they light and brake like every other
+  tail lamp. Shots: `lamps_before.png`, `lamps_day_after.png`, `lamps_night_after.png` (rear row, front row).
+- **Verified:** `npm run build`, `node tools/check`, `node tools/band-audit.mjs` OK. Three cold-load dist runs, key 0
+  at the settled spawn: SELFTEST PASS each, 279 / 285 / 292 draw calls, 727,434 / 693,474 / 710,529 triangles,
+  38 / 38 / 37 asset textures, no page errors; median fps 59.9 / 30.0 / 59.9 (the 30 run was a one-off, not
+  reproduced). Spawn draws now reach 292 of 300.

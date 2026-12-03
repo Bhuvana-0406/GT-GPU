@@ -96,6 +96,7 @@ const game = {
   isVisible(x, z) { _vp.set(x, (groundY(x, z) ?? 5) + 1, z); return frustum.containsPoint(_vp); },
 };
 window.__game = game;
+founder.events = game.events; // landing thud / camera settle (feedback.js)
 game.input = input;
 game.player = new PlayerControl(game);
 game.micro = micro;
@@ -230,6 +231,8 @@ renderer.setAnimationLoop(() => {
   if (game.hitstop > 0) { game.hitstop -= dt; gdt = 0; }
   TOON.uTime.value += dt;
   if (!intro?.active) game.player.frame();
+  // on-foot jump only: not in a car (Space = handbrake), entering one, talking, riding up to a bike, or in the intro
+  founder.jumpLock = game.mode !== 'foot' || !!game.player.entering || !!game.ride.approach || !!intro?.active;
   stepPhysics(gdt, (h) => {
     const ov = intro?.active ? { x: 0, y: 0 } : game.player.fixedUpdate(h);
     founder.fixedUpdate(h, rig.yaw, game.mode === 'talk' ? { x: 0, y: 0 } : ov);
