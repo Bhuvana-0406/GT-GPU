@@ -2121,9 +2121,9 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   y 0-0.363, z +-4.191; high box x +-1.300, y 0.363-3.180, z -4.191..4.171.** Footprint from above = 3.038 x 8.382 =
   `tpl.size`, the rectangle hitCheck uses, so car and person meet the same volume. Same groups (G.CAR vs ALL); no
   rendering change (material, DoubleSide, geometry untouched).
-- **Proof keys (?test=1, positions only, in cablecar.js):** `Home` puts the player in the parked muscle car at rest
-  18 m ahead in the tram's lane facing it; `Shift+Home` 4.2 m off its right side, 6 m ahead of its centre, facing its
-  flank; `End` the founder 2.1 m right of its centre line 6.5 m ahead (outside the 1.9 m it brakes for); `Shift+End`
+- **Proof keys (?test=1, positions only, in cablecar.js; PageUp/PageDown because the mantle keys use Home):** `PageUp` puts the player in the parked muscle car at rest
+  18 m ahead in the tram's lane facing it; `Shift+PageUp` 4.2 m off its right side, 6 m ahead of its centre, facing its
+  flank; `PageDown` the founder 2.1 m right of its centre line 6.5 m ahead (outside the 1.9 m it brakes for); `Shift+PageDown`
   2.6 m right, 2.5 m ahead, facing its side. Each waits for the tram to cruise at 5.5 m/s. Test-only lines:
   TRAMCONTACT (first Rapier contact point per car, tram-local, plus `meshGap` = how far the drawn mesh reaches past the
   contact along the normal, from 5 rays cast onto the baked geometry; > 0 collider short, < 0 proud), TRAMPED

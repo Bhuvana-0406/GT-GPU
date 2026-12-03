@@ -267,14 +267,15 @@ function contactProbe(game, tram, mesh, colliders, size) {
 function installSetupKeys(game, tram, poseAt) {
   const r2 = (v) => Math.round(v * 100) / 100;
   input.onKey((code) => {
-    if (code !== 'Home' && code !== 'End') return;
-    const flank = code === 'Home' && (input.keys.has('ShiftLeft') || input.keys.has('ShiftRight'));
+    // PageUp/PageDown, not Home: the mantle proof keys already use Home (systems/testkeys.js)
+    if (code !== 'PageUp' && code !== 'PageDown') return;
+    const flank = code === 'PageUp' && (input.keys.has('ShiftLeft') || input.keys.has('ShiftRight'));
     let tries = 0;
     const place = () => {
       if (tram.speed < 5 && tries++ < 400) { setTimeout(place, 50); return; } // wait (<= 20 s) for it to roll
       const p = { ...poseAt(tram.u) }, fx = p.fx, fz = p.fz, rx = -fz, rz = fx; // right of its travel
       const at = (lon, lat) => ({ x: p.x + fx * lon + rx * lat, z: p.z + fz * lon + rz * lat });
-      if (code === 'Home') {
+      if (code === 'PageUp') {
         const car = game.parkedCar;
         const q = flank ? at(6, 4.2) : at(18, 0), yaw = flank ? Math.atan2(-rx, -rz) : Math.atan2(-fx, -fz);
         if (game.player.car) game.player.exitCar();
