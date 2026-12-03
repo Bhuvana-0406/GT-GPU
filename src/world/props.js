@@ -16,12 +16,12 @@ import { makeLooseProps, LIGHT } from './looseprops.js';
 import { bakeStreetFurniture } from './packprops.js';
 
 const RADIUS = 190;
-const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7, busstop: 0.55, mailbox: 0.55 };
-const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 0, palm: 0, bush: 0, flowers: 0, lawn: 0, busstop: 30, mailbox: 60 };
+const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7, busstop: 0.55, mailbox: 0.55, ev: 0.55, vending: 0.55 };
+const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 0, palm: 0, bush: 0, flowers: 0, lawn: 0, busstop: 30, mailbox: 60, ev: 40, vending: 40 };
 // drawn by the one greenery BatchedMesh (all tree species, lawn beds, shrubs, flower beds), not an InstancedMesh each
 const GREEN = new Set(['tree', 'palm', 'lawn', 'bush', 'flowers']);
 // kit pieces with a front / long axis: local x runs along the street, local -z faces the road at yaw = faceRoad
-const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench']);
+const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'ev', 'vending']);
 const HEADROOM = 2.3; // m: awnings and wall signs clear a standing person over the paving below them
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
@@ -166,10 +166,15 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
             const z = type === 'shelter' || type === 'cart' ? p.z + rz * (e.half + ZONE.wide) : curbZ;
             if (okSpot(x, z, type === 'shelter' ? 0.8 : 0.4)) P[type].push({ x, z, yaw: yawJ + (type === 'shelter' ? Math.PI : 0), s: 0.85 + h * 0.3 });
           } else {
-            P.meter.push({ x: curbX, z: curbZ, yaw: faceRoad + Math.PI, s: 1 });
+            // Lane A pack pieces, sparse (their own hash, so they don't follow the meter/frontage pattern): about one
+            // meter slot in 25 holds an EV charger instead, screen and plug toward the kerb lane, and about one
+            // frontage slot in 12 a vending machine with its back to the shop wall, glass toward the street.
+            const h2 = hash01(e.id * 71 + s * 3.1 + side * 5);
+            P[h2 < 0.04 ? 'ev' : 'meter'].push({ x: curbX, z: curbZ, yaw: faceRoad + Math.PI, s: 1 });
             if (h > 0.6) {
               const bx = p.x + rx * (e.half + ZONE.frontage), bz = p.z + rz * (e.half + ZONE.frontage);
-              if (okSpot(bx, bz)) P[h > 0.8 ? 'trash' : h > 0.7 ? 'bench' : 'planter'].push({ x: bx, z: bz, yaw: faceRoad + Math.PI, s: 1 });
+              const type = h2 > 0.92 ? 'vending' : h > 0.8 ? 'trash' : h > 0.7 ? 'bench' : 'planter';
+              if (okSpot(bx, bz, type === 'vending' ? 0.6 : 0.45)) P[type].push({ x: bx, z: bz, yaw: faceRoad + Math.PI, s: 1 });
             }
           }
         }
@@ -329,7 +334,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   let treesUsed = 0;
   // Street furniture blocks people but not cars: a car that clips a lamp, hydrant or meter knocks it over
   // (sparks + clang + a speed toll) instead of stopping dead on an invisible post.
-  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'bush', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart'];
+  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'bush', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart', 'ev', 'vending'];
   const knockGrid = new Map();
   const cellKey = (x, z) => Math.floor(x / 20) + ':' + Math.floor(z / 20);
   {
@@ -366,7 +371,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       .setTranslation(it.x + cx * c + cz * sn, it.y + b.min.y * s + hy, it.z - cx * sn + cz * c)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCollisionGroups(grp));
   }
-  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, bush: 0.6, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, mailbox: 0.3, busstop: 0.25, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8 };
+  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, bush: 0.6, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, mailbox: 0.3, busstop: 0.25, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8, ev: 0.25, vending: 0.45 };
   function knockCheck(vehicles, onKnock) {
     for (const v of vehicles) {
       const sp = Math.abs(v.speed);

@@ -135,6 +135,10 @@ export function buildKit() {
   K.cone = merge([part(new THREE.ConeGeometry(0.17, 0.6, 8), 0xF27A3A, 0, 0.32, 0), part(box(0.36, 0.04, 0.36), 0xF27A3A, 0, 0.02, 0)]);
   K.busstop = merge([part(cyl(0.035, 0.04, 2.4, 6), POLE, 0, 1.2, 0), part(box(0.48, 0.64, 0.05), 0x3976A8, 0, 2.15, 0)]);
   K.mailbox = merge([part(box(0.55, 0.85, 0.5), 0x3976A8, 0, 0.55, 0), part(box(0.42, 0.08, 0.03), DARK, 0, 0.8, 0.27)]);
+  // Lane A stubs: the pack bake takes their height and centre, and the prop collider their box. Fronts face +z.
+  K.ev = merge([part(box(0.24, 0.6, 0.24), 0x8A93A0, 0, 0.3, 0), part(box(0.4, 0.9, 0.3), 0xF4ECDD, 0, 1.05, 0),
+    part(box(0.3, 0.16, 0.02), 0x31445B, 0, 1.31, 0.16)]);
+  K.vending = merge([part(box(0.8, 1.8, 0.8), 0xB64235, 0, 0.9, 0), part(box(0.52, 0.84, 0.02), 0x31445B, -0.1, 1.32, 0.41)]);
   K.jersey = merge([part(box(2.0, 0.75, 0.45), 0xC9BFB2, 0, 0.38, 0)]);
   K.barrier = merge([part(box(1.8, 0.18, 0.08), 0xF4ECDD, 0, 0.85, 0), part(box(0.08, 0.9, 0.08), POLE, -0.75, 0.45, 0), part(box(0.08, 0.9, 0.08), POLE, 0.75, 0.45, 0)]);
   // awning: sloped striped canopy (stripes baked as alternating colours). A fixed canopy on a steel frame: no wind
