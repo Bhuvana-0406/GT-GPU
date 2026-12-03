@@ -2052,8 +2052,10 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   >= 7 m **2,242 -> 2,243 of 3,339**; no offered turn rides a slab. Ped navmesh re-check stays green. `npm run build`
   OK. Cold test-mode before/after captures completed with no page errors. A second cold key-0 self-test had no failures;
   the first reported one `traffic_side` (-1.87 m), not reproduced on the rerun.
-  `tools/shots/layout_embarcadero_before.png` and `tools/shots/layout_embarcadero_after.png` (same kerb-tour stop,
-  then the same ordinary W+A walk); by eye the left junction mouth's light hex wedge becomes continuous asphalt / kerb.
+  The before/after pair (`layout_embarcadero_before.png` / `_after.png`, same kerb-tour stop then the same W+A walk)
+  was never on disk; it is struck, and the before state cannot be reshot on the shipped build. Current state only:
+  `tools/shots/layout_embarcadero_current_topcam.png` (test-only camera 30 m above, looking at node `65336938`): the
+  carriageway at the node reads as continuous asphalt, no hex wedge in it. It does not prove the before-state defect.
 - **Still open:** **810 m2** of junction-edge hex remains citywide. G4 is not closed: opposing same-name one-way pairs
   wider than `MEDIAN_MIN` still get facing slabs, e.g. Embarcadero way `283512618` at (409.24, -941.72), gap 32.28 m;
   way `24335490` at (697.02, -605.69), gap 25.91 m; King Street way `397270779` at (669.70, 915.24), gap 15.96 m.
@@ -2061,27 +2063,34 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
 ## USDCRAFT Lane A leftovers: ATM, wayfinding and corner barriers
 - **ATM:** `atm-machine` 1,752 -> 368 tris (420 budget), with its screen, keypad, slots and service door still separate
   at the ~2 m eye gate. Nine citywide, one at spawn; only sampled corner frontage stations with a real shop wall within
-  2.2 m qualify. Shot: `laneA_atm_before_after.png`.
+  2.2 m qualify. Shot: `laneA_atm_before_after.png` was never on disk (struck); current state only:
+  `laneA_atm_current.png` (the ATM nearest spawn, Natoma corner, screen and keypad visible).
 - **Signpost:** 22 kit wayfinding posts at sparse sampled corners. The one pack pass (4,970 -> 151 tris) twisted the
-  thin pole and tore its footing at 2 m, so the pack model is rejected rather than budget-raised. Shot:
-  `laneA_signpost_before_after.png` (kit is the shipped middle column).
+  thin pole and tore its footing at 2 m, so the pack model is rejected rather than budget-raised. The comparison sheet
+  `laneA_signpost_before_after.png` was never on disk (struck; the rejected pack model is not reshot). Current state
+  only: `laneA_signpost_current.png` (the kit post nearest spawn, Jessie St corner).
 - **Tower light:** skipped, zero placed. `buildProps` receives paths/streets but no construction/event pocket data, and
   the source is a 0.4 m industrial stack; no invented construction district or curbside placement.
 - **Jersey / traffic barrier:** place-only, existing 56 / 112-triangle bakes unchanged. Five jerseys and eight traffic
-  barriers sit on sparse corner aprons, square to the kerb, outside medians and mission keep-outs. Shots:
-  `laneA_jersey_before_after.png`, `laneA_barrier_before_after.png`.
+  barriers sit on sparse corner aprons, square to the kerb, outside medians and mission keep-outs. The before/after
+  shots `laneA_jersey_before_after.png` / `laneA_barrier_before_after.png` were never on disk (struck). Current state
+  only: `laneA_jersey_current.png` (Harrison St apron), `laneA_barrier_current.png` (New Montgomery St kerb).
 - **Measured spawn:** the previous section's pre-Lane-A median was 285 draws / 710,529 tris / 38 asset textures; this
   cold production load was 267 / 663,955 / 38 with SELFTEST PASS and no page errors (whole-frame counts vary with
   traffic). Only the ATM among these kinds was visible, so their direct spawn delta is +1 draw / +368 tris / +0 textures.
-  `npm run build` and `node tools/check` pass. Shot: `laneA_final_spawn.png`.
+  `npm run build` and `node tools/check` pass. Shot: `laneA_final_spawn.png` (recaptured later, cold production load
+  at spawn, no page errors; the draw/tri numbers above are from the original run, not from this recapture).
 ## Deciduous tree LOD hysteresis
 - **Greenery stream (`src/world/props.js`):** oak/sycamore/elm now keep `it._far` across restreams. Near -> far only beyond
   70 m; far -> near only inside 55 m; between those distances the previous geometry stays. A newly streamed tree in the
   band starts near. Other species, caps, sorting, placement, kit geometry and triangle accounting are unchanged.
 - **Measured path:** a 113 m out-and-back sprint through the old 60 m ring logged near -> far starting at 70.5 m and
-  far -> near at 54.3 m; 1 near + 3 far trees held state in the band outbound, then 2 near + 4 far on return. No species
-  snap between thresholds in `treelod_01_before.png`, `treelod_02_oldring.png`, `treelod_03_outbound.png`,
-  `treelod_04_return_oldring.png`, `treelod_05_return.png`.
+  far -> near at 54.3 m; 1 near + 3 far trees held state in the band outbound, then 2 near + 4 far on return. The five
+  run shots named here originally were never on disk; recaptured on the merged build as stops of a ~126 m out-and-back
+  sprint up 2nd St: `treelod_01_start.png` (spawn; renamed from `_01_before` because nothing pre-change is shown),
+  `treelod_02_oldring.png` (63 m out, first 60 m restream), `treelod_03_outbound.png` (126 m), `treelod_04_return_oldring.png`
+  (76 m back), `treelod_05_return.png` (13 m). They show street trees along the route at each stop; a still frame cannot
+  prove no tree snapped, so the hysteresis evidence remains the logged 70.5 / 54.3 m transitions above.
 - **Verified:** `npm run build`, `node tools/check` OK. Cold key 0 before: PASS, 292 draws / 679,672 tris / 38 asset
   textures. After, 3 runs: PASS, 282 / 291 / 286 draws, 718,943 / 724,866 / 719,616 tris, 38 textures; >=25,134 tris
   headroom to 750k, no page errors. Draw/triangle variation includes normal traffic/crowd noise; the change adds no draws
@@ -2151,3 +2160,18 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   console.log, which the harness does not capture, so I have no draw/tri counts for this branch), 59.9 fps, no page
   errors. The bursts are 1280x720 chase views: 0.1-0.3 m differences are not readable by eye in them; the numbers
   above are the evidence.
+
+## Evidence truth-up (2026-12-03, `fix/done-evidence`)
+Twelve shots cited in the layout G1, Lane A and tree LOD sections did not exist under `tools/shots/`. No code changed;
+every shot below was taken on the merged build (`npm run build`, then a scratch Playwright driver outside the repo, using
+`?test=1` founder teleports / test camera for staging, except `laneA_final_spawn.png`, a cold production load via
+`tools/screenshot`). Each was checked by eye. Self-test (key 0) on this build: PASS on 2 of 3 runs; one run had a single
+`ped_sole` 0.161 m failure, not reproduced.
+- **Recaptured, current state:** `laneA_final_spawn.png`; `treelod_01_start.png` (was `_01_before`),
+  `treelod_02_oldring.png`, `treelod_03_outbound.png`, `treelod_04_return_oldring.png`, `treelod_05_return.png` (run
+  stops only, see that section).
+- **Struck, replaced by a current-state shot (the before state no longer exists in the build, so it is not faked):**
+  `layout_embarcadero_before.png` + `_after.png` -> `layout_embarcadero_current_topcam.png`;
+  `laneA_atm_before_after.png` -> `laneA_atm_current.png`; `laneA_signpost_before_after.png` ->
+  `laneA_signpost_current.png`; `laneA_jersey_before_after.png` -> `laneA_jersey_current.png`;
+  `laneA_barrier_before_after.png` -> `laneA_barrier_current.png`.
