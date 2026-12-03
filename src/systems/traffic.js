@@ -274,7 +274,7 @@ export class Traffic {
   }
 
   // a few cars on the spawn street ahead of the hero view, both directions
-  async fillHero(n, spawn) {
+  async fillHero(n) {
     const net = this.g.net;
     let e = n.e, s0 = n.s;
     const spots = [[1, 35], [-1, 90], [1, 70], [-1, 150], [-1, 210], [1, 120], [-1, 260]];

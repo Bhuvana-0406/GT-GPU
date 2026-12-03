@@ -145,7 +145,7 @@ if (TEST_MODE) {
   game.vehicles.push(game.parkedCar);
 }
 game.traffic = new Traffic(game, 16);
-await game.traffic.fillHero(sEdge, spawn);
+await game.traffic.fillHero(sEdge);
 await game.traffic.fill(founder.cur, 6);
 game.tram = buildCableCar(game, sEdge.e, sEdge.s, 45, 175);
 game.missions = new Missions(game, spawn);
@@ -254,7 +254,7 @@ renderer.setAnimationLoop(() => {
   } else if (fy > 0.6) lastSafe.copy(car ? car.curP : founder.cur);
   if (bounds.check(focus, dt) && (car ? Math.abs(car.speed) > 1 : founder.speed > 0.5)) game.hud.barrierFlash();
   game.missions.update(dt);
-  game.ride.frame(dt);
+  game.ride.frame();
   game.heat.update(gdt);
   game.telemetry?.update(dt);
   game.chaseBot?.update(dt);

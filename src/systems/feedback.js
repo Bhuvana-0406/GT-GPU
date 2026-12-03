@@ -22,7 +22,7 @@ export function wireFeedback(game) {
   events.on('cash', (n, why) => { audio.play('cash', 0.8); fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 1.5, game.founder.cur.z)); hud.toast('+$' + n.toLocaleString('en-US'), why); });
   events.on('stage', (name) => { setTimeout(() => hud.toast(name === 'IPO' ? 'YOU RANG THE BELL' : 'STAGE: ' + name, name === 'IPO' ? 'Grand Theft GPU — IPO complete' : 'Your startup levelled up', 3.5), 2700); });
   events.on('talkBlip', () => audio.play('blip', 0.4));
-  events.on('enterCar', (car) => { audio.play('start', 0.5); if (audio.ctx && !audio.radioSrc && audio.station !== 4) { const n = audio.setRadio(audio.station); if (n) hud.radio('RADIO · ' + n + '   (Q to switch)'); } });
+  events.on('enterCar', () => { audio.play('start', 0.5); if (audio.ctx && !audio.radioSrc && audio.station !== 4) { const n = audio.setRadio(audio.station); if (n) hud.radio('RADIO · ' + n + '   (Q to switch)'); } });
   events.on('exitCar', () => audio.play('blip', 0.3));
   events.on('reset', () => { audio.play('blip', 0.5); hud.toast('BACK ON THE ROAD', ''); });
   events.on('ram', (n) => { audio.play('metal', 0.9); game.rig.shake(0.25, 0.3); hud.toast(`HIT ${n}/3`, n < 3 ? 'Again!' : ''); });

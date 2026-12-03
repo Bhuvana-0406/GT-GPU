@@ -14,7 +14,6 @@ export class PlayerControl {
   }
 
   nearestCar(maxD = 4.5) {
-    const f = this.g.founder.cur;
     let best = null, bd = maxD;
     for (const v of this.g.vehicles) {
       if (v.role === 'pursuer' || v.dead) continue;

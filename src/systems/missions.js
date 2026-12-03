@@ -377,7 +377,7 @@ export class Missions {
     const g = this.g, P = this.poach, res = P.update(dt);
     if (P.van) this.target = P.van.curP;
     if (res === 'won') {
-      const ada = this.npcs.doomer, was = P.adaIn, R = P.rivalDef;
+      const was = P.adaIn, R = P.rivalDef;
       P.release();
       g.audio && g.audio.play('chime', 0.8, 1.1); g.rig.shake(0.2, 0.25);
       this.addCash(150000, `Ada stays · ${R.name} offer void: $150,000`);

@@ -231,7 +231,7 @@ export class Ride {
 
   // Per frame: prompts, the ridden machine following the (interpolated) rider, its wheels/pedals turning with
   // travel, the rider's arms on the handlebars, and the lean into turns.
-  frame(dt) {
+  frame() {
     const g = this.g, f = g.founder, hud = g.hud;
     if (this.item && (f.reacting || !f.enabled)) { this.bail(); return; } // struck off it, or put in a car by a test key
     if (this.item) {
