@@ -171,7 +171,12 @@ export class Traffic {
     }
     if ((net.deg.get(node) || 0) < 3) return Infinity;
     const R = Math.max(5, net.nodeR.get(node) || 6), toNode = ai.e.len - ai.s;
-    if (toNode > R + 9) return Infinity;
+    // A car asks for the box 9 m short of it, but one arriving at cruise (9-12 m/s) can't stop in the 5.5 m left to
+    // the stop line, so it ran past it (idle audit: junction waiters standing with their centre down to 0.4 m from
+    // the box edge, the nose inside it, where the turning car's exit curve passes). From its braking distance out it
+    // now looks ahead: a busy box slows it for the stop line; it still asks (queues, takes a hold) only within 9 m.
+    const v0 = Math.max(0, v.speed), far = toNode > R + 9;
+    if (far && toNode > R + 4.5 + (v0 * v0) / 5) return Infinity;
     const set = this.holds.get(node);
     if (set && set.has(v)) return Infinity;
     const np = net.nodePos(node);
@@ -206,6 +211,8 @@ export class Traffic {
       }
     }
     // already inside the box (spawned there, or pushed in): never stop in the middle of the junction
+    if (busy && far) return toNode - R - 3.5;
+    if (far) return Infinity;
     if (busy && toNode > R - 1) {
       if (!waits.has(node)) waits.set(node, new Map());
       if (!waits.get(node).has(v)) waits.get(node).set(v, this.time);
@@ -373,7 +380,24 @@ export class Traffic {
       let fwd = Infinity;
       for (const k of oncoming ? [0] : [-1, 0, 1]) {
         const pr = path.project(o.curP.x + ofx * k, o.curP.z + ofz * k, ai.ps);
-        if (pr.d < (oncoming ? 1.0 : 1.7)) fwd = Math.min(fwd, pr.s - ai.ps);
+        if (pr.d < (oncoming ? 1.0 : 1.7)) {
+          fwd = Math.min(fwd, pr.s - ai.ps);
+        } else if (oncoming && pr.s - ai.ps > 0.5 && pr.s - ai.ps < 24) {
+          // An oncoming car standing or moving crooked (> 15 deg off our lane, e.g. halted mid-turn for someone on
+          // the crossing at the mouth) sweeps its nose or tail into our lane while its centre stays in its own:
+          // measured, a car driving into the box passed such a car and hit its tail corner. Its four corners count
+          // when one is within our half-width + 0.15 m of the path. An aligned car in its lane keeps the centre test.
+          const tq = path.at(pr.s, _q2);
+          if (-(Math.sin(oh) * tq.dx + Math.cos(oh) * tq.dz) < 0.966) {
+            const L = (o.tpl ? o.tpl.size.z : 4.2) * 0.5, W = (o.tpl ? o.tpl.size.x : 2.1) * 0.5;
+            const mine = (v.tpl ? v.tpl.size.x : 2.1) * 0.5 + 0.15;
+            const fx2 = Math.sin(oh), fz2 = Math.cos(oh); // its forward; its right is (-fz2, fx2)
+            for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+              const pc = path.project(o.curP.x + fx2 * L * a - fz2 * W * b, o.curP.z + fz2 * L * a + fx2 * W * b, ai.ps);
+              if (pc.d < mine && pc.s - ai.ps > 0.5) fwd = Math.min(fwd, pc.s - ai.ps);
+            }
+          }
+        }
       }
       if (fwd <= 0.5 || fwd > 24 || fwd >= blockD) continue;
       // Right of way. Always yield to a car we follow (same direction). A crossing or oncoming car that ALSO has us
