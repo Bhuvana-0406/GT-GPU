@@ -14,7 +14,8 @@ const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle',
 // a car spawned out of sight, at most one in the traffic ring at a time. Never in the start-up fill, so the spawn
 // view's fleet is as before.
 const POLICE_SHARE = 1 / 10;
-const _p = {};
+const _p = {}, _q = {}, _q2 = {};
+const XTRACK = 1.5; // steering back from left of the lane path: atan(1.5 * dev / (speed + 2)) rad
 let nextPrio = 0; // per-car right-of-way rank for mutual blocks (lower goes first); fixed for the car's lifetime
 
 // Distance of `o` ahead of `v` if it sits in v's obstacle cone (22 m ahead, 2 m either side of its heading), else -1.
@@ -170,7 +171,12 @@ export class Traffic {
     }
     if ((net.deg.get(node) || 0) < 3) return Infinity;
     const R = Math.max(5, net.nodeR.get(node) || 6), toNode = ai.e.len - ai.s;
-    if (toNode > R + 9) return Infinity;
+    // A car asks for the box 9 m short of it, but one arriving at cruise (9-12 m/s) can't stop in the 5.5 m left to
+    // the stop line, so it ran past it (idle audit: junction waiters standing with their centre down to 0.4 m from
+    // the box edge, the nose inside it, where the turning car's exit curve passes). From its braking distance out it
+    // now looks ahead: a busy box slows it for the stop line; it still asks (queues, takes a hold) only within 9 m.
+    const v0 = Math.max(0, v.speed), far = toNode > R + 9;
+    if (far && toNode > R + 4.5 + (v0 * v0) / 5) return Infinity;
     const set = this.holds.get(node);
     if (set && set.has(v)) return Infinity;
     const np = net.nodePos(node);
@@ -205,6 +211,8 @@ export class Traffic {
       }
     }
     // already inside the box (spawned there, or pushed in): never stop in the middle of the junction
+    if (busy && far) return toNode - R - 3.5;
+    if (far) return Infinity;
     if (busy && toNode > R - 1) {
       if (!waits.has(node)) waits.set(node, new Map());
       if (!waits.get(node).has(v)) waits.get(node).set(v, this.time);
@@ -332,12 +340,25 @@ export class Traffic {
         ai.e = n.e; ai.dir = n.e.oneway ? 1 : fwd; ai.s = ai.dir > 0 ? n.s : n.e.len - n.s; ai.lane = 0; ai.next = null; ai.plan = null; ai.path = null;
       }
     }
-    // steer for a point ahead along the lane path (lane, junction curve, next lane): pure pursuit by arc length
+    // steer for a point ahead along the lane path (lane, junction curve, next lane): pure pursuit by arc length.
+    // Left turns: pure pursuit cuts every bend toward its inside, and the inside of a left turn is the oncoming lane
+    // of the street being entered, right where its first car waits at the stop line. Measured (idle audit, 6 x 100 s):
+    // 17 % of left-turn samples ran > 0.8 m left of the path, up to 1.6 m, and every traffic-vs-traffic crash was a
+    // left-turner clipping the opposing car at the mouth (dev +0.4..+1.0 m). So on a left bend the aim point comes in
+    // (2.6 + 0.3 v instead of 4 + 0.45 v) and any drift left of the path is steered back (cross-track term). A right
+    // turn keeps the long look: its cut goes toward the kerb corner, which the junction throats leave room for, and
+    // the tight right-turn curve needs that anticipation to stay inside the steering lock.
     const path = ai.ensurePath(p);
-    const look = 4 + Math.abs(speed) * 0.45;
+    const as = Math.abs(speed);
+    const q = path.at(ai.ps, _q), q2 = path.at(ai.ps + 8, _q2);
+    const leftBend = q2.dx * q.dz - q2.dz * q.dx > 0.2; // the path 8 m on points > ~12 deg left of here
+    const kAhead = leftBend ? path.maxCurv(ai.ps - 1, ai.ps + 6 + as * 0.5) : 0;
+    const wBend = clamp((kAhead - 0.03) / 0.07, 0, 1);
+    const look = (4 + as * 0.45) * (1 - wBend) + (2.6 + as * 0.3) * wBend;
     const t = path.at(ai.ps + look, _p);
     const want = Math.atan2(t.x - p.x, t.z - p.z);
-    const err = angDiff(v.heading(), want);
+    const dev = (p.x - q.x) * q.dz - (p.z - q.z) * q.dx; // + = left of the path (toward the oncoming lane)
+    const err = angDiff(v.heading(), want) - Math.atan(XTRACK * Math.max(0, dev) / (as + 2));
     v.ctrl.steer = clamp(err * 1.8, -1, 1);
     // obstacle check ahead: other cars ON this path within 24 m (their centre within 1.7 m of it). The old straight
     // 22 m cone swept the oncoming lane on every curve, so cars stopped for traffic that was never in their way and
@@ -359,7 +380,24 @@ export class Traffic {
       let fwd = Infinity;
       for (const k of oncoming ? [0] : [-1, 0, 1]) {
         const pr = path.project(o.curP.x + ofx * k, o.curP.z + ofz * k, ai.ps);
-        if (pr.d < (oncoming ? 1.0 : 1.7)) fwd = Math.min(fwd, pr.s - ai.ps);
+        if (pr.d < (oncoming ? 1.0 : 1.7)) {
+          fwd = Math.min(fwd, pr.s - ai.ps);
+        } else if (oncoming && pr.s - ai.ps > 0.5 && pr.s - ai.ps < 24) {
+          // An oncoming car standing or moving crooked (> 15 deg off our lane, e.g. halted mid-turn for someone on
+          // the crossing at the mouth) sweeps its nose or tail into our lane while its centre stays in its own:
+          // measured, a car driving into the box passed such a car and hit its tail corner. Its four corners count
+          // when one is within our half-width + 0.15 m of the path. An aligned car in its lane keeps the centre test.
+          const tq = path.at(pr.s, _q2);
+          if (-(Math.sin(oh) * tq.dx + Math.cos(oh) * tq.dz) < 0.966) {
+            const L = (o.tpl ? o.tpl.size.z : 4.2) * 0.5, W = (o.tpl ? o.tpl.size.x : 2.1) * 0.5;
+            const mine = (v.tpl ? v.tpl.size.x : 2.1) * 0.5 + 0.15;
+            const fx2 = Math.sin(oh), fz2 = Math.cos(oh); // its forward; its right is (-fz2, fx2)
+            for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+              const pc = path.project(o.curP.x + fx2 * L * a - fz2 * W * b, o.curP.z + fz2 * L * a + fx2 * W * b, ai.ps);
+              if (pc.d < mine && pc.s - ai.ps > 0.5) fwd = Math.min(fwd, pc.s - ai.ps);
+            }
+          }
+        }
       }
       if (fwd <= 0.5 || fwd > 24 || fwd >= blockD) continue;
       // Right of way. Always yield to a car we follow (same direction). A crossing or oncoming car that ALSO has us

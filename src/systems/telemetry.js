@@ -26,6 +26,7 @@ export class Telemetry {
     this.aud = {
       seen: new WeakSet(), spawns: 0, skySpawn: 0, maxDrop: 0, inView: 0,
       pairs: new Map(), crashes: 0, crashLog: [],
+      turn: { L: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, R: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, S: { n: 0, maxLeft: -9, left08: 0, left12: 0 }, spdN: 0, spdSum: 0, lastE: new WeakMap(), jPass: 0, waitN: 0, waitOver1: 0, waitMin: 99, close: new Map(), closeN: 0, closeLog: [] },
       sideN: 0, wrongSide: 0, againstOneway: 0, wrongLog: [], offN: 0, offRoad: 0, offLog: [],
       pedN: 0, pedRoadStill: 0, stillT: new WeakMap(), pedStuck: new Set(), pedStuckLog: [],
       fHits: 0, fHitLog: [], fWatch: null,
@@ -96,13 +97,19 @@ export class Telemetry {
           const who = (c) => {
             const m = net.nearestEdge(c.curP.x, c.curP.z, 20), cv = c.body.linvel();
             const along = m ? cv.x * m.dx + cv.z * m.dz : 0;
+            const pd = c.ai ? this.pathDev(c) : null;
             return { role: c.role, spd: r2(Math.abs(c.speed)), side: m ? r2(m.lat * Math.sign(along || 1)) : null, street: m ? m.e.name : '',
-              ai: c.ai ? `${c.ai.e.name}|${c.ai.dir}|${r2(c.ai.s)}/${r2(c.ai.e.len)}|${c.ai.blockBy}${c.ai.deadEnd ? '|dead' : ''}` : '' };
+              ai: c.ai ? `${c.ai.e.name}|${c.ai.dir}|${r2(c.ai.s)}/${r2(c.ai.e.len)}|${c.ai.blockBy}${c.ai.deadEnd ? '|dead' : ''}` : '',
+              // off its own lane path (m, + = left, toward the oncoming lane), the bend it is on (deg, + = left),
+              // right-of-way rank, the junction hold it has, whom it is braking for
+              dev: pd ? r2(pd.dev) : null, bend: pd ? Math.round(pd.bend) : null, yaw: pd ? Math.round(pd.yaw) : null, prio: c.prio ?? null, jh: c.ai && c.ai.hold ? 1 : 0,
+              tgt: c.ai ? r2(c.ai.tgt || 0) : null, by: c.ai && c.ai.blocker ? r2(Math.hypot(c.ai.blocker.curP.x - c.curP.x, c.ai.blocker.curP.z - c.curP.z)) : null };
           };
           if (a.crashLog.length < 12) a.crashLog.push({ t: r2(this.t), at: [r2(p.x), r2(p.z)], rel: r2(rel), facing: r2(Math.cos(w.heading() - v.heading())), a: who(v), b: who(w) });
         }
         a.pairs.set(key, this.t);
       });
+      this.turnAudit(v, lv);
       // side of the road, mid-block only (junction boxes have no sides)
       const n = net.nearestEdge(p.x, p.z, 20);
       if (!n) continue;
@@ -160,6 +167,63 @@ export class Telemetry {
         }
       }
     }
+  }
+
+  // A lane-AI car's signed offset from its own lane path (+ = left of it, toward the oncoming lane) and the bend of
+  // the path around it (deg over the 8 m behind to 4 m ahead, + = left turn).
+  pathDev(v) {
+    const ai = v.ai, path = ai.path;
+    if (!path) return null;
+    const p = v.curP, pr = path.project(p.x, p.z, Math.max(0, ai.ps - 3));
+    const q = path.at(pr.s, {}), fl = Math.hypot(q.dx, q.dz) || 1, fx = q.dx / fl, fz = q.dz / fl;
+    const dev = (p.x - q.x) * fz + (p.z - q.z) * -fx;
+    const b0 = path.at(pr.s - 8, {}), b1 = path.at(pr.s + 4, {});
+    const bend = Math.atan2(b1.dx * b0.dz - b1.dz * b0.dx, b1.dx * b0.dx + b1.dz * b0.dz) * 180 / Math.PI;
+    // heading against the path tangent (deg, + = pointing left of it)
+    const yaw = angDiff(Math.atan2(fx, fz), v.heading()) * 180 / Math.PI;
+    return { dev, bend, yaw };
+  }
+
+  // Turning traffic (logging only): how far each car runs off its lane path toward the oncoming lane on left and
+  // right turns, near-misses between opposing cars (centres < 5 m apart, overlapping sideways), junction passes
+  // (throughput) and mean speed.
+  turnAudit(v, lv) {
+    const T = this.aud.turn, pd = this.pathDev(v);
+    const spd = Math.hypot(lv.x, lv.z);
+    T.spdN++; T.spdSum += spd;
+    if (pd) {
+      const k = pd.bend > 20 ? 'L' : pd.bend < -20 ? 'R' : 'S';
+      const b = T[k]; b.n++; b.maxLeft = Math.max(b.maxLeft, r2(pd.dev)); if (pd.dev > 0.8) b.left08++; if (pd.dev > 1.2) b.left12++;
+      b.devSum = r2((b.devSum || 0) + pd.dev); if (pd.dev < -0.8) b.right08 = (b.right08 || 0) + 1; if (Math.abs(pd.yaw) > 15) b.yaw15 = (b.yaw15 || 0) + 1;
+    }
+    // where junction waiters stand: centre distance past their box edge (the stop line is 3.5 m short of it)
+    if (v.ai.blockBy === 'junction' && Math.abs(v.speed) < 0.3) {
+      const node = v.ai.dir > 0 ? v.ai.e.to : v.ai.e.from, R = Math.max(5, this.g.net.nodeR.get(node) || 6);
+      const gap = v.ai.e.len - v.ai.s - R;
+      T.waitN++; if (gap < 2.5) T.waitOver1++; T.waitMin = Math.min(T.waitMin, r2(gap));
+    }
+    const prevE = T.lastE.get(v);
+    if (prevE && prevE !== v.ai.e) {
+      const node = prevE.to === v.ai.e.from || prevE.to === v.ai.e.to ? prevE.to : prevE.from;
+      if ((this.g.net.deg.get(node) || 0) >= 3) T.jPass++;
+    }
+    T.lastE.set(v, v.ai.e);
+    const h = v.heading(), fx = Math.sin(h), fz = Math.cos(h);
+    for (const w of this.g.vehicles) {
+      if (w === v || w.role !== 'traffic' || !w.ai || w.collider.handle < v.collider.handle) continue;
+      const dx = w.curP.x - v.curP.x, dz = w.curP.z - v.curP.z;
+      if (Math.abs(dx) > 6 || Math.abs(dz) > 6 || Math.cos(w.heading() - h) > -0.5) continue;
+      const lon = dx * fx + dz * fz, lat = dx * -fz + dz * fx;
+      const key = v.collider.handle + ':' + w.collider.handle;
+      if (Math.abs(lon) < 5 && Math.abs(lat) < 2.0) {
+        if (!T.close.has(key)) {
+          T.closeN++;
+          if (T.closeLog.length < 12) { const pv = this.pathDev(v), pw = this.pathDev(w); T.closeLog.push({ t: r2(this.t), at: [Math.round(v.curP.x), Math.round(v.curP.z)], lat: r2(lat), lon: r2(lon), a: [v.ai.e.name, r2(Math.abs(v.speed)), pv ? r2(pv.dev) : null, pv ? Math.round(pv.bend) : null, pv ? Math.round(pv.yaw) : null, v.ai.blockBy], b: [w.ai.e.name, r2(Math.abs(w.speed)), pw ? r2(pw.dev) : null, pw ? Math.round(pw.bend) : null, pw ? Math.round(pw.yaw) : null, w.ai.blockBy] }); }
+        }
+        T.close.set(key, this.t);
+      }
+    }
+    for (const [k, t] of T.close) if (this.t - t > 3) T.close.delete(k);
   }
 
   // Does a lane-AI car that wants to stand still actually stand still? Per car every 0.2 s: signed travel along its
@@ -240,6 +304,11 @@ export class Telemetry {
       hold: this.holdReport(),
       secs: r2(this.t), spawns: a.spawns, skySpawn: a.skySpawn, maxDrop: r2(a.maxDrop), spawnedInView: a.inView, inViewLog: a.inViewLog || [],
       crashes: a.crashes, crashLog: a.crashLog,
+      // opposing traffic pairs closer than 5 m with their bodies overlapping sideways (near-misses, incl. crashes),
+      // junction passes and mean traffic speed (throughput), off-path toward the oncoming lane by bend
+      closeOpp: a.turn.closeN, closeLog: a.turn.closeLog, jPass: a.turn.jPass, meanSpd: r2(a.turn.spdSum / (a.turn.spdN || 1)),
+      turnDev: { L: a.turn.L, R: a.turn.R, S: a.turn.S },
+      jWait: { n: a.turn.waitN, past1m: a.turn.waitOver1, minGap: a.turn.waitMin },
       sideSamples: a.sideN, wrongSide: a.wrongSide, againstOneway: a.againstOneway, wrongLog: a.wrongLog,
       pursuit: { ...a.pur, maxRc: r2(a.pur.maxRc), jMaxRc: r2(a.pur.jMaxRc) }, player: { ...a.ply, maxRc: r2(a.ply.maxRc), jMaxRc: r2(a.ply.jMaxRc) },
       aiSamples: a.offN, aiOnPavement: a.offRoad, aiOnPavementLog: a.offLog,
