@@ -567,6 +567,23 @@ export function setupTestKeys(game) {
       game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(cop.curP.x, cop.curP.y + 0.8, cop.curP.z); cam.updateMatrixWorld(); };
       log(`= police car close-up (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
     }
+    if (code === 'End') { // End : hydrant eye gate (camera only), 2 m from the nearest kerbside hydrant (Shift+End 1 m, Alt+End back to the player's camera)
+      if (input.down('AltLeft') || input.down('AltRight')) { game.testCam = null; return; }
+      const D = input.down('ShiftLeft') || input.down('ShiftRight') ? 1 : 2, f = game.founder;
+      let it = null, bd = 1e9;
+      for (const q of game.props.P.hydrant || []) {
+        const d = Math.hypot(q.x - f.cur.x, q.z - f.cur.z);
+        if (d < bd && !q.knocked) { bd = d; it = q; }
+      }
+      if (!it) return;
+      // along the sidewalk (street direction), so the kerb-facing ports are seen side-on
+      const e = net.nearestEdge(it.x, it.z, 40), gy = groundY(it.x, it.z) ?? 0;
+      const cx = it.x - e.dx * D, cz = it.z - e.dz * D, cy = (groundY(cx, cz) ?? gy) + 1.6;
+      if (game.player.car) game.player.exitCar();
+      f.teleport(cx - e.dx * 3, groundY(cx - e.dx * 3, cz - e.dz * 3) ?? gy, cz - e.dz * 3, 0); // streams the area, out of shot
+      game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(it.x, gy + 0.4, it.z); cam.updateMatrixWorld(); };
+      log(`End hydrant ${D} m eye view at ${it.x.toFixed(1)},${it.z.toFixed(1)}`);
+    }
     if (code === 'Home') try { mantleSetup(game, input.down('ShiftLeft') || input.down('ShiftRight') ? 'tight' : input.down('AltLeft') || input.down('AltRight') ? 'car' : input.down('ControlLeft') || input.down('ControlRight') ? 'here' : 'clean'); } catch (e) { console.error('MANTLESETUP ' + e.stack); }
     if (code === 'Digit0' && game.selftest) game.selftest();
     const alt = input.down('AltLeft') || input.down('AltRight');

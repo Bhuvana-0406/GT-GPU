@@ -28,6 +28,7 @@ Cursed looks mean thin parts fused or roles smeared — not a broken GLB.
 | street-sign-post | signpost | wayfinding; parody plates OK | **Done (kit)** 2026-12-03: 22 citywide / 0 at spawn; pack 4,970 -> 151 tris twisted the pole and tore the foot at 2 m, so rejected |
 | signal-tower-light | towerlight | construction / event pockets only | **Skip** 2026-12-03: 0; buildProps receives paths/streets, no construction/event sites; do not invent a district for this 0.4 m industrial stack |
 | jersey-barrier / traffic-barrier | jersey / barrier | already baked — place for runoff / closures | **Done (place-only)** 2026-12-03: 56 / 112 tris unchanged, 5 jerseys + 8 barriers at sparse corner aprons, 0 at spawn |
+| fire-hydrant | hydrant | unchanged (529 citywide, 7 drawn at spawn) | **Done (kit)** 2026-12-03: pack 9,648 -> 219 tris failed the 2 m eye gate (plank-flat body, side ports and bonnet flange as grey shards, boxy steamer port); kit hydrant (144 tris) now draws. `hydrant_pack_2m.png` vs `hydrant_kit_2m.png` (+ `_1m`, `hydrant_pack_vs_kit_2m.png`) |
 
 ## Lane B — gates (HQ / lab / transit)
 
