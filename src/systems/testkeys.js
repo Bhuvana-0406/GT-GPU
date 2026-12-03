@@ -523,6 +523,31 @@ export function setupTestKeys(game) {
       log(`= police car close-up (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
     }
     if (code === 'Digit0' && game.selftest) game.selftest();
+    const alt = input.down('AltLeft') || input.down('AltRight');
+    if (code === 'Digit9' && alt) {
+      // Alt+9: watch a right turn. A fixed camera above the junction of the nearest traffic car 12-45 m short of a
+      // right turn (render only: positions nothing), looking across the box at the street it turns into
+      let best = null;
+      for (const v of game.vehicles) {
+        const ai = v.ai, nx = ai && ai.next;
+        if (v.role !== 'traffic' || !nx || !ai.path) continue;
+        const toNode = ai.e.len - ai.s;
+        if (toNode < 12 || toNode > 45) continue;
+        const a = net.lanePose(ai.e, ai.dir, 0, ai.e.len - 0.5, {}), b = net.lanePose(nx.e, nx.dir, 0, 0.5, {});
+        if (a.fx * b.fz - a.fz * b.fx < 0.7) continue; // not a right turn
+        const d = Math.hypot(v.curP.x - game.camera.position.x, v.curP.z - game.camera.position.z);
+        if (!best || d < best.d) best = { v, d, node: ai.dir > 0 ? ai.e.to : ai.e.from, a, b };
+      }
+      if (!best) { log('Alt+9 no right-turner in range'); return; }
+      const np = net.nodePos(best.node), { a, b } = best;
+      // above the corner behind the turner's approach, looking at the mouth of the street it enters
+      const cx = np.x - a.fx * 9 - b.fx * 6, cz = np.z - a.fz * 9 - b.fz * 6, cy = np.y + 15;
+      const lx = np.x + b.fx * 6, lz = np.z + b.fz * 6;
+      game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(lx, np.y, lz); cam.updateMatrixWorld(); };
+      log(`Alt+9 right turn watch: node ${np.x.toFixed(1)},${np.z.toFixed(1)} car ${best.v.kind} on ${best.v.ai.e.name} -> ${best.v.ai.next.e.name}`);
+      console.error(`TURNCAM node ${np.x.toFixed(1)},${np.z.toFixed(1)} ${best.v.ai.e.name} -> ${best.v.ai.next.e.name} toNode ${(best.v.ai.e.len - best.v.ai.s).toFixed(1)}`);
+      return;
+    }
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
   });
 }
