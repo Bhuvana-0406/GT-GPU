@@ -30,7 +30,6 @@ export function buildBounds(scene, box) {
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
     if (!wet(i, j)) continue;
     if (!wet(i - 1, j) || !wet(i + 1, j) || !wet(i, j - 1) || !wet(i, j + 1)) {
-      if (i > 0 && j > 0 && i < nx - 1 && j < nz - 1 && (!wet(i - 1, j) + !wet(i + 1, j) + !wet(i, j - 1) + !wet(i, j + 1)) === 0) continue;
       add(x0 + (i + 0.5) * CELL, 6, z0 + (j + 0.5) * CELL, CELL / 2, 14, CELL / 2);
       shore++;
     }
