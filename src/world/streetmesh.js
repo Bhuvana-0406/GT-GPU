@@ -1,7 +1,7 @@
 // Lane markings (clipped outside intersection radii), curbed sidewalks with colliders, zebra crossings.
 // Sidewalk tops are WALK: people stand on them, and car wheels ride up the 0.15 m kerb onto them like real ones.
 import * as THREE from 'three';
-import { groundY, addTrimesh, G } from '../core/physics.js';
+import { phys, groundY, addTrimesh, G } from '../core/physics.js';
 import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
 import { PAL } from '../core/config.js';
@@ -49,8 +49,27 @@ class TiledStrip {
   meshes(mat) { return [...this.tiles.values()].filter((t) => t.vc).map((t) => { const m = new THREE.Mesh(t.geo(), mat); m.receiveShadow = true; return m; }); }
 }
 
-// Ground height at (x, z) from the physics ground ray, or `fallback` where the ray misses.
+// Ground height at (x, z) from the physics ground ray, or `fallback` where the ray misses. While the streets are
+// built no physics step has run yet, so the world's ray sees no collider and this is always the fallback: the street
+// data's y. Slabs, kerbs, corners and the junction fill are levelled on streets.json, which the road ribbon follows
+// (street centreline ground - street y: p10-p90 -0.003..+0.005 m, measured in game).
 const groundAt = (x, z, fallback) => groundY(x, z, 200) ?? fallback;
+
+// The surface actually there within 1 m of y, or null: ground = a list of the city's colliders (city.js ground.all:
+// terrain and roads; ground.roads: the road ribbon alone), rayed one by one, as each trimesh has its own BVH from
+// creation. Where a slab's back ramp or a corner's ramp meets the ground, and where the junction fill lies.
+function realGround(ground, x, z, y) {
+  if (!ground || !ground.length) return null;
+  const r = phys.ray;
+  r.origin.x = x; r.origin.y = y + 1; r.origin.z = z;
+  r.dir.x = 0; r.dir.y = -1; r.dir.z = 0;
+  let best = null;
+  for (const c of ground) {
+    const toi = c.castRay(r, 2, true);
+    if (toi >= 0 && (best === null || y + 1 - toi > best)) best = y + 1 - toi;
+  }
+  return best;
+}
 
 // Resample an edge between s0..s1 every `step` m, returning points with tangent, the street polyline's y and `s`.
 function resample(net, e, s0, s1, step) {
@@ -65,7 +84,8 @@ function resample(net, e, s0, s1, step) {
   return out;
 }
 
-export function buildStreets(net, scene) {
+export function buildStreets(net, scene, cityGround = null) {
+  const ground = cityGround && cityGround.all; // city.js ground: terrain and roads colliders
   const white = new THREE.Color(PAL.lane), yellow = new THREE.Color(PAL.laneYellow);
   const mk = new TiledStrip();
   const walk = new TiledStrip();
@@ -119,12 +139,19 @@ export function buildStreets(net, scene) {
         walk.quad([ai[0], ya - 0.1, ai[2]], [bi[0], yb - 0.1, bi[2]], bi, ai, curbCol, false);
         // outer edge: blend the raised slab back down (or up) to the ground behind it with a short ramp, so a car that
         // runs wide never beaches its chassis on a hidden ledge
-        for (const [t0, t1] of ramp) {
-          const A = lerpSt(a, b, t0), B = lerpSt(a, b, t1), yA = ya + (yb - ya) * t0, yB = ya + (yb - ya) * t1;
-          const Ao = P(A, outer, yA + CURB), Bo = P(B, outer, yB + CURB), Ae = P(A, outer + 1.2, 0), Be = P(B, outer + 1.2, 0);
-          Ae[1] = groundAt(Ae[0], Ae[2], yA) + 0.01; Be[1] = groundAt(Be[0], Be[2], yB) + 0.01;
-          if (Math.abs(Ae[1] - Ao[1]) > 0.03 || Math.abs(Be[1] - Bo[1]) > 0.03) walk.quad(Ao, Bo, Be, Ae, walkCol);
-        }
+        // The ramp's far edge sits on the ground actually there (realGround), split in halves (down to ~1 m) where
+        // that ground bends more than 4 cm away from a straight edge. On the street data's y the ramp ended 0.17-0.25 m
+        // over the terrain wherever the terrain lies below the street (by spawn): a step down off its end that walkers
+        // rode on the capsule's edge.
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        const edge = (u) => { const st = lerpSt(a, b, u), y = ya + (yb - ya) * u, q = P(st, outer + 1.2, 0); q[1] = (realGround(ground, q[0], q[2], y) ?? groundAt(q[0], q[2], y)) + 0.01; return { st, y, q }; };
+        const piece = (u0, u1, E0, E1) => {
+          const m = edge((u0 + u1) / 2);
+          if (len * (u1 - u0) > 1.5 && Math.abs(m.q[1] - (E0.q[1] + E1.q[1]) / 2) > 0.04) { piece(u0, (u0 + u1) / 2, E0, m); piece((u0 + u1) / 2, u1, m, E1); return; }
+          const Ao = P(E0.st, outer, E0.y + CURB), Bo = P(E1.st, outer, E1.y + CURB);
+          if (Math.abs(E0.q[1] - Ao[1]) > 0.03 || Math.abs(E1.q[1] - Bo[1]) > 0.03) walk.quad(Ao, Bo, E1.q, E0.q, walkCol);
+        };
+        for (const [t0, t1] of ramp) piece(t0, t1, edge(t0), edge(t1));
       }
       // Where no raised corner continues the sidewalk, the slab's open end closes with a kerb face, as along the
       // street: a 0.15 m step cars bump up and down, not a ramp (also where a trimmed run stops short of another
@@ -132,7 +159,9 @@ export function buildStreets(net, scene) {
       for (const [p, atFrom] of [[run[0].a, true], [run[run.length - 1].b, false]]) {
         if (p.atSpan && cornered.has(endKey(e, atFrom, side))) continue;
         const y = gy(p), i0 = P(p, inner, y + CURB), o0 = P(p, outer, y + CURB);
-        walk.quad(i0, o0, [o0[0], groundAt(o0[0], o0[2], y) - 0.05, o0[2]], [i0[0], groundAt(i0[0], i0[2], y) - 0.05, i0[2]], curbCol, false);
+        // (down to the ground actually there where that is lower than the street)
+        const foot = (q) => Math.min(y, realGround(ground, q[0], q[2], y) ?? y) - 0.05;
+        walk.quad(i0, o0, [o0[0], foot(o0), o0[2]], [i0[0], foot(i0), i0[2]], curbCol, false);
       }
     }
   }
@@ -144,7 +173,9 @@ export function buildStreets(net, scene) {
       const ki = at(c.kerb[k], CURB), kj = at(c.kerb[k + 1], CURB), oi = at(c.outer[k], CURB), oj = at(c.outer[k + 1], CURB);
       walk.quad(ki, kj, oj, oi, walkCol);
       walk.quad([ki[0], ki[1] - CURB - 0.1, ki[2]], [kj[0], kj[1] - CURB - 0.1, kj[2]], kj, ki, curbCol, false);
-      const ri = at(c.ramp[k], 0.01), rj = at(c.ramp[k + 1], 0.01);
+      // the corner's ramp meets the ground actually there, as the street ramps do
+      const end = (p) => [p.x, (realGround(ground, p.x, p.z, p.y) ?? groundAt(p.x, p.z, p.y)) + 0.01, p.z];
+      const ri = end(c.ramp[k]), rj = end(c.ramp[k + 1]);
       if ((Math.abs(ri[1] - oi[1]) > 0.03 || Math.abs(rj[1] - oj[1]) > 0.03) && !quadOnRoad(net, oi, oj, rj, ri)) walk.quad(oi, oj, rj, ri, walkCol);
     }
   }
@@ -181,10 +212,13 @@ export function buildStreets(net, scene) {
 /**
  * Closes the city mesh's asphalt round the outside of every bend (roadJoinFans): the fans are appended to the
  * existing roads mesh's geometry (same mesh, material and draw call; no second ground surface), at ground height.
- * The terrain collider already lies under them, so physics is unchanged.
+ * The fans and the junction fills are also one static collider (see below); the medians are drawing only.
+ * cityGround: city.js ground ({ all, roads } colliders, see realGround).
  */
-export function fillRoadJoins(net, roads) {
+export function fillRoadJoins(net, roads, cityGround = null) {
+  const ribbon = cityGround && cityGround.roads; // city.js ground: the road ribbon's collider
   const tris = [...roadJoinFans(net), ...cornerFills(net, cornerKerbs(net).corners)];
+  const nSolid = tris.length; // the fans and junction fills (not the medians below) are solid ground too
   // the median of every dual carriageway: asphalt between the two kerb lines (band.js medianStrips), not hex ground
   for (const q of medianStrips(net)) tris.push({ c: [q[0][0], 0, q[0][1]], a: q[1], b: q[2] }, { c: [q[0][0], 0, q[0][1]], a: q[2], b: q[3] });
   if (!tris.length || !roads) return 0;
@@ -192,13 +226,41 @@ export function fillRoadJoins(net, roads) {
   roads.updateWorldMatrix(true, false);
   const inv = roads.matrixWorld.clone().invert(), v = new THREE.Vector3();
   const nv = tris.length * 3, base = g.attributes.position.count;
-  const add = new Float32Array(nv * 3);
+  const add = new Float32Array(nv * 3), solid = new Float32Array(nSolid * 9);
   let o = 0;
-  for (const t of tris) {
+  const gap = []; // fill height (street data) - the road ribbon it now lies on, per vertex (console line below)
+  for (let k = 0; k < tris.length; k++) {
+    const t = tris[k];
     for (const [x, z] of [[t.c[0], t.c[2]], t.a, t.b]) {
-      v.set(x, groundAt(x, z, t.c[1]), z).applyMatrix4(inv);
+      let y = groundAt(x, z, t.c[1]);
+      if (k < nSolid) {
+        // On the road ribbon: its height under the vertex, or at the nearest point of it within 1.5 m (rings 0.25 m
+        // apart, 12 bearings): the ribbon stops 0.25-0.75 m short of the corner kerb, and there the fill bridges the
+        // gap at the ribbon's edge height. Levelled on the street data's y it lay up to 0.1 m over the ribbon in places
+        // (a ledge in front of the kerb) and, where the junction slopes, 0.3 m over the road toward the kerb.
+        let r = realGround(ribbon, x, z, y);
+        for (let d = 0.25; r === null && d <= 1.5; d += 0.25) {
+          for (let b = 0; b < 12 && r === null; b++) r = realGround(ribbon, x + Math.cos((b * Math.PI) / 6) * d, z + Math.sin((b * Math.PI) / 6) * d, y);
+        }
+        // (2 cm under it: where fill and ribbon overlap the ribbon stays the surface, as the fill's flat triangles
+        // would otherwise poke out over a crowned or curving ribbon)
+        if (r !== null) { gap.push(y - r); y = r - 0.02; }
+        solid[o] = x; solid[o + 1] = y; solid[o + 2] = z;
+      }
+      v.set(x, y, z).applyMatrix4(inv);
       add[o++] = v.x; add[o++] = v.y; add[o++] = v.z;
     }
+  }
+  // The asphalt drawn round bends and into each junction corner up to the corner kerb is also a collider (STATIC, as
+  // the roads). It was drawing only: under it lay whatever the city mesh has there, and where the road ribbon stops
+  // short of the corner kerb and the terrain lies below the street (by spawn, 0.23-0.26 m) that left a trench along the
+  // kerb face, 0.3-0.5 m wide. A walker's capsule bridged it, resting on the kerb corner and the ribbon edge with the
+  // ground under its centre 0.3-0.4 m down: the "kerb corner riding" and the ped_sole misses at (-25, -128).
+  if (nSolid) addTrimesh(solid, Uint32Array.from({ length: nSolid * 3 }, (_, i) => i), G.STATIC, 1.0);
+  if (gap.length) {
+    gap.sort((a, b) => a - b);
+    const q = (f) => gap[Math.min(gap.length - 1, Math.floor(gap.length * f))].toFixed(3);
+    console.info(`[streets] junction fill: ${nSolid} triangles solid, on the road ribbon (street y - ribbon p01 ${q(0.01)} p50 ${q(0.5)} p99 ${q(0.99)} m, ${gap.filter((d) => d > 0.05).length} of ${gap.length} vertices lowered > 5 cm, ${nSolid * 3 - gap.length} with no ribbon within 1.5 m)`);
   }
   const grown = new THREE.BufferGeometry();
   for (const [name, attr] of Object.entries(g.attributes)) {

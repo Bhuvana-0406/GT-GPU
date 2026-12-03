@@ -48,8 +48,10 @@ export function kerbStepMove(p, x, z, mx, mz, dt, groundY, offKerb = -0.34) {
   if (k) {
     k.t += dt;
     const under = groundY(x, z, feet + 0.4, 0.8);
-    if (under !== null && under > k.top - 0.03) {
-      // centre over the top: set down on it this move (the KCC stops on the slab), grounded from the next step
+    // centre over the top: set down on it this move (the KCC stops on the slab), grounded from the next step. Or over
+    // any raised slab: a corner slab that slopes away from where its top was seen ahead lies lower than that top,
+    // and the body hovered over it at the top's height (0.05-0.1 m up) until the 1.2 s timeout let it fall.
+    if (under !== null && (under > k.top - 0.03 || (k.base !== undefined && under - k.base > 0.08))) {
       p.kstep = null; p.vy = -1; out.y = Math.min(0, under - feet) - 0.01;
       return out;
     }
@@ -68,15 +70,18 @@ export function kerbStepMove(p, x, z, mx, mz, dt, groundY, offKerb = -0.34) {
   // it rests on
   const under = groundY(x, z, feet + 0.4, 0.8);
   p.rideT = under !== null && feet - under > 0.05 && feet - under < 0.4 ? (p.rideT || 0) + dt : 0;
+  p.rideWhy = p.rideT > 0 ? 'wait' : null; // (KERB telemetry: why a rider is not stepped up yet)
   if (p.rideT > 0.2) {
     const g = (ox, oz) => groundY(x + ox, z + oz, feet + 0.4, 0.8) ?? feet - 0.4;
     let hx = g(0.2, 0) - g(-0.2, 0), hz = g(0, 0.2) - g(0, -0.2);
     const hl = Math.hypot(hx, hz);
+    p.rideWhy = hl <= 0.05 ? 'flat' : 'off';
     // (not while stepping down off it: walking away from it at > 20 deg to the kerb line, the capsule rolls off the
     // corner in a few tenths of a second)
     if (hl > 0.05 && (ml < 1e-6 || (mx * hx + mz * hz) / (ml * hl) > offKerb)) {
       hx /= hl; hz /= hl;
       const a = groundY(x + hx * 0.35, z + hz * 0.35, feet + 0.4, 0.8);
+      p.rideWhy = a === null ? 'none' : a - feet >= 0.05 ? 'high' : a - feet <= -0.05 ? 'low' : 'ok';
       if (a !== null && Math.abs(a - feet) < 0.05) {
         p.rideT = 0; p.kstep = { top: a, dx: hx, dz: hz, t: 0, ride: true }; p.vy = 0; p.kerbRides = (p.kerbRides || 0) + 1;
         out.y = a + STEP.lift - feet;
@@ -111,7 +116,7 @@ export function kerbStepMove(p, x, z, mx, mz, dt, groundY, offKerb = -0.34) {
     }
   }
   if (top === null) return null;
-  p.kstep = { top, dx, dz, t: 0 }; p.vy = 0; p.kerbSteps = (p.kerbSteps || 0) + 1;
+  p.kstep = { top, dx, dz, t: 0, base: feet }; p.vy = 0; p.kerbSteps = (p.kerbSteps || 0) + 1;
   out.y = top + STEP.lift - feet;
   return out;
 }
@@ -167,7 +172,7 @@ export function kerbVisY(p, y, dt, groundY) {
 export const KERB_STATS_EMPTY = () => ({
   up: { n: 0, ok: 0, stuck: 0, away: 0, flicker: 0, drop: 0, pop5: 0, t: [], air: 0, pressT: 0, log: [] },
   down: { n: 0, ok: 0, stuck: 0, away: 0, flicker: 0, drop: 0, pop5: 0, t: [], air: 0, pressT: 0, log: [] },
-  vis: { frames: 0, pop5: 0, log: [] }, sole: { n: 0, bad: 0, worst: 0 }, ride: { steps: 0, on: 0 },
+  vis: { frames: 0, pop5: 0, log: [] }, sole: { n: 0, bad: 0, worst: 0, log: [] }, ride: { steps: 0, on: 0, ks: 0, aborts: 0, cells: new Map() },
 });
 
 /**
@@ -179,7 +184,18 @@ export function kerbWatch(p, dt, groundY, S) {
   const gc = groundY(x, z, feet + 0.5, 1);
   // riding a kerb edge: grounded with the body held up by the kerb corner, the centre over the road
   S.ride.steps++;
-  if (p.grounded && gc !== null && feet - gc > 0.05) S.ride.on++;
+  if ((p.kerbAborts || 0) !== (p._ka || 0)) { S.ride.aborts += (p.kerbAborts || 0) - (p._ka || 0); p._ka = p.kerbAborts; }
+  if (p.grounded && gc !== null && feet - gc > 0.05) {
+    S.ride.on++;
+    if (p.kstep) S.ride.ks++;
+    // where (1 m cells), how high over the road, and why the ride resolution didn't step them up (p.rideWhy)
+    const key = `${Math.round(x)},${Math.round(z)}`;
+    let c = S.ride.cells.get(key);
+    if (!c) S.ride.cells.set(key, (c = { n: 0, ks: 0, lift: 0, max: 0, why: {} }));
+    c.n++; if (p.kstep) c.ks++;
+    c.lift += feet - gc; c.max = Math.max(c.max, feet - gc);
+    if (!p.kstep && p.rideWhy) c.why[p.rideWhy] = (c.why[p.rideWhy] || 0) + 1;
+  }
   const ga = groundY(x + fx * 0.45, z + fz * 0.45, feet + 0.5, 1);
   let e = p._ke;
   if (!e) {
@@ -246,6 +262,9 @@ export function kerbSummary(S) {
     out[k] = { n: K.n, ok: K.ok, stuck: K.stuck, away: K.away, flicker: K.flicker, drop: K.drop, pop5: K.pop5, air: K.air, pressS: +K.pressT.toFixed(1),
       t: { p50: q(t, 0.5), p90: q(t, 0.9), max: t.length ? t[t.length - 1] : null }, log: K.log };
   }
-  out.vis = S.vis; out.sole = { ...S.sole, worst: +S.sole.worst.toFixed(3) }; out.ride = S.ride;
+  out.vis = S.vis; out.sole = { ...S.sole, worst: +S.sole.worst.toFixed(3) };
+  const cells = [...S.ride.cells].sort((a, b) => b[1].n - a[1].n).slice(0, 8)
+    .map(([at, c]) => ({ at, n: c.n, ks: c.ks, lift: +(c.lift / c.n).toFixed(3), max: +c.max.toFixed(3), why: c.why }));
+  out.ride = { steps: S.ride.steps, on: S.ride.on, ks: S.ride.ks, aborts: S.ride.aborts, pct: S.ride.steps ? +((100 * S.ride.on) / S.ride.steps).toFixed(2) : null, cells };
   return out;
 }
