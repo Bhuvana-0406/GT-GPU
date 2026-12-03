@@ -29,7 +29,7 @@ const LINES = {
     'Touch me again and I mark you cyber-critical.',
     'Zero awareness. Definitely failing the preparedness framework.',
     'Hey! That was an unaligned collision!',
-    'I\'m drafting a stern Slack about you.',
+    'You\'re getting a one-star review. On every app.',
     'Bro. Consent. For sidewalks.',
     'You just became a training example.',
     'Ow. Logging you as adversarial input.',
