@@ -2008,3 +2008,27 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   at the settled spawn: SELFTEST PASS each, 279 / 285 / 292 draw calls, 727,434 / 693,474 / 710,529 triangles,
   38 / 38 / 37 asset textures, no page errors; median fps 59.9 / 30.0 / 59.9 (the 30 run was a one-off, not
   reproduced). Spawn draws now reach 292 of 300.
+
+## G1: same-name through streets keep their junction corners (Embarcadero)
+- **Cause:** `cornerKerbs` dropped every same-name pair as a fork / divided-street nose. At degree-3 node `65336938`
+  (374.78, -1006.95), The Embarcadero OSM ways `850162154` and `283512618` are instead an entering / leaving through
+  continuation, so their outside corners and `cornerFills` were missing. The end directions already point toward the
+  node: opposed directions identify this through pair, while a divided street's U-shaped nose has parallel ones. Only
+  the through case now uses the existing corner curves and fill; no map data or new road geometry was authored.
+- **Reproduced at:** (368.59, -1002.35), rowClearance 0.51 m; (370.59, -998.85), 0.08 m; (383.59, -1006.35),
+  0.83 m. Bare hex within 15 m of node `65336938`: **26.5 -> 1.5 m2** (106 -> 6 audit samples). These are G1, not
+  a ribbon replacement.
+- **Band audit, before -> after:** junction-edge hex **2,440 -> 810 m2**; all junction-band hex **8,337 -> 2,360 m2**;
+  all band hex **17,655 -> 11,668 m2**; carriageway hex **3,075 -> 3,073 m2**, deeper-than-1 m hex **1,898 -> 1,898
+  m2**. Raised corners **952 -> 1,101**. Straight sidewalk pieces / area stayed **30,367 / 346,774 m2**. Duals stayed
+  **124 edges, 5,984 m facing kerb, 491 median quads, 5,687 m2 median asphalt, 0 inner slab pieces / m2**.
+- **Turns / checks:** `node tools/check` OK: **1,612 drivable turns of 1,614 (2 withheld)** before and after; arcs at
+  >= 7 m **2,242 -> 2,243 of 3,339**; no offered turn rides a slab. Ped navmesh re-check stays green. `npm run build`
+  OK. Cold test-mode before/after captures completed with no page errors. A second cold key-0 self-test had no failures;
+  the first reported one `traffic_side` (-1.87 m), not reproduced on the rerun.
+  `tools/shots/layout_embarcadero_before.png` and `tools/shots/layout_embarcadero_after.png` (same kerb-tour stop,
+  then the same ordinary W+A walk); by eye the left junction mouth's light hex wedge becomes continuous asphalt / kerb.
+- **Still open:** **810 m2** of junction-edge hex remains citywide. G4 is not closed: opposing same-name one-way pairs
+  wider than `MEDIAN_MIN` still get facing slabs, e.g. Embarcadero way `283512618` at (409.24, -941.72), gap 32.28 m;
+  way `24335490` at (697.02, -605.69), gap 25.91 m; King Street way `397270779` at (669.70, 915.24), gap 15.96 m.
+  A broad slab removal also requires a pedestrian navmesh refresh, so it was not slipped into this G1 pass.
