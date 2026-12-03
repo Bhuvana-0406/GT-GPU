@@ -2008,3 +2008,20 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   at the settled spawn: SELFTEST PASS each, 279 / 285 / 292 draw calls, 727,434 / 693,474 / 710,529 triangles,
   38 / 38 / 37 asset textures, no page errors; median fps 59.9 / 30.0 / 59.9 (the 30 run was a one-off, not
   reproduced). Spawn draws now reach 292 of 300.
+
+## USDCRAFT Lane A leftovers: ATM, wayfinding and corner barriers
+- **ATM:** `atm-machine` 1,752 -> 368 tris (420 budget), with its screen, keypad, slots and service door still separate
+  at the ~2 m eye gate. Nine citywide, one at spawn; only sampled corner frontage stations with a real shop wall within
+  2.2 m qualify. Shot: `laneA_atm_before_after.png`.
+- **Signpost:** 22 kit wayfinding posts at sparse sampled corners. The one pack pass (4,970 -> 151 tris) twisted the
+  thin pole and tore its footing at 2 m, so the pack model is rejected rather than budget-raised. Shot:
+  `laneA_signpost_before_after.png` (kit is the shipped middle column).
+- **Tower light:** skipped, zero placed. `buildProps` receives paths/streets but no construction/event pocket data, and
+  the source is a 0.4 m industrial stack; no invented construction district or curbside placement.
+- **Jersey / traffic barrier:** place-only, existing 56 / 112-triangle bakes unchanged. Five jerseys and eight traffic
+  barriers sit on sparse corner aprons, square to the kerb, outside medians and mission keep-outs. Shots:
+  `laneA_jersey_before_after.png`, `laneA_barrier_before_after.png`.
+- **Measured spawn:** the previous section's pre-Lane-A median was 285 draws / 710,529 tris / 38 asset textures; this
+  cold production load was 267 / 663,955 / 38 with SELFTEST PASS and no page errors (whole-frame counts vary with
+  traffic). Only the ATM among these kinds was visible, so their direct spawn delta is +1 draw / +368 tris / +0 textures.
+  `npm run build` and `node tools/check` pass. Shot: `laneA_final_spawn.png`.

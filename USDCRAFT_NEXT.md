@@ -24,10 +24,10 @@ Cursed looks mean thin parts fused or roles smeared — not a broken GLB.
 |---|---|---|---|
 | ev-charging-station | ev | kerb / furniture band, sparse | **Done** 2026-12-03: 10,823 -> 224 tris, ~1 in 25 meter slots, faces the kerb lane |
 | vending-machine | vending | frontage / plazas | **Done** 2026-12-03: 48,614 -> 866 tris (bottles skipped, 4 mm cell), ~1 in 12 frontage slots, back to the shop wall; plazas not yet |
-| atm-machine | atm | corners near “bank” / shop fronts | open |
-| street-sign-post | signpost | wayfinding; parody plates OK | open |
-| signal-tower-light | towerlight | construction / event pockets only | open |
-| jersey-barrier / traffic-barrier | jersey / barrier | already baked — place for runoff / closures | place-only |
+| atm-machine | atm | corners near “bank” / shop fronts | **Done** 2026-12-03: 1,752 -> 368 tris, 9 citywide / 1 at spawn; corner frontage slots require a shop wall within 2.2 m |
+| street-sign-post | signpost | wayfinding; parody plates OK | **Done (kit)** 2026-12-03: 22 citywide / 0 at spawn; pack 4,970 -> 151 tris twisted the pole and tore the foot at 2 m, so rejected |
+| signal-tower-light | towerlight | construction / event pockets only | **Skip** 2026-12-03: 0; buildProps receives paths/streets, no construction/event sites; do not invent a district for this 0.4 m industrial stack |
+| jersey-barrier / traffic-barrier | jersey / barrier | already baked — place for runoff / closures | **Done (place-only)** 2026-12-03: 56 / 112 tris unchanged, 5 jerseys + 8 barriers at sparse corner aprons, 0 at spawn |
 
 ## Lane B — gates (HQ / lab / transit)
 
