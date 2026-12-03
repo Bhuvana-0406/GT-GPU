@@ -2213,6 +2213,28 @@ every shot below was taken on the merged build (`npm run build`, then a scratch 
   (`wave_final_key0.png`). Caps hold: the wave adds no textures and no meshes; the collider change adds one
   collider, the mantle adds no assets.
 - **Still open / untouched by this wave:** `vehicle.js` ambulance overlays (`withVanMarkings`) — deliberately not
-  parallel-edited, still open; G4 wide same-name medians (optional track running); hydrant pack-vs-kit eye gate
-  (optional track running); the wagon-size stills are not proof of LOD hysteresis (original logged 70.5/54.3 m
+  parallel-edited, still open; G4 wide same-name medians (optional track running); hydrant eye gate closed
+  (`fix/usdc-hydrant-kit`, merged after this section: pack rejected at 2 m, kit hydrant ships); the wagon-size stills are not proof of LOD hysteresis (original logged 70.5/54.3 m
   transitions remain the evidence); traffic queued beside the tram can touch the low-box corners at <0.6 m/s.
+
+## USDCRAFT hydrant eye gate: pack rejected, kit hydrant ships
+- **Gate (bake rule 2):** new test key End stands a camera at eye height (1.6 m) 2 m along the sidewalk from the
+  nearest hydrant (Shift+End 1 m, Alt+End back to the player camera; camera/positions only). The pack bake
+  (9,648 -> 219 tris, 240 budget) melts there: the body reads as a flat plank, the side ports and bonnet flange are
+  grey shards rather than rings, the steamer port is a box fused to the barrel. That is the thin/open class in rule 1,
+  and rule 3 says no second budget pass, so the kind goes to kit like the trash can and signpost.
+- **Change:** `hydrant` dropped from `MODELS` in `src/world/packprops.js` (and its unused enamel colour rule), so
+  props.js's `pack.geos[k] || kit[k]` draws the existing kit hydrant (kit.js, 144 tris: barrel, dome, through-port,
+  base flange). Placement, MAX, KIND_R, colliders and knock list untouched; no textures; one InstancedMesh either way,
+  so draws are unchanged. The fire-hydrant GLB is no longer fetched or baked at load.
+- **Kit's own flaws, honestly:** it is a plain toy hydrant: one stub port, no distinct steamer cap, no chains, fatter
+  than the source. But every part is a clean separate shape at 1-2 m, which the pack is not.
+- **Measured (cold dist, ?test=1, key 0 at the settled spawn):** hydrants drawn at spawn 7 of 529 placed (the
+  InstancedMesh is not frustum-culled), 7 x 219 = 1,533 -> 7 x 144 = 1,008 tris (-525, deterministic). Whole-frame
+  counts swing far more with traffic/peds: before 285 / 285 / 288 / 283 draws, 702,016 / 717,520 / 710,140 / 706,908
+  tris; after 274 / 285 / 286 / 290 / 285 draws, 668,070 / 697,037 / 709,634 / 749,803 / 721,641 tris, all PASS, 38
+  asset textures both. One further after run hit `SELFTEST FAIL budget_triangles: 756771 vs <= 750000` (288 draws):
+  spawn-variance headroom, not this change (which can only remove triangles); spawn tris headroom stays thin.
+- **Shots:** `tools/shots/hydrant_pack_2m.png`, `hydrant_kit_2m.png`, `hydrant_pack_1m.png`, `hydrant_kit_1m.png`,
+  crops side by side `hydrant_pack_vs_kit_2m.png` / `_1m.png` (same hydrant, same camera). `npm run build`,
+  `node tools/check` ok.

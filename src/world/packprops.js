@@ -1,6 +1,6 @@
 // USD Craft street furniture: collision proxies and textures dropped, CAD meshes clustered to toon-scale geometry.
 // Each kind keeps the kit piece's measured height/footprint convention so existing placement, colliders and knock
-// reactions remain valid. A kind without a pack model here (the trash can) draws the kit piece.
+// reactions remain valid. A kind without a pack model here (trash can, hydrant, signpost) draws the kit piece.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGLTF } from '../core/assets.js';
@@ -9,12 +9,13 @@ import { floatGeometry } from '../utils/math.js';
 // [glb, triangle budget, first cluster cell (source units), cell growth per try]. The bake coarsens the cell until
 // the model fits its budget; 1.2 steps from 0.018 can undershoot a budget by a third, so raised kinds start finer
 // (0.008) and step 1.05 to land near it. Budgets come from close sidewalk shots against the near-source mesh,
-// silhouette first: at 92 tris the hydrant lost its ports and cap, at 112-146 the bench its rear posts (278 keeps
-// both end frames with four legs, armrests and slats), at 80 the mailbox its plinth, at 69 the cone its reflective
-// bands. Lamp, meter, signal and bus-stop sign read fine at their first bake. No trash can: its slatted shell folds
-// into an open sheet even at 264 tris, so the kit bin stays.
+// silhouette first: at 112-146 the bench lost its rear posts (278 keeps both end frames with four legs, armrests and
+// slats), at 80 the mailbox its plinth, at 69 the cone its reflective bands. Lamp, meter, signal and bus-stop sign read
+// fine at their first bake. No trash can: its slatted shell folds into an open sheet even at 264 tris, so the kit bin
+// stays. No hydrant: at 219 tris (240 budget) the 2 m eye gate still shows a flattened plank body with the side ports
+// and bonnet flange as grey shards and a boxy steamer port, so the kit hydrant stays (bake rules 1 and 3).
 const MODELS = {
-  lamp: ['street-lamp', 180, 0.018, 1.2], hydrant: ['fire-hydrant', 240, 0.008, 1.05],
+  lamp: ['street-lamp', 180, 0.018, 1.2],
   meter: ['parking-meter', 80, 0.018, 1.2], bench: ['park-bench', 300, 0.008, 1.05],
   signal: ['traffic-light', 200, 0.018, 1.2], busstop: ['bus-stop-sign', 140, 0.018, 1.2],
   mailbox: ['street-mailbox', 200, 0.008, 1.05], cone: ['traffic-cone', 320, 0.008, 1.05],
@@ -36,7 +37,6 @@ function materialColor(m) {
   if (/lens_red/.test(n)) return 0xFF5A5F;
   if (/lens_amber/.test(n)) return 0xF2C14E;
   if (/lens_green/.test(n)) return 0x5BE38A;
-  if (/hydrant.*enamel/.test(n)) return 0xE8C547;
   if (/cone_orange|barricade_red/.test(n)) return 0xE86F3D;
   if (/reflective_white|powder_coated_white/.test(n)) return 0xF4ECDD;
   if (/powder_coated_blue|powder_blue/.test(n)) return 0x3976A8;
