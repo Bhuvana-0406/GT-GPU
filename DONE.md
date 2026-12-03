@@ -2175,3 +2175,74 @@ every shot below was taken on the merged build (`npm run build`, then a scratch 
   `laneA_atm_before_after.png` -> `laneA_atm_current.png`; `laneA_signpost_before_after.png` ->
   `laneA_signpost_current.png`; `laneA_jersey_before_after.png` -> `laneA_jersey_current.png`;
   `laneA_barrier_before_after.png` -> `laneA_barrier_current.png`.
+
+## G4: wide same-name medians are one divided street (The Embarcadero, King St) (`fix/layout-g4-embarcadero`)
+- **Defect (G4):** `band.js dualInner` only joined same-name halves less than `MEDIAN_MIN` (7.2 m) apart, so the
+  Embarcadero and King St medians kept a sidewalk slab, kerb furniture and kerbside walk line on both facing edges, and
+  no median fill. Measured on the shipped build (scratch probe over `sidewalkPieces`, facing side of each example):
+  Embarcadero way `283512618` at (409.24, -941.72), gap 32.28 m: **43 facing slab pieces** on the edge (7 within 10 m),
+  0 median quads; way `24335490` at (697.02, -605.69), gap 25.92 m: **42** (6); King St way `397270779` at
+  (669.70, 915.24), gap 15.96 m: **36** (5). After: **0 / 0 / 0** facing pieces, `isInner` true, 5 / 6 / 6 median
+  quads within 6 m of each point, quad corners on street Y 2.99-3.14 / 3.05-3.10 / 4.56-4.99 m.
+- **Rule (band.js `dividedPair`, data only: names, `oneway`, polylines, OSM way id, footprints):** a same-name pair
+  abreast and `MEDIAN_MIN`..`MEDIAN_MAX` (40 m) apart is one divided street when both are one-way, travel opposed
+  (dot < -0.9), each has the other on the driver's left (right-hand traffic), they are different OSM ways, and no
+  building footprint lies between the kerb lines. A survey of every same-name abreast pair >= 7.2 m apart (search out
+  to 150 m) finds only four streets: The Embarcadero (7.3-32.3 m) and King St (12.3-18.7 m) pass; **4th St** (8.2-8.8 m,
+  both ways run the same direction: a fork by the ramps) and **South Park** (24-25 m, ONE OSM way `8916553` looping
+  round the park) stay excluded. Cross streets sharing a name are never abreast nor anti-parallel; a U-shaped nose
+  is still dropped by corners.js's same-name rule; a G1 through continuation is end to end, never abreast. No pair
+  exists between 32.3 and 150 m, so `MEDIAN_MAX` bounds the search, it selects nothing. `RoadNet` edges now carry
+  `osm` (streets.json `osm_way`), nothing else new.
+- **Consumer fixes that came with it:** (1) the partner's foot point may fall up to 2.5 m past a segment end (clamped):
+  a polyline bend left one 4 m slab alone in each example's median (s 130 of `283512618`); (2) unnamed ways are no
+  longer paired (two freeway ramps by the Bay Bridge approach lost node `293625602`'s corners when one ramp end read as
+  a median); (3) each edge's two ends are also sampled for the fill only, so the median asphalt reaches the node;
+  (4) a wide median keeps its junction nose corner kerb (`isWideMedian`, corners.js); a narrow one still does not.
+  Narrow duals alone (rules 1-3, `MEDIAN_MAX` set below `MEDIAN_MIN`): 124 -> 125 edges, 5,984 -> 6,139 m.
+- **Median fill on the street's Y (it was y = 0 and never drawn):** `fillRoadJoins` took `groundY`'s fallback 0 for
+  every median vertex (the physics query pipeline is not built yet when it runs), so all 982 pre-G4 median triangles
+  lay ~3 m under the terrain. Now each quad corner carries the street's Y from streets.json, raised to the city ground
+  (city.js `ground.all`, rayed per collider) where that is higher; quads are cut into <= 4 m strips across, and each
+  corner is lifted by the largest terrain bulge over the triangles it belongs to + 1 cm (the 32 m median showed the
+  terrain through in a zigzag otherwise). Console: `[streets] median fill: 6506 triangles ... terrain - street y p01
+  -1.956 p50 0.031 p99 0.393 m, 12460 of 19170 vertices raised to the terrain, 348 with no ground within 2.5 m; terrain
+  over a flat triangle p50 0.000 p90 0.027 p99 0.119 max 0.239 m`. Drawing only, in the roads mesh (no draw call).
+- **Ped navmesh:** new rule `medianClear` (tools/navmesh.mjs): no walkable cell on median asphalt outside a crossing
+  corridor; tools/check re-judges sampled cells against it (`band.js inMedian`). Regenerated: regions **86,634 ->
+  85,478**, walkable **963,191 -> 945,253 m2**, walk-graph coverage **99.92 -> 99.86 %**.
+- **band-audit, before -> after.** The surface raster did not count the drawn median strips as asphalt, so a dual's
+  median band read as hex; it now does (`--no-median` gives the old reading). Same audit script on both builds:
+  | metric | before | after |
+  |---|---|---|
+  | `cornergap hexWithin1mOfLaneEdgeAtJunctions_m2` | 682 (810 old reading) | **670** (863 old reading) |
+  | `surface band.hex` | 9,907 (11,668 old) | **9,799** (16,978 old) |
+  | `surface bandAtJunctions.hex` | 2,079 | **2,025** |
+  | `hexwhere band.junction` / `band.midStreet` | 1,662 / 379 | **1,613 / 370** |
+  | `surface carriageway.hex` / deeper than 1 m | 3,073 / 1,898 | 3,073 / 1,898 |
+  | `dual innerEdges` / `innerEdgeLength_m` | 124 / 5,984 | **160 / 8,112** |
+  | `dual medianQuads` / `medianArea_m2` | 491 / 5,687 | **1,032 / 40,705** |
+  | `dual innerSlabPieces` / `medianHexAfter_m2` | 0 / 0 | 0 / 0 |
+  | `walk kerb samples` (median-side kerb lines dropped) | 48,309 | 47,416 (inBand 0.977, onRoad 0.016 both) |
+  The old-reading rise (810 -> 863, 11,668 -> 16,978) is the uncovered median band the strips now draw over.
+- **`node tools/check`: green before and after.** Kerbed corners **1,101 -> 1,104**; sidewalk pieces **30,367 ->
+  29,805**, slab **346,774 -> 340,665 m2** (slab floor lowered 345,000 -> 338,000: the 6,109 m2 are the median slabs);
+  dual edges 124 / 5,984 m -> **160 / 8,112 m**, median asphalt 5,687 -> 40,705 m2, none on a carriageway; joints
+  2,283 / 2,392 closed -> **2,246 / 2,297 (95 median sides skipped: they end with no sidewalk by design)**; turns
+  1,612 / 1,614 drivable (2 withheld) and 2,243 / 3,339 arcs >= 7 m unchanged; navmesh 86,634 -> 85,478 regions.
+- **Budget / self-test (cold `?test=1`, key 0):** after PASS x3: draws 278 / 294 / 281, triangles 677,285 /
+  729,004 / 700,964, 38 asset textures; before (same session) 284 / 281 / 289, 765,298 (that run FAILED
+  budget_triangles) / 693,590 / 715,023, 38. Spawn-view spread, not the medians (they are off screen there). No page
+  errors. `npm run build` OK.
+- **Shots (cold `?test=1`, scratch Playwright driver staging only through `window.__game`: founder teleport to the
+  median midpoint and a `testCam` 26 m up / 38 m back along the street, or straight down):**
+  `tools/shots/g4_{before,after}_{emb_mission,emb_howard,king}_{oblique,top}.png` (12 files). Before: lamps, kerbs,
+  bins and a kerbside row on both facing edges, pink terrain between. After: those are gone and the median is asphalt.
+  The pink barrier band in the Howard pair is the map-edge glow (bounds.js), present in both.
+- **Still open:** (a) a saw-tooth of terrain along the median's kerb lines where the GLB road ribbon's edge zigzags
+  inside RoadNet's carriageway edge (visible identically in `g4_before_emb_mission_top.png`; the facing slab used to
+  hide part of it); (b) a tapering terrain sliver along one King St half north-west of the example (in
+  `g4_after_king_oblique.png`): not traced yet; (c) the medians are now plain
+  asphalt: the real Embarcadero / King St medians carry light-rail track and platforms, which the map data here does
+  not describe; (d) 670 m2 of junction-edge hex remains citywide; (e) 348 median vertices found no ground within
+  2.5 m and stay on the street's Y.

@@ -176,14 +176,18 @@ for (const S of swSides) {
 }
 for (const [kind, h] of Object.entries(roadHits)) if (h.bad) fail(`${h.bad} of ${h.n} ${kind} sample points on a carriageway (worst ${h.worst.toFixed(3)} m at ${h.at})`);
 // the sidewalk is trimmed off other streets' lanes, not thrown away: was 339 200 m2 of slab with the old 0.3 m allowance
-if (swStats.slabM2 < 345000) fail(`only ${Math.round(swStats.slabM2)} m2 of sidewalk slab kept (expected ~350 000): trimming or the degree-2 joints regressed`);
+// (346 774 m2 before G4 took the facing slabs off the wide Embarcadero / King St medians: 340 665 m2 after)
+if (swStats.slabM2 < 338000) fail(`only ${Math.round(swStats.slabM2)} m2 of sidewalk slab kept (expected ~340 000): trimming or the degree-2 joints regressed`);
 // ...and where a street just continues as another edge (a degree-2 node), its sidewalk runs on to the node and meets the
 // next one (corners.js joinAt): was a 2 m notch of bare ground across the pavement at every one of 686 joints
 const { joinAt } = await import(path.join(ROOT, 'src/world/corners.js'));
-let joinN = 0, joinOpen = 0, joinAt0 = null;
+const { isInner: isInnerJ } = await import(path.join(ROOT, 'src/world/band.js'));
+let joinN = 0, joinOpen = 0, joinAt0 = null, joinMedian = 0;
 for (const S of swSides) for (const atFrom of [true, false]) {
   const j = joinAt(rnet, S.e, atFrom);
   if (!j || Math.abs(j.o.half - S.e.half) > 0.05) continue; // equal widths: the two slabs must meet edge to edge
+  // a dual carriageway's median side ends with no sidewalk by design (band.js dualInner): nothing to join there
+  if (isInnerJ(rnet, S.e, S.side, atFrom ? 2 : S.e.len - 2)) { joinMedian++; continue; }
   joinN++;
   const reach = S.runs.some((run) => (atFrom ? run[0].a.atSpan === 'start' : run[run.length - 1].b.atSpan === 'end'));
   if (!reach) { joinOpen++; joinAt0 ??= `${S.e.name || 'edge ' + S.e.id} ${atFrom ? 'from' : 'to'} end`; }
@@ -351,8 +355,9 @@ if (walkIn / walkN > 0.01) fail(`${(100 * walkIn / walkN).toFixed(1)} % of sidew
 
 // 4c. pedestrian NavMesh (public/assets/nav/ped-navmesh.json, made by tools/navmesh.mjs from the map data): every
 // 23rd region's cells, re-judged against today's map data with the rules recorded in the file: off carriageways by
-// the recorded margin (or inside a crossing corridor) and clear of building footprints. Catches a stale mesh (map
-// data or rules changed without regenerating it) and any carriageway or building leak.
+// the recorded margin (or inside a crossing corridor), clear of building footprints and off dual-carriageway medians
+// (band.js inMedian, outside crossings). Catches a stale mesh (map data or rules changed without regenerating it) and
+// any carriageway, building or median leak.
 const NAV = path.join(ROOT, 'public/assets/nav/ped-navmesh.json');
 let navInfo = 'NO ped navmesh';
 if (!fs.existsSync(NAV)) fail('public/assets/nav/ped-navmesh.json missing: run node tools/navmesh.mjs');
@@ -362,7 +367,8 @@ else {
   for (const e of paths.edges) if (e.footway === 'crossing' && e.polyline && e.polyline.length >= 2 && !e.indoor && !e.tunnel && !e.layer && !e.bridge) crossPolys.push(e.polyline.map((p) => ({ x: p[0], z: p[2] })));
   for (const e of fg.edges) if (e.crossing && e.len <= 35) crossPolys.push(e.pts);
   const nearCross = (x, z, r) => crossPolys.some((pts) => { for (let k = 0; k < pts.length - 1; k++) { const a = pts[k], b = pts[k + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1; const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2)); if (Math.hypot(a.x + dx * t - x, a.z + dz * t - z) <= r) return true; } return false; });
-  let navN = 0, navRoad = 0, navBld = 0;
+  let navN = 0, navRoad = 0, navBld = 0, navMed = 0;
+  const { inMedian } = await import(path.join(ROOT, 'src/world/band.js'));
   for (let r = 0; r < nm.rects.length; r += 4 * 23) {
     const [i, j, w, h] = nm.rects.slice(r, r + 4);
     for (let b = j; b < j + h; b += 3) for (let a = i; a < i + w; a += 3) {
@@ -370,8 +376,11 @@ else {
       navN++;
       if (rnet.rowClearance(x, z) < R.roadClear - 0.01 && !nearCross(x, z, R.crossHalf + 0.01)) navRoad++;
       if (rnet.insideBuilding(x, z, R.buildingPad - 0.01)) navBld++;
+      if (R.medianClear && inMedian(rnet, x, z) && !nearCross(x, z, R.crossHalf + 0.01)) navMed++;
     }
   }
+  if (!R.medianClear) fail('ped navmesh predates the median rule (rules.medianClear): run node tools/navmesh.mjs');
+  if (navMed) fail(`ped navmesh: ${navMed} of ${navN} sampled cells on a dual carriageway's median outside any crossing (stale: run node tools/navmesh.mjs)`);
   if (navRoad) fail(`ped navmesh: ${navRoad} of ${navN} sampled cells on a carriageway outside any crossing (stale: run node tools/navmesh.mjs)`);
   if (navBld) fail(`ped navmesh: ${navBld} of ${navN} sampled cells inside a building footprint (stale: run node tools/navmesh.mjs)`);
   if (nm.stats.footGraphCoverage < 0.9) fail(`ped navmesh covers only ${(100 * nm.stats.footGraphCoverage).toFixed(1)} % of the walk graph (expected >= 90 %)`);
@@ -392,4 +401,4 @@ for (const [f, s] of Object.entries(src)) {
 
 const ms = Date.now() - t0;
 if (fails.length) { for (const f of fails) console.error('CHECK FAIL ' + f); console.error(`${fails.length} failure(s) in ${ms} ms`); process.exit(1); }
-console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk pieces (${Math.round(swStats.slabM2)} m2) off every carriageway (${Object.values(roadHits).reduce((a, h) => a + h.n, 0)} samples, tolerance ${ROW_TOL} m), no slab under ${carPoses} lane poses, ${paintN} lane dividers between the lanes, ${dualEdges} dual-carriageway edges (${Math.round(dualM)} m) outside-only with ${Math.round(medArea)} m2 of median asphalt, ${junctionInfo}, ${joinN - joinOpen}/${joinN} sidewalk joints closed, walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${rnet.footprints.length} buildings set back (${rnet.setback.trimmed} trimmed, ${rnet.setback.dropped} dropped; walls >= ${wallWorst.toFixed(2)} m off the carriageway), ${navInfo} — ${ms} ms`);
+console.log(`check ok: ${nAssets} asset refs, streets ${sc.best}/${sc.total} connected, paths ${pc.best}/${pc.total}, spawn/VC/GPU clear of RoW, ${corners.length} kerbed corners + ${slabKept} sidewalk pieces (${Math.round(swStats.slabM2)} m2) off every carriageway (${Object.values(roadHits).reduce((a, h) => a + h.n, 0)} samples, tolerance ${ROW_TOL} m), no slab under ${carPoses} lane poses, ${paintN} lane dividers between the lanes, ${dualEdges} dual-carriageway edges (${Math.round(dualM)} m) outside-only with ${Math.round(medArea)} m2 of median asphalt, ${junctionInfo}, ${joinN - joinOpen}/${joinN} sidewalk joints closed (${joinMedian} median sides skipped), walk lines ${(100 * walkIn / walkN).toFixed(1)} % on road, ${rnet.footprints.length} buildings set back (${rnet.setback.trimmed} trimmed, ${rnet.setback.dropped} dropped; walls >= ${wallWorst.toFixed(2)} m off the carriageway), ${navInfo} — ${ms} ms`);

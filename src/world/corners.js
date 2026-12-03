@@ -3,7 +3,7 @@
 // node, by curves through the points where their kerb / outer / ramp lines meet. buildStreets raises a kerbed
 // corner slab on these curves.
 import { WALK_W } from './dims.js';
-import { isInner } from './band.js';
+import { isInner, isWideMedian } from './band.js';
 
 // The along-street span [s0, s1] that gets a sidewalk slab, or null: clipped at junction radii (the corner kerb takes
 // over there) and at dead ends, but run right to the node where the street just continues as another edge (a
@@ -367,7 +367,8 @@ export function cornerKerbs(net) {
       const nid = atFrom ? e.from : e.to;
       const d = atFrom ? { x: -a.dx, z: -a.dz } : { x: a.dx, z: a.dz }; // along the road, toward the node
       for (const side of [1, -1]) {
-        if (isInner(net, e, side, s)) continue; // dual carriageway: this edge faces its other half across the median
+        // dual carriageway: this edge faces its other half across the median; a wide median keeps its nose corner
+        if (isInner(net, e, side, s) && !isWideMedian(net, e, side, s)) continue;
         const nx = -a.dz * side, nz = a.dx * side; // outward normal for this side
         const at = (L) => ({ x: a.x + nx * L, z: a.z + nz * L, y: a.y });
         if (!ends.has(nid)) ends.set(nid, []);

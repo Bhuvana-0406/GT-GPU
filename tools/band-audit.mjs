@@ -7,7 +7,8 @@
 //   paint    lane divider lines vs the lane centres traffic drives (RoadNet.lanePose): offset error, paint under a car
 //   walk     walk-line points (FootGraph) by rowClearance: in the sidewalk band or not
 //   spots    named placements (spawn, opening view, HQ, release / chase spots) by rowClearance
-// Usage: node tools/band-audit.mjs [--old]   (--old re-measures the formulas the game used before the band module)
+// Usage: node tools/band-audit.mjs [--old] [--no-median]   (--old re-measures the formulas the game used before the band
+// module; --no-median leaves the dual medians' asphalt out of the surface raster, as it was read before G4)
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -24,6 +25,7 @@ const { FootGraph } = await import(path.join(ROOT, 'src/world/footgraph.js'));
 const band = await import(path.join(ROOT, 'src/world/band.js')).catch(() => null);
 const { ZONE, dualInner, isInner, medianStrips, laneLines } = band || {};
 const OLD = process.argv.includes('--old') || !band;
+const NO_MEDIAN = process.argv.includes('--no-median');
 // sections to run (default all): node tools/band-audit.mjs paint walk
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const want = (k) => !only.length || only.includes(k);
@@ -119,7 +121,9 @@ if (want('surface')) {
     for (let i = 0; i < cell / step; i++) for (let j = 0; j < cell / step; j++) {
       const x = cx + (i + 0.5) * step, z = cz + (j + 0.5) * step, rc = net.rowClearance(x, z);
       if (rc >= WALK_W) continue;
-      const kind = slab.hit(x, z) ? 'slab' : asphalt.hit(x, z) ? 'asphalt' : 'hex';
+      // the median strips are asphalt the game draws too (streetmesh.js fillRoadJoins appends them to the roads mesh);
+      // until G4 this raster left them out, so a dual's median band read as hex (--no-median: the old reading)
+      const kind = slab.hit(x, z) ? 'slab' : asphalt.hit(x, z) || (!NO_MEDIAN && asphaltWithMedian.hit(x, z)) ? 'asphalt' : 'hex';
       if (kind === 'hex') { const w = W[rc < 0 ? 'lane' : 'band'], k = where(x, z); w[k] = (w[k] || 0) + A2; }
       if (rc < 0) {
         S.lane[kind] += A2;

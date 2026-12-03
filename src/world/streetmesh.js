@@ -55,18 +55,18 @@ class TiledStrip {
 // (street centreline ground - street y: p10-p90 -0.003..+0.005 m, measured in game).
 const groundAt = (x, z, fallback) => groundY(x, z, 200) ?? fallback;
 
-// The surface actually there within 1 m of y, or null: ground = a list of the city's colliders (city.js ground.all:
-// terrain and roads; ground.roads: the road ribbon alone), rayed one by one, as each trimesh has its own BVH from
-// creation. Where a slab's back ramp or a corner's ramp meets the ground, and where the junction fill lies.
-function realGround(ground, x, z, y) {
+// The surface actually there within `win` m (default 1) of y, or null: ground = a list of the city's colliders (city.js
+// ground.all: terrain and roads; ground.roads: the road ribbon alone), rayed one by one, as each trimesh has its own
+// BVH from creation. Where a slab's back ramp or a corner's ramp meets the ground, and where the junction fill lies.
+function realGround(ground, x, z, y, win = 1) {
   if (!ground || !ground.length) return null;
   const r = phys.ray;
-  r.origin.x = x; r.origin.y = y + 1; r.origin.z = z;
+  r.origin.x = x; r.origin.y = y + win; r.origin.z = z;
   r.dir.x = 0; r.dir.y = -1; r.dir.z = 0;
   let best = null;
   for (const c of ground) {
-    const toi = c.castRay(r, 2, true);
-    if (toi >= 0 && (best === null || y + 1 - toi > best)) best = y + 1 - toi;
+    const toi = c.castRay(r, 2 * win, true);
+    if (toi >= 0 && (best === null || y + win - toi > best)) best = y + win - toi;
   }
   return best;
 }
@@ -219,8 +219,21 @@ export function fillRoadJoins(net, roads, cityGround = null) {
   const ribbon = cityGround && cityGround.roads; // city.js ground: the road ribbon's collider
   const tris = [...roadJoinFans(net), ...cornerFills(net, cornerKerbs(net).corners)];
   const nSolid = tris.length; // the fans and junction fills (not the medians below) are solid ground too
-  // the median of every dual carriageway: asphalt between the two kerb lines (band.js medianStrips), not hex ground
-  for (const q of medianStrips(net)) tris.push({ c: [q[0][0], 0, q[0][1]], a: q[1], b: q[2] }, { c: [q[0][0], 0, q[0][1]], a: q[2], b: q[3] });
+  // the median of every dual carriageway: asphalt between the two kerb lines (band.js medianStrips), not hex ground.
+  // Each corner carries its street's Y ([x, z, y]). Until G4 the medians took groundY's fallback, 0: the physics query
+  // pipeline is not built yet when this runs, so every median vertex lay at y = 0, under the city's terrain (~3 m up
+  // along The Embarcadero) and never drawn. Now: the street's Y, or the terrain where that stands higher (below).
+  // Each quad is cut into strips at most 4 m across, so a wide median (The Embarcadero's 32 m) follows the terrain
+  // under it instead of spanning it with one flat triangle the terrain's crown pokes through.
+  const terrain = cityGround && cityGround.all;
+  const lerp3 = (p, q, u) => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u];
+  for (const q of medianStrips(net)) {
+    const n = Math.max(1, Math.ceil(Math.max(Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]), Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) / 4));
+    for (let i = 0; i < n; i++) {
+      const a0 = lerp3(q[0], q[3], i / n), a1 = lerp3(q[0], q[3], (i + 1) / n), b0 = lerp3(q[1], q[2], i / n), b1 = lerp3(q[1], q[2], (i + 1) / n);
+      tris.push({ c: [a0[0], a0[2], a0[1]], a: b0, b: b1 }, { c: [a0[0], a0[2], a0[1]], a: b1, b: a1 });
+    }
+  }
   if (!tris.length || !roads) return 0;
   const g = roads.geometry;
   roads.updateWorldMatrix(true, false);
@@ -229,10 +242,39 @@ export function fillRoadJoins(net, roads, cityGround = null) {
   const add = new Float32Array(nv * 3), solid = new Float32Array(nSolid * 9);
   let o = 0;
   const gap = []; // fill height (street data) - the road ribbon it now lies on, per vertex (console line below)
+  const medGap = []; let medNoGround = 0; // median vertices: ground - street Y (within 2.5 m of it); no ground there
+  // Median vertex heights first: the city ground (city.js ground.all, rayed one collider at a time as realGround does:
+  // that needs no query pipeline) within 2.5 m of the street's Y; the fill lies on whichever is higher, so it does not
+  // sink below the street where the terrain dips. Between its corners a flat triangle still cuts under a terrain that
+  // bulges (the terrain showed through in a zigzag): each triangle's bulge is how far the terrain rises above it at
+  // its centre and edge midpoints, and every corner is raised by the largest bulge of the triangles it is a corner of
+  // (+1 cm; shared corners by position, so neighbouring triangles stay joined), capped at 25 cm.
+  const medY = new Map(), bulge = [], lifts = new Map(), vk = (x, z) => `${Math.round(x * 100)},${Math.round(z * 100)}`;
+  for (let k = nSolid; k < tris.length; k++) {
+    const t = tris[k], P = [[t.c[0], t.c[2], t.c[1]], t.a, t.b];
+    const ys = P.map(([x, z, fy]) => {
+      const sy = fy ?? t.c[1], tg = realGround(terrain, x, z, sy, 2.5);
+      if (tg === null) medNoGround++; else medGap.push(tg - sy);
+      return tg === null ? sy : Math.max(sy, tg);
+    });
+    medY.set(k, ys);
+    let b = 0;
+    for (const w of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]]) {
+      const x = w[0] * P[0][0] + w[1] * P[1][0] + w[2] * P[2][0], z = w[0] * P[0][1] + w[1] * P[1][1] + w[2] * P[2][1];
+      const py = w[0] * ys[0] + w[1] * ys[1] + w[2] * ys[2], tg = realGround(terrain, x, z, py, 2.5);
+      if (tg !== null) b = Math.max(b, tg - py);
+    }
+    bulge.push(b);
+    for (const [x, z] of P) lifts.set(vk(x, z), Math.max(lifts.get(vk(x, z)) || 0, Math.min(0.25, b + 0.01)));
+  }
+  bulge.sort((a, b) => a - b);
+  const bq = (f) => (bulge.length ? bulge[Math.min(bulge.length - 1, Math.floor(bulge.length * f))] : 0);
   for (let k = 0; k < tris.length; k++) {
     const t = tris[k];
+    let vi = 0;
     for (const [x, z] of [[t.c[0], t.c[2]], t.a, t.b]) {
-      let y = groundAt(x, z, t.c[1]);
+      let y = k >= nSolid ? medY.get(k)[vi] + lifts.get(vk(x, z)) : groundAt(x, z, t.c[1]);
+      vi++;
       if (k < nSolid) {
         // On the road ribbon: its height under the vertex, or at the nearest point of it within 1.5 m (rings 0.25 m
         // apart, 12 bearings): the ribbon stops 0.25-0.75 m short of the corner kerb, and there the fill bridges the
@@ -261,6 +303,11 @@ export function fillRoadJoins(net, roads, cityGround = null) {
     gap.sort((a, b) => a - b);
     const q = (f) => gap[Math.min(gap.length - 1, Math.floor(gap.length * f))].toFixed(3);
     console.info(`[streets] junction fill: ${nSolid} triangles solid, on the road ribbon (street y - ribbon p01 ${q(0.01)} p50 ${q(0.5)} p99 ${q(0.99)} m, ${gap.filter((d) => d > 0.05).length} of ${gap.length} vertices lowered > 5 cm, ${nSolid * 3 - gap.length} with no ribbon within 1.5 m)`);
+  }
+  if (medGap.length || medNoGround) {
+    medGap.sort((a, b) => a - b);
+    const q = (f) => (medGap.length ? medGap[Math.min(medGap.length - 1, Math.floor(medGap.length * f))].toFixed(3) : 'n/a');
+    console.info(`[streets] median fill: ${tris.length - nSolid} triangles on street y or the terrain above it (terrain - street y p01 ${q(0.01)} p50 ${q(0.5)} p99 ${q(0.99)} m, ${medGap.filter((d) => d > 0).length} of ${medGap.length} vertices raised to the terrain, ${medNoGround} with no ground within 2.5 m; terrain over a flat triangle p50 ${bq(0.5).toFixed(3)} p90 ${bq(0.9).toFixed(3)} p99 ${bq(0.99).toFixed(3)} max ${bq(1).toFixed(3)} m, corners lifted by it + 1 cm)`);
   }
   const grown = new THREE.BufferGeometry();
   for (const [name, attr] of Object.entries(g.attributes)) {
