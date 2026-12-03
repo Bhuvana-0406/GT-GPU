@@ -4,7 +4,7 @@
 // loaded, and the fallback when a mesh walk fails.
 import * as THREE from 'three';
 import { phys, G, groups, ALL, groundY, rayToi } from '../core/physics.js';
-import { Avatar, emoteClip } from '../entities/avatar.js';
+import { Avatar, emoteClip, atlasCrowdBodies } from '../entities/avatar.js';
 import { makeContactShadow } from '../entities/shadowblob.js';
 import { TUNE, TEST_MODE } from '../core/config.js';
 import { angDiff } from '../utils/math.js';
@@ -15,16 +15,21 @@ import { kerbStepMove, kerbEdgeHold, kerbVisY, kerbWatch, kerbVisWatch, kerbSumm
 
 export { FootGraph };
 
-// Street crowd bodies: 11 Rocketbox avatars (5 women, 6 men) from the asset pack, plus a clothing recolour per person
-// (crowdTint), so repeats don't read as the same person. Not the founder's body (male-adult-06) or the mission cast's
-// (missions.js CAST: business-male-01, male-adult-04, male-adult-07, business-female-01, female-adult-03), so story
-// characters keep looks of their own, and no uniforms (police, security, military, fire, pilot, medical) that would
-// read as characters too. The crowd used to cycle five bodies. Eleven is what the texture budget allows: each body
-// brings 2-4 textures and the self-test caps the scene at 60 (measured: the rest of the scene uses 28, these 11
-// bodies 28; 24 bodies took it to 90).
+// Street crowd bodies: 27 Rocketbox avatars (13 women, 14 men) from the asset pack, plus a clothing recolour per
+// person (crowdTint), so repeats don't read as the same person. Not the founder's body (male-adult-06) or the
+// mission cast's (missions.js CAST: business-male-01, male-adult-04, male-adult-07, business-female-01,
+// female-adult-03), so story characters keep looks of their own, and no uniforms (police, security, military, fire,
+// pilot, medical, construction) that would read as characters too. The crowd used to cycle five bodies, then eleven:
+// eleven was what the per-body texture budget allowed (each body brought 2-4 textures of its own; the self-test caps
+// the scene at 60). The crowd bodies' colour maps are now packed into a few shared atlas textures
+// (entities/avatarAtlas.js, Avatar atlasCrowdBodies), so the deck no longer costs textures per body.
 const PED_TYPES = [
-  'female-adult-04', 'female-adult-12', 'female-adult-13', 'business-female-03', 'sports-female-02',
-  'male-adult-12', 'male-adult-13', 'male-adult-15', 'business-male-05', 'delivery-male-01', 'sports-male-03',
+  'female-adult-01', 'female-adult-02', 'female-adult-04', 'female-adult-05', 'female-adult-06',
+  'female-adult-08', 'female-adult-12', 'female-adult-13', 'female-adult-15', 'female-adult-17',
+  'business-female-03', 'business-female-04', 'sports-female-02',
+  'male-adult-02', 'male-adult-05', 'male-adult-09', 'male-adult-11', 'male-adult-12',
+  'male-adult-13', 'male-adult-15', 'male-adult-16', 'male-adult-18', 'male-adult-20',
+  'business-male-05', 'business-male-06', 'delivery-male-01', 'sports-male-03',
 ];
 // A clothing colour for three in four people: any saturated non-skin clothing pixel is recoloured (Avatar tint, a
 // shader uniform: no extra textures or draws). Lime/yellow-green is the founder's hoodie, so it's never used.
@@ -508,7 +513,13 @@ export class Peds {
     // deal every body first and download their templates four at a time (1-2.6 MB each), then place people; half
     // of them near the spawn sidewalk
     const types = Array.from({ length: this.count }, () => this.deck.next());
+    const tLoad = performance.now();
     await preloadBodies([...types, ...this.loiterTypes()]);
+    const tAtlas = performance.now();
+    // one shared atlas for every crowd body's colour maps (avatar.js atlasCrowdBodies); the texture budget's
+    // per-body cost stops growing with the deck
+    const atlas = await atlasCrowdBodies(this.deck.types);
+    if (TEST_MODE) console.error('PEDATLAS ' + JSON.stringify({ ...atlas, bodies: this.deck.types.length, preloadMs: Math.round(tAtlas - tLoad), atlasMs: Math.round(performance.now() - tAtlas), t: Math.round(performance.now()) }));
     for (let i = 0; i < this.count; i++) {
       const hero = i < 12 && fwd;
       const sp = this.pickSpot(center, hero ? 7 : 4, hero ? 55 : TUNE.pedRing, false, hero ? fwd : null);

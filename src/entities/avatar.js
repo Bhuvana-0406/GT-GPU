@@ -6,6 +6,7 @@ import { loadGLTF } from '../core/assets.js';
 import { toonify } from '../core/toon.js';
 import { retargetFor } from './retarget.js';
 import { decimateSkinned } from '../core/decimate.js';
+import { AvatarAtlas, kindOfMaterial, remapUV } from './avatarAtlas.js';
 
 const templates = new Map();
 // bind-pose bounding sphere x this = the culling sphere of a crowd body (Avatar.create crowd)
@@ -79,6 +80,31 @@ function opacityMaterial(m) {
   const n = new THREE.MeshLambertMaterial({ name: m.name, map: m.map, color: 0xffffff, alphaTest: 0.5, side: THREE.DoubleSide, transparent: false });
   if (m.alphaMap) n.alphaMap = m.alphaMap;
   return toonify(n, { key: 'hair', rim: true });
+}
+
+// The crowd's shared atlas set (avatarAtlas.js). One per page: crowd bodies are the only ones packed into it.
+const crowdAtlas = new AvatarAtlas();
+let crowdAtlasBuilt = false;
+
+/**
+ * Packs the crowd bodies' colour maps into shared atlas textures and remaps their UVs (avatarAtlas.js). Runs once,
+ * after their templates have loaded and before any crowd Avatar.create. Returns { sheets, cells } for logging.
+ * Body maps keep 1024 px, head and hair 512 px; sources are released once copied, so the atlas costs far less GPU
+ * memory than the per-body maps it replaces.
+ */
+export async function atlasCrowdBodies(ids) {
+  if (crowdAtlasBuilt) return crowdAtlas.stats(); // UVs are already remapped: a second pass would remap them twice
+  // a body that failed to download is skipped here; the per-person create in fill (its own try/catch) skips it too
+  const tpls = (await Promise.all(ids.map((id) => loadTemplate(id).catch(() => null)))).filter(Boolean);
+  for (const tpl of tpls) tpl.root.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material) || !o.material.map) return;
+    const rect = crowdAtlas.pack(o.material.map, kindOfMaterial(o.material.name));
+    remapUV(o.geometry, rect);
+    o.material.map = crowdAtlas.textureOf(rect);
+  });
+  crowdAtlas.releaseSources();
+  crowdAtlasBuilt = true;
+  return crowdAtlas.stats();
 }
 
 async function loadTemplate(id) {

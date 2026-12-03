@@ -1786,3 +1786,44 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
 - Wayfinding: on a two-way street the driving route can still begin back behind the car (no U-turn penalty; it
   doesn't know which way the car faces); where no legal route exists (2 of 60 sampled trips: the target on a one-way
   only reachable against its arrows) it falls back to ignoring one-ways. The street label can hold the previous street for a few metres around a corner; exploration and trip stats reset on reload.
+
+## Street crowd: 27 bodies (was 11), all colour maps packed into 10 shared atlas sheets
+- **Deck:** `PED_TYPES` (systems/peds.js) went from 11 bodies to 27 (13 women, 14 men), all civilian adult/party/
+  business/sports/delivery looks from the Rocketbox pack. Still reserved and never dealt: the founder's body
+  `male-adult-06` and the mission cast's (`business-male-01`, `male-adult-04`, `male-adult-07`, `business-female-01`,
+  `female-adult-03`), and still no uniforms (police, security, military, fire, pilot, medical, construction; the chef
+  too) or bodies that carry a prop primitive (glasses, helmet, tools, weapons), so everyone costs 2-3 draw calls and
+  the per-person draw count did not move (every body is 2- or 3-primitive, like the old 11).
+  `crowdTint` is unchanged: three in four people still get a clothing recolour, lime/yellow-green still reserved for
+  the founder. Deck order/shuffling, sex-filtered dealing, loiterer idles (`LOITER_IDLES`), reskin and `variety()` are
+  untouched.
+- **Why an atlas (entities/avatarAtlas.js, `Avatar.atlasCrowdBodies`):** each Rocketbox body brought 2-3 2048x2048
+  colour maps of its own (body, head, alpha-tested hair), which is what capped the deck at 11 under the self-test's
+  60-texture cap (rest of the scene: 28). Crowd bodies' maps are now drawn once into 2048x2048 sheets of 512 px cells
+  (body map 1024 px = 2x2 cells, head 512, hair 512), each mesh's TEXCOORD_0 is remapped into its cell once at load,
+  and every crowd mesh samples one of 10 shared CanvasTextures. The source maps are released (decoded 2048x2048
+  bitmaps closed) once copied, so this also cuts the crowd's decoded texture memory from 71 maps (~1.2 GB decoded) to
+  10 sheets (~170 MB). No new maps, no per-object meshes, no new draws; the founder and cast keep their own maps.
+- **Budget ledger (spawn view, cold load, self-test key 0 after 14 s; 3 runs each; SELFTEST temporarily
+  `console.error` so the shot tool keeps the line, reverted):**
+  - main (d38137e): draws 264 / 283 / 279, triangles 610,488 / 645,119 / 648,148, asset textures 56.
+  - this branch (3 final-code runs): draws 273 / 283 / 269, triangles 663,800 / 615,326 / 644,085, asset textures 38
+    (28 scene + 10 atlas sheets). Caps 300 / 750k / 60: all PASS, as were the three runs before the last one-line
+    robustness fix (draws 267-286, triangles 586,773-683,909, textures 38).
+  - PEDVARIETY at spawn: main `{people 28, bodies 11, looks 25-27, inViewBodies 1-4, loadMs 1148-1299}`; branch
+    `{people 28, bodies 23-27, looks 27-28, inViewBodies 2-7 (varies with where the crowd stands), loadMs 2441-2690}`.
+  - PEDATLAS (new test-mode line): `{sheets 10, cells 152, bodies 27, preloadMs 921-1107, atlasMs 485-540}`.
+- **Load:** ped load (all bodies downloaded, retargeted, atlased and 28 people placed) went 1.15-1.30 s -> 2.44-2.69 s
+  on the loading screen, before the first frame (body preload ~0.9-1.1 s of it, atlas ~0.5 s). In-game frame timing is
+  unchanged (p95 16.8 ms, 1-3 hitches over the 18 s capture, same as main). A 21-body deck measured 2.15-2.33 s; the
+  6 extra bodies are kept because the spawn crowd is 28 people and 27 bodies leaves at most one repeat. The texture
+  cap would allow ~35 bodies; load time, not textures, is the binding limit now.
+- **Proofs:** `node tools/check`: only the pre-existing `real-world name "slack"` failure in the user's chatter line.
+  `npm run build` OK. NAVPROOF (key .): offMesh 0, inBuilding 0 (111 samples). Idle audit (key 9, 59.4 s): crashes 0,
+  pedStuckOver3s 0, pedRoadStillSamples 0. An earlier 60 s audit run saw one pedStuck (t=4.2 s); it did not reproduce
+  (another run 0, final run 0), and a main-build audit also produced one pedStuck at t=52 s, so it is not this change.
+  Visual: `tools/shots/final3.png` (spawn) and the same walk on main vs this branch, ~2-7 distinct in-view bodies with
+  distinct clothes/hair/faces, atlas texture detail checked at 1-6 m (plaid, denim, faces, hair cards all intact).
+- **Gaps:** 18 further civilian bodies exist (e.g. female-adult-07/09/11/14, party-01/02, male-adult-01/03/08/10/14/17,
+  business-male-02/03/04/07, sports-male-02/04, wood-male-01, gardener-male-01) and would fit the texture cap, but each
+  adds ~45 ms of preload + ~20 ms of atlas time and the 28-person spawn crowd is already one body per person.
