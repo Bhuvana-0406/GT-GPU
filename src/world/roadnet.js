@@ -73,7 +73,7 @@ export class RoadNet {
       }
       // A short unnamed/service connector with no plausible drivable slope is map noise, not a road to invent.
       if (over && short && !e.name) { this.gradeStats.dropped++; continue; }
-      const edge = { id: this.edges.length, from: e.from, to: e.to, oneway: !!e.oneway, width, half: width / 2, lanes: nl, pts, name: e.name || '', cls: e.class, len: 0 };
+      const edge = { id: this.edges.length, from: e.from, to: e.to, oneway: !!e.oneway, width, half: width / 2, lanes: nl, pts, name: e.name || '', cls: e.class, osm: e.osm_way, len: 0 };
       // cumulative length
       let L = 0; edge.cum = [0];
       for (let i = 1; i < pts.length; i++) { L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); edge.cum.push(L); }

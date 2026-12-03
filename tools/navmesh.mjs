@@ -37,8 +37,12 @@ const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
 const net = new RoadNet(streets, footprintsFrom(buildings, hash01));
 const fg = new FootGraph(paths, net);
 
-export const RULES = { cell: 1, roadClear: 0.3, buildingPad: 0.3, crossHalf: 1.2, bandMax: 20, footNear: 3, minRegion: 300, maxRect: 24 };
+export const RULES = { cell: 1, roadClear: 0.3, buildingPad: 0.3, crossHalf: 1.2, bandMax: 20, footNear: 3, minRegion: 300, maxRect: 24, medianClear: 1 };
 const R = RULES;
+// The median of a divided street (band.js medianStrips: the asphalt between its two halves' kerb lines) is part of
+// the carriageway corridor, not a pavement: no walking there outside a crossing corridor (medianClear).
+const { inMedian: inMedianOf } = await import(path.join(ROOT, 'src/world/band.js'));
+const inMedian = (x, z) => inMedianOf(net, x, z);
 
 // grid over the streets' extent plus a margin
 let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -81,6 +85,7 @@ for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
   const rc = net.rowClearance(x, z);
   const ok = cross[k] || (rc >= R.roadClear && (rc <= R.bandMax || foot[k]));
   if (!ok || net.insideBuilding(x, z, R.buildingPad)) continue;
+  if (!cross[k] && inMedian(x, z)) continue;
   // the cell's corners too: walkers' paths run straight between mesh corners, so a corner poking into a building
   // (or, outside a crossing, onto the road) would let a path clip it
   const h = R.cell / 2;
