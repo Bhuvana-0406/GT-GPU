@@ -391,9 +391,14 @@ export function cornerKerbs(net) {
     for (let i = 0; i < sorted.length; i++) {
       const p = sorted[i], q = sorted[(i + 1) % sorted.length];
       if (p.e === q.e) continue;
-      // a street meeting itself (a fork where one way splits in two, or the two halves of a divided street) has no
-      // street corner between its own carriageways: a raised triangle there is what a car turning across the fork hits
-      if (p.e.name && p.e.name === q.e.name && Math.abs(p.e.half - q.e.half) < 0.05) continue;
+      // A fork where one way splits in two, or the two halves of a divided street, has no street corner between its
+      // own carriageways: a raised triangle there is what a car turning across the fork hits. A same-name THROUGH
+      // continuation at a degree-3 junction is different: its outside kerbs still need the ordinary corner and fill.
+      // Both end directions point toward the node, so an entering / leaving through pair has end directions opposed
+      // within ~45 deg of straight (dot < -0.7); a divided street's U-shaped nose has parallel ones.
+      const enterLeave = (p.e.to === nid && q.e.from === nid) || (q.e.to === nid && p.e.from === nid);
+      const through = enterLeave && p.d.x * q.d.x + p.d.z * q.d.z < -0.7;
+      if (!through && p.e.name && p.e.name === q.e.name && Math.abs(p.e.half - q.e.half) < 0.05) continue;
       let span = ang(q) - ang(p); if (span <= 0) span += Math.PI * 2;
       if (span > Math.PI * 1.6) { skipped++; continue; }
       const kc = meet(p.kerb, p.d, q.kerb, q.d);
