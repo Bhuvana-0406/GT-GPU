@@ -1903,3 +1903,22 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   and bone targets), 0 stock PBR, tyre gap 0.001 m, body floor 0.006 m, 0 dead bodies. `node tools/check` and
   `node tools/band-audit.mjs` pass. The additional near/far pools leave only 7 draw calls of spawn headroom in that
   view; a future BatchedMesh consolidation would create more headroom without reducing asset detail.
+
+## Follow-up: no furniture LOD pop; road-grade guard; cold-load intro; patrol collisions
+- **Furniture:** the 45 m near/far swap made benches visibly change shape on approach. The baked pack models now draw
+  throughout their existing stream radii; the far kit pools are removed. Settled spawn after: 280 draws, 747,274
+  triangles, 38 asset textures, self-test clean. This is only 2,726 triangles under the 750k ceiling, so adding more
+  near furniture density needs a fresh budget pass.
+- **Road grades:** raw map audit of 4,926 segments: 4,767 below 10 %, 119 at 10-20 %, 25 at 20-30 %, and 18 above
+  30 %. Worst: unnamed service stubs at (-710.63,-420.16), 87.0 % and (-710.42,-418.94), 82.4 %; then 1st Street
+  service pieces 56.4/53.2 %. None belongs to the drivable class set. RoadNet now clamps any future drivable segment
+  above 28 %, or drops a short (<25 m) unnamed over-grade connector; tools/check fails on any built segment above the
+  limit. Current map: 0 clamped, 0 dropped, 0 over 28 %. Ribbons/corners/junctions all consume that cleaned graph.
+- **Intro (`systems/intro.js`, player page only):** 10.4 s eased overview -> 2nd St/GPU pallet -> brief GPU hold ->
+  founder's existing spawn/chase pose. HUD and player input stay out until handoff; any key/click/Esc skips. Test mode
+  bypasses it. Captures `intro_gpu.png`, `intro_hold.png`, `intro_handoff.png`; keyboard skip returned `active:false`,
+  HUD opacity 1, no page errors. The requested loading-page artwork is not yet a project file, so it is not wired.
+- **Police patrol impacts:** a player-driven car colliding with a `kind=police, role=traffic` sedan at >=3.5 m/s
+  closing speed calls the existing `Heat.add(1.5)` and `Heat.adopt(patrol)`, giving that car the existing light bar
+  and chase state. Parking nudges, ordinary traffic, props and existing pursuers do not trigger it. No new meter or
+  textures. Code/build/check verified; an end-to-end patrol collision -> LOS escape has not yet been driven.

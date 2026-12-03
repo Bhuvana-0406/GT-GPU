@@ -8,6 +8,7 @@ import { cornerKerbs, cornerFills } from './corners.js';
 export { CURB, WALK_W };
 const DRIVABLE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
 const LANE_W = 3.3;
+export const MAX_GRADE = 0.28;
 /** Smallest junction-curve radius traffic is given where the box allows (m): a car's steering lock is ~5 m. */
 export const TURN_R = 7;
 /** How far a junction curve may start before the lane entry point / end past the exit point (m). */
@@ -52,6 +53,7 @@ export class RoadNet {
     this.edges = [];
     this.adj = new Map();
     const deg = new Map();
+    this.gradeStats = { clamped: 0, dropped: 0 };
     for (const e of streets.edges) {
       if (!DRIVABLE.has(e.class)) continue;
       if (e.tunnel || e.layer || e.bridge || e.access === false || e.access === 'private') continue;
@@ -59,6 +61,18 @@ export class RoadNet {
       const width = e.width_m || 8;
       const nl = Math.max(1, e.lanes || Math.round(width / LANE_W));
       const pts = e.polyline.map((p) => ({ x: p[0], y: p[1], z: p[2] }));
+      let over = false;
+      const total = pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) : 0, 0), short = total < 25;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i], horizontal = Math.hypot(b.x - a.x, b.z - a.z);
+        if (Math.abs(b.y - a.y) > horizontal * MAX_GRADE) {
+          over = true;
+          b.y = a.y + Math.sign(b.y - a.y) * horizontal * MAX_GRADE;
+          this.gradeStats.clamped++;
+        }
+      }
+      // A short unnamed/service connector with no plausible drivable slope is map noise, not a road to invent.
+      if (over && short && !e.name) { this.gradeStats.dropped++; continue; }
       const edge = { id: this.edges.length, from: e.from, to: e.to, oneway: !!e.oneway, width, half: width / 2, lanes: nl, pts, name: e.name || '', cls: e.class, len: 0 };
       // cumulative length
       let L = 0; edge.cum = [0];

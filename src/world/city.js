@@ -107,6 +107,14 @@ export async function buildCity(scene) {
   });
   water.receiveShadow = true;
 
+  // The imported Bay tile ends at +/-792 m, well before the landmark bridge towers. Continue the
+  // same water beyond the playable map so distant foundations meet the sea, not the sky background.
+  const farWater = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), water.material);
+  farWater.name = 'bayFar';
+  farWater.rotation.x = -Math.PI / 2;
+  farWater.position.y = -0.04; // below the detailed tile: no coplanar overlap or z-fighting
+  scene.add(farWater);
+
   for (const name of Object.keys(meshes)) {
     if (name.startsWith('walls_') || name.startsWith('roofs_')) {
       const m = meshes[name];

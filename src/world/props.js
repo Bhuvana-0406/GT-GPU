@@ -18,7 +18,6 @@ import { bakeStreetFurniture } from './packprops.js';
 const RADIUS = 190;
 const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7, busstop: 0.55, mailbox: 0.55 };
 const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 0, palm: 0, bush: 0, flowers: 0, lawn: 0, busstop: 30, mailbox: 60 };
-const PACK_NEAR_D = 45;
 // drawn by the one greenery BatchedMesh (all tree species, lawn beds, shrubs, flower beds), not an InstancedMesh each
 const GREEN = new Set(['tree', 'palm', 'lawn', 'bush', 'flowers']);
 // kit pieces with a front / long axis: local x runs along the street, local -z faces the road at yaw = faceRoad
@@ -304,12 +303,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     im.frustumCulled = false;
     im.count = 0;
     scene.add(im);
-    let farIm = null;
-    if (pack.geos[k]) {
-      farIm = new THREE.InstancedMesh(kit[k], mat, Math.min(MAX[k], list.length));
-      farIm.receiveShadow = true; farIm.frustumCulled = false; farIm.count = 0; scene.add(farIm);
-    }
-    meshes[k] = { im, farIm, list };
+    meshes[k] = { im, list };
   }
   // All greenery in one BatchedMesh: eight tree species, the far-LOD tree, lawn beds, shrubs and flower beds are one
   // draw call (plus one in the shadow pass), where the old tree + palm InstancedMeshes cost four and one per species
@@ -417,7 +411,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     if (it.tilt) _q.premultiply(it.tilt);
     _s.setScalar(it.s);
     _p.set(it.x, it.y, it.z);
-    const im = it._far ? m.farIm : m.im;
+    const im = m.im;
     im.setMatrixAt(it._ii, _m.compose(_p, _q, _s));
     dirty.add(im);
   };
@@ -438,8 +432,8 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   function stream(center, force = false) {
     if (!force && lastC && Math.hypot(center.x - lastC.x, center.z - lastC.z) < 60) return;
     lastC = { x: center.x, z: center.z };
-    for (const [k, { im, farIm, list }] of Object.entries(meshes)) {
-      let n = 0, nf = 0;
+    for (const [k, { im, list }] of Object.entries(meshes)) {
+      let n = 0;
       const rad = RADIUS * (KIND_R[k] || 1);
       const items = list.filter((it) => {
         it._ii = -1;
@@ -448,27 +442,23 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         return near;
       }).sort((a, b) => Math.hypot(a.x - center.x, a.z - center.z) - Math.hypot(b.x - center.x, b.z - center.z));
       for (const it of items) {
-        const d = Math.hypot(it.x - center.x, it.z - center.z), far = farIm && d > PACK_NEAR_D;
-        const target = far ? farIm : im, slot = far ? nf : n;
-        if (slot >= target.instanceMatrix.count) continue;
+        if (n >= im.instanceMatrix.count) break;
         _q.setFromAxisAngle(UP, it.yaw);
         if (it.tilt) _q.premultiply(it.tilt);
         if (k === 'awning') _s.set(it.s, 1, 1); else _s.setScalar(it.s);
         _p.set(it.x, it.y, it.z);
         _m.compose(_p, _q, _s);
-        target.setMatrixAt(slot, _m);
-        it._ii = slot; it._far = !!far;
+        im.setMatrixAt(n, _m);
+        it._ii = n;
         _c.set(it.col || 0xffffff);
-        if (k === 'awning' || it.col) target.setColorAt(slot, _c);
-        if (far) nf++; else n++;
+        if (k === 'awning' || it.col) im.setColorAt(n, _c);
+        n++;
       }
-      for (const target of farIm ? [im, farIm] : [im]) {
-        target.count = target === farIm ? nf : n;
-        target.instanceMatrix.needsUpdate = true;
-        if (target.instanceColor) target.instanceColor.needsUpdate = true;
-        target.computeBoundingSphere();
-      }
-      visible.counts[k] = n + nf;
+      im.count = n;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      visible.counts[k] = n;
     }
     {
       const tr = RADIUS * KIND_R.tree, sr = RADIUS * KIND_R.bush, lr = RADIUS * KIND_R.lawn;
@@ -504,5 +494,5 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     signLayer.build(near);
     visible.counts.signs = near.length;
   }
-  return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats };
+  return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats, kit }; // kit: test-page pack-vs-kit comparisons
 }

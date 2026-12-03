@@ -144,6 +144,12 @@ export class Missions {
   onCollision(a, b, force) {
     // player car rams the courier
     const pc = this.g.player.car;
+    const patrol = a?.kind === 'police' && a.role === 'traffic' ? a : b?.kind === 'police' && b.role === 'traffic' ? b : null;
+    if (pc && patrol && (a === pc || b === pc) && force >= 3.5) {
+      this.g.heat.add(1.5);
+      this.g.heat.adopt(patrol);
+      this.g.events.emit('toast', 'POLICE ALERTED', 'Break line of sight and lose the heat');
+    }
     if (this.step === 'ram' && this.courier && pc && ((a === pc && b === this.courier) || (b === pc && a === this.courier)) && this.ramCool <= 0 && force > 0) {
       this.rams++; this.ramCool = 0.8;
       this.g.events.emit('ram', this.rams);

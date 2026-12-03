@@ -41,6 +41,7 @@ import { wireFeedback } from './systems/feedback.js';
 import { buildCableCar } from './world/cablecar.js';
 import { buildMicromobility } from './world/micromobility.js';
 import { Ride } from './systems/ride.js';
+import { Intro } from './systems/intro.js';
 
 const { renderer, camera, scene, composer } = createRenderer();
 initInput(renderer.domElement);
@@ -117,6 +118,8 @@ if (TEST_MODE) { // ride proof lines: where it started and ended, how far, how f
   });
 }
 game.hud = new HUD();
+const intro = TEST_MODE ? null : new Intro(game, gpuSpot);
+game.intro = intro;
 game.minimap = new Minimap(game.hud.mctx, net, city.footprints, city.meshes.terrain);
 game.fx = new FX(scene);
 game.halos = lampHalos(scene, props.lampList);
@@ -226,9 +229,9 @@ renderer.setAnimationLoop(() => {
   let gdt = dt;
   if (game.hitstop > 0) { game.hitstop -= dt; gdt = 0; }
   TOON.uTime.value += dt;
-  game.player.frame();
+  if (!intro?.active) game.player.frame();
   stepPhysics(gdt, (h) => {
-    const ov = game.player.fixedUpdate(h);
+    const ov = intro?.active ? { x: 0, y: 0 } : game.player.fixedUpdate(h);
     founder.fixedUpdate(h, rig.yaw, game.mode === 'talk' ? { x: 0, y: 0 } : ov);
     game.peds.fixedUpdate(h);
     // soft contact between people on foot: nobody is an immovable post (see Peds.crowd)
@@ -265,6 +268,7 @@ renderer.setAnimationLoop(() => {
   // riding a bike/scooter: the chase cam settles behind it as it does behind a car
   const ride = game.ride.item && game.mode !== 'talk' ? game.ride : null;
   rig.update(dt, focus, { mode: ride ? 'drive' : game.mode, heading: car ? car.heading() : ride ? ride.yaw : 0, speed: car ? Math.abs(car.speed) : ride ? Math.abs(ride.speed) : 0, other: talkNpc });
+  intro?.update(dt);
   game.chaseBot?.watchCam(camera); // test only: a fixed camera over the junction (keys H / U)
   game.testCam?.(camera); // test only: car close-up camera (key ])
   camera.updateMatrixWorld();

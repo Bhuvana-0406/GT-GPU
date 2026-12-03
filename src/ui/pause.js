@@ -52,13 +52,13 @@ export class PauseMenu {
     this.unlockedAt = -Infinity;
     addEventListener('keydown', (e) => {
       this.started = true;
-      if (e.code !== 'Escape' || e.repeat) return;
+      if (e.code !== 'Escape' || e.repeat || this.g.intro?.active) return;
       if (performance.now() - this.unlockedAt < 250) return;
       this.set(!this.paused);
     });
     addEventListener('pointerdown', () => { this.started = true; });
     document.addEventListener('pointerlockchange', () => {
-      if (!document.pointerLockElement) { this.unlockedAt = performance.now(); this.set(true); }
+      if (!document.pointerLockElement && !this.g.intro?.active) { this.unlockedAt = performance.now(); this.set(true); }
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.set(true); });
     addEventListener('blur', () => { if (this.started) this.set(true); });

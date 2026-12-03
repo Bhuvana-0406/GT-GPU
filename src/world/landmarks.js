@@ -29,11 +29,14 @@ export function buildLandmarks(scene) {
   put(new THREE.BoxGeometry(24, 2.4, L), L / 2, 0, deckY);
   put(new THREE.BoxGeometry(25, 0.8, L), L / 2, 0, deckY - 2);
   const towers = [380, 980];
-  const towerH = 150;
+  const towerH = 150, waterFooting = -8;
   for (const t of towers) {
-    for (const s of [-11, 11]) put(new THREE.BoxGeometry(4, towerH, 5), t, s, towerH / 2);
+    // Continue the legs below the Bay surface: stopping both legs and their caisson at y=0 makes
+    // the whole tower read as a model hovering over the water rather than a founded structure.
+    const legH = towerH - waterFooting;
+    for (const s of [-11, 11]) put(new THREE.BoxGeometry(4, legH, 5), t, s, waterFooting + legH / 2);
     for (const y of [deckY + 18, 80, 118, towerH - 4]) put(new THREE.BoxGeometry(26, 4, 3.5), t, 0, y);
-    put(new THREE.BoxGeometry(30, 6, 30), t, 0, 3);
+    put(new THREE.BoxGeometry(30, 10, 30), t, 0, -2); // submerged caisson, with 3 m still above the water
   }
   // main cables: catenary between anchors and tower tops, suspenders down to the deck
   const anchor = [[0, deckY + 4], [towers[0], towerH], [towers[1], towerH], [L, deckY + 4]];
