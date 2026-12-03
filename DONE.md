@@ -2060,3 +2060,13 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   textures. After, 3 runs: PASS, 282 / 291 / 286 draws, 718,943 / 724,866 / 719,616 tris, 38 textures; >=25,134 tris
   headroom to 750k, no page errors. Draw/triangle variation includes normal traffic/crowd noise; the change adds no draws
   or textures.
+
+## Wave merge (layout + USDCraft Lane A + tree LOD), 2026-12-03
+- **Merged on `main`:** `fix/layout-embarcadero` (`41084a3`) -> `fix/usdc-lane-a` (`955ad4f`) -> `fix/tree-lod-pop`
+  (`fbb089d`), merge commits `e9dacaf`, `51b29d5`, `4b27459`. DONE.md conflicts kept all three sections.
+- **Combined verification after the last merge:** `npm run build` OK; `node tools/check` OK (1,101 kerbed corners,
+  30,367 sidewalk pieces, 124 dual edges, 1,612/1,614 offered turns); `band-audit` `hexWithin1mOfLaneEdgeAtJunctions`
+  **2,440 -> 810 m2**, all band hex **17,655 -> 11,668 m2**, carriageway hex **3,075 -> 3,073 m2**, dual inner slab
+  **0 m2**; cold key 0 `ok:true`, 59.9 fps, no page errors, 38 asset textures (shot `wave_final_key0.png`).
+- **Still open:** 810 m2 junction-edge hex citywide; G4 wide same-name medians (Embarcadero 32.3 / 25.9 m gaps, King
+  16.0 m) need a navmesh-aware slab pass; towerlight blocked on real construction/event data; Lane B/C untouched.
