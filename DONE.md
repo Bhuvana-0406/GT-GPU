@@ -2008,3 +2008,16 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   at the settled spawn: SELFTEST PASS each, 279 / 285 / 292 draw calls, 727,434 / 693,474 / 710,529 triangles,
   38 / 38 / 37 asset textures, no page errors; median fps 59.9 / 30.0 / 59.9 (the 30 run was a one-off, not
   reproduced). Spawn draws now reach 292 of 300.
+
+## Deciduous tree LOD hysteresis
+- **Greenery stream (`src/world/props.js`):** oak/sycamore/elm now keep `it._far` across restreams. Near -> far only beyond
+  70 m; far -> near only inside 55 m; between those distances the previous geometry stays. A newly streamed tree in the
+  band starts near. Other species, caps, sorting, placement, kit geometry and triangle accounting are unchanged.
+- **Measured path:** a 113 m out-and-back sprint through the old 60 m ring logged near -> far starting at 70.5 m and
+  far -> near at 54.3 m; 1 near + 3 far trees held state in the band outbound, then 2 near + 4 far on return. No species
+  snap between thresholds in `treelod_01_before.png`, `treelod_02_oldring.png`, `treelod_03_outbound.png`,
+  `treelod_04_return_oldring.png`, `treelod_05_return.png`.
+- **Verified:** `npm run build`, `node tools/check` OK. Cold key 0 before: PASS, 292 draws / 679,672 tris / 38 asset
+  textures. After, 3 runs: PASS, 282 / 291 / 286 draws, 718,943 / 724,866 / 719,616 tris, 38 textures; >=25,134 tris
+  headroom to 750k, no page errors. Draw/triangle variation includes normal traffic/crowd noise; the change adds no draws
+  or textures.
