@@ -99,7 +99,7 @@ for (const [k, [x, z]] of Object.entries(place)) {
 // and samples every corner cell on a 6 x 6 grid, denser than the game's own build-time test.
 const { RoadNet } = await import(path.join(ROOT, 'src/world/roadnet.js'));
 const { cornerKerbs, quadOnRoad, sidewalkPieces, offPt, lerpSt, ROW_TOL } = await import(path.join(ROOT, 'src/world/corners.js'));
-const { WALK_W } = await import(path.join(ROOT, 'src/world/roadnet.js'));
+const { WALK_W, TURN_R } = await import(path.join(ROOT, 'src/world/roadnet.js'));
 // with the building footprints, as the game builds it: RoadNet fits street widths between the buildings
 const { footprintsFrom } = await import(path.join(ROOT, 'src/world/setback.js'));
 const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
@@ -277,11 +277,11 @@ if (medOnRoad) fail(`${medOnRoad} median asphalt pieces lie on a carriageway (fi
 // 4a3. junction throats (the car path through every junction): a lane-to-lane turn the street graph offers (nextEdge
 // uses RoadNet.exits) must be drivable without a wheel riding the raised sidewalk. Was: 63 of 3,168 exit pairs had a
 // lane join across a corner kerb (forks of one street, one-lane ramps, divided-street noses); those turns are no
-// longer offered. Here every offered turn is re-sampled against the built slab / corner polygons, independent of
-// RoadNet.turnClear's own clearance rule.
+// longer offered. Here every offered turn's curve (all of them, straight joins too) is re-sampled against the built
+// slab / corner polygons, independent of RoadNet.turnClear's own clearance rule (RoadNet.onAsphalt).
 {
   const { exits } = rnet;
-  let offeredN = 0, offeredBad = 0, droppedN = 0, badAt2 = null;
+  let offeredN = 0, offeredBad = 0, droppedN = 0, badAt2 = null, arcN = 0, arcFull = 0;
   for (const [nid, R] of rnet.nodeR) {
     if (!R) continue;
     const list = rnet.adj.get(nid) || [];
@@ -297,23 +297,20 @@ if (medOnRoad) fail(`${medOnRoad} median asphalt pieces lie on a carriageway (fi
         if ((dirA > 0 ? ea.to : ea.from) !== nid) continue;
         for (const dirB of eb.oneway ? [eb.from === nid ? 1 : -1] : [1, -1]) {
           if ((dirB > 0 ? eb.from : eb.to) !== nid) continue;
+          // the curve traffic drives (RoadNet.turnCurve, shared with LaneAI.buildPath and turnClear), densified to
+          // <= 0.4 m and sampled at the wheel track
           for (let ka = 0; ka < rnet.lanesFor(ea, dirA) && !bad; ka++) {
-            const pa = rnet.lanePose(ea, dirA, ka, Math.max(0.5, ea.len - Math.min(Math.max(3, R), ea.len * 0.45)), {});
             for (let kb = 0; kb < rnet.lanesFor(eb, dirB) && !bad; kb++) {
-              const pb = rnet.lanePose(eb, dirB, Math.min(kb, rnet.lanesFor(eb, dirB) - 1), Math.min(Math.max(3, R), eb.len * 0.45), {});
-              const den = pa.fx * pb.fz - pa.fz * pb.fx;
-              if (Math.abs(den) < 0.08) continue;
-              const t = ((pb.x - pa.x) * pb.fz - (pb.z - pa.z) * pb.fx) / den, u = ((pb.x - pa.x) * pa.fz - (pb.z - pa.z) * pa.fx) / den;
-              if (!(t > 0 && u > 0 && t < 30 && u < 30)) continue;
-              const cx2 = pa.x + pa.fx * t, cz2 = pa.z + pa.fz * t;
-              for (let q = 1; q < 20 && !bad; q++) {
-                const sv = q / 20, w = 1 - sv;
-                const x = w * w * pa.x + 2 * w * sv * cx2 + sv * sv * pb.x, z = w * w * pa.z + 2 * w * sv * cz2 + sv * sv * pb.z;
-                let tx = 2 * w * (cx2 - pa.x) + 2 * sv * (pb.x - cx2), tz = 2 * w * (cz2 - pa.z) + 2 * sv * (pb.z - cz2);
-                const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-                for (const off of [-0.95, 0, 0.95]) {
-                  const X = x - tz * off, Z = z + tx * off;
-                  if ((slabGrid.get(gk(X, Z)) || []).some((qq) => inQuad(X, Z, qq))) { bad = true; break; }
+              const cv = rnet.turnCurve(ea, dirA, ka, eb, dirB, kb);
+              if (cv.r) { arcN++; if (cv.r >= TURN_R - 1e-6) arcFull++; }
+              for (let q = 0; q < cv.pts.length - 1 && !bad; q++) {
+                const a = cv.pts[q], b = cv.pts[q + 1], m = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.4));
+                for (let j = 0; j < m && !bad; j++) {
+                  const x = a.x + ((b.x - a.x) * j) / m, z = a.z + ((b.z - a.z) * j) / m, tx = a.tx + ((b.tx - a.tx) * j) / m, tz = a.tz + ((b.tz - a.tz) * j) / m;
+                  for (const off of [-0.95, 0, 0.95]) {
+                    const X = x - tz * off, Z = z + tx * off;
+                    if ((slabGrid.get(gk(X, Z)) || []).some((qq) => inQuad(X, Z, qq))) { bad = true; break; }
+                  }
                 }
               }
             }
@@ -325,8 +322,13 @@ if (medOnRoad) fail(`${medOnRoad} median asphalt pieces lie on a carriageway (fi
     }
   }
   if (offeredBad) fail(`${offeredBad} of ${offeredN} junction turns the street graph offers ride the raised sidewalk (first: ${badAt2})`);
-  if (droppedN < 20 || droppedN > 150) fail(`${droppedN} junction turns withheld as undrivable (expected ~46: the throat check regressed)`);
-  junctionInfo = `${offeredN} drivable junction turns of ${offeredN + droppedN} (${droppedN} withheld)`;
+  // The join used to be a chord for 988 of 1,009 turning lane pairs (a sign error in its corner test), which this
+  // check and turnClear skipped; 46 turns were withheld for the odd geometry the broken test let through. With real
+  // arcs only ~2 turns leave the asphalt. Many more withheld = the curve or onAsphalt regressed; few arcs at TURN_R =
+  // right turns back to curves tighter than a car's lock.
+  if (droppedN > 20) fail(`${droppedN} junction turns withheld as undrivable (expected ~2: the junction curve regressed)`);
+  if (arcFull < arcN * 0.6) fail(`only ${arcFull} of ${arcN} junction arcs reach ${TURN_R} m (expected ~70 %): the junction curve regressed`);
+  junctionInfo = `${offeredN} drivable junction turns of ${offeredN + droppedN} (${droppedN} withheld; ${arcFull} of ${arcN} lane-pair arcs at >= ${TURN_R} m)`;
 }
 
 // 4b. pedestrian walk lines (the game's own FootGraph): sidewalk stretches stay off carriageways, so nobody walks

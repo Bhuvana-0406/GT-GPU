@@ -64,28 +64,17 @@ export class LaneAI {
     };
     let nx = turnAt(0, e, dir);
     while (true) {
-      const node = dir > 0 ? e.to : e.from;
-      const rIn = nx ? Math.min(Math.max(3, net.nodeR.get(node) || 0), e.len * 0.45) : 0;
-      const sEnd = Math.max(s0 + 0.5, e.len - rIn);
+      // through the next junction on the shared junction curve (RoadNet.turnCurve: an arc of >= TURN_R where the box
+      // allows, the same curve turnClear and tools/check test), from sIn on this street to sOut on the next
+      const nl = nx ? net.exitLane(e, dir, lane, nx.e, nx.dir) : 0;
+      const cv = nx ? net.turnCurve(e, dir, lane, nx.e, nx.dir, nl) : null;
+      const sEnd = Math.max(s0 + 0.5, cv ? cv.sIn : e.len);
       leg(e, dir, lane, s0, sEnd);
       total += sEnd - s0;
       if (!nx || total > 90 || hops > 2) break;
-      // through the junction: entry A (this lane), exit B (next lane, rOut in), control C where the lane lines meet
-      const ne = nx.e, nd = nx.dir, nl = Math.min(lane, net.lanesFor(ne, nd) - 1);
-      const rOut = Math.min(Math.max(3, net.nodeR.get(node) || 0), ne.len * 0.45);
-      const A = pts[pts.length - 1], B = net.lanePose(ne, nd, Math.max(0, nl), rOut, {});
-      const den = A.fx * B.fz - A.fz * B.fx;
-      let C = { x: (A.x + B.x) / 2, z: (A.z + B.z) / 2 };
-      if (Math.abs(den) > 0.08) {
-        const t = ((B.x - A.x) * B.fz - (B.z - A.z) * B.fx) / den;
-        const u = ((B.x - A.x) * A.fz - (B.z - A.z) * A.fx) / den;
-        if (t > 0 && u > 0 && t < 30 && u < 30) C = { x: A.x + A.fx * t, z: A.z + A.fz * t };
-      }
-      const m = Math.max(2, Math.ceil(Math.hypot(B.x - A.x, B.z - A.z) / 1.5));
-      for (let k = 1; k < m; k++) { const t = k / m, w = 1 - t; pts.push({ x: w * w * A.x + 2 * w * t * C.x + t * t * B.x, z: w * w * A.z + 2 * w * t * C.z + t * t * B.z }); }
-      total += Math.hypot(B.x - A.x, B.z - A.z);
+      for (let k = 1; k < cv.pts.length - 1; k++) { const q = cv.pts[k]; pts.push({ x: q.x, z: q.z }); total += Math.hypot(q.x - cv.pts[k - 1].x, q.z - cv.pts[k - 1].z); }
       plan.push(nx);
-      e = ne; dir = nd; lane = Math.max(0, nl); s0 = rOut; hops++;
+      e = nx.e; dir = nx.dir; lane = nl; s0 = cv.sOut; hops++;
       nx = turnAt(hops, e, dir);
     }
     this.plan = plan;
@@ -108,8 +97,8 @@ export class LaneAI {
       // car back down the one-way against the traffic.)
       if (!nx) { this.s = this.e.len; this.deadEnd = true; return; }
       this.s -= this.e.len;
+      this.lane = this.net.exitLane(this.e, this.dir, this.lane, nx.e, nx.dir); // the lane the path's curve ends in
       this.e = nx.e; this.dir = nx.dir;
-      this.lane = Math.min(this.lane, this.net.lanesFor(this.e, this.dir) - 1);
       this.next = this.plan && this.plan[0] && this.plan[0].from === this.e ? this.plan[0] : null;
     }
   }
@@ -187,10 +176,20 @@ export class Traffic {
     // Anything else (crossing, or someone turning across the other): yes.
     const exitH = (w) => { const nx = w.ai && w.ai.next; if (!nx) return w.heading(); const q = net.lanePose(nx.e, nx.dir, 0, 1, {}); return Math.atan2(q.fx, q.fz); };
     const myExit = exitH(v);
+    // the lane a car leaves the junction in: its next street, direction and lane (null when it has no planned turn)
+    const exitLane = (w) => { const a = w.ai, nx = a && a.next; return nx ? `${nx.e.id}:${nx.dir}:${net.exitLane(a.e, a.dir, a.lane, nx.e, nx.dir)}` : null; };
+    const myLane = exitLane(v);
     const conflict = (w) => {
       if (w === v || w.dead) return false;
       const c = Math.cos(w.heading() - h);
-      if (c >= 0.7) return false;
+      // Same direction goes together, except two cars from different lanes (or streets) that leave the box different
+      // ways (> 45 deg apart: their lines cross, e.g. a car halfway round a left turn onto Howard St heading the way a
+      // car on Howard is about to turn off it; seen: both holding the box, in contact) or whose turns end in the same
+      // exit lane (they would merge side by side in the mouth). One goes, the other waits its turn.
+      if (c >= 0.7) {
+        if (!w.ai || (w.ai.lane === ai.lane && w.ai.e === ai.e)) return false;
+        return Math.cos(exitH(w) - myExit) < 0.7 || (!!myLane && exitLane(w) === myLane);
+      }
       if (c <= -0.7 && Math.cos(myExit - h) > 0.9 && Math.cos(exitH(w) - w.heading()) > 0.9) return false;
       return true;
     };
@@ -337,7 +336,15 @@ export class Traffic {
         const fwd = Math.sin(v.heading()) * n.dx + Math.cos(v.heading()) * n.dz >= 0 ? 1 : -1;
         // facing against a one-way: it has to be recycled, never drive the wrong way down it
         if (n.e.oneway && fwd < 0) ai.deadEnd = true;
-        ai.e = n.e; ai.dir = n.e.oneway ? 1 : fwd; ai.s = ai.dir > 0 ? n.s : n.e.len - n.s; ai.lane = 0; ai.next = null; ai.plan = null; ai.path = null;
+        ai.e = n.e; ai.dir = n.e.oneway ? 1 : fwd; ai.s = ai.dir > 0 ? n.s : n.e.len - n.s; ai.next = null; ai.plan = null; ai.path = null;
+        // the lane it is actually in (was lane 0 always: on a 3-lane one-way a car re-attached from the kerbside lane
+        // steered 7 m across the other two to reach it, into the car beside it)
+        let bestD = Infinity;
+        for (let k = 0; k < ai.net.lanesFor(ai.e, ai.dir); k++) {
+          const lp = ai.net.lanePose(ai.e, ai.dir, k, ai.s, {}), d = Math.hypot(lp.x - p.x, lp.z - p.z);
+          if (d < bestD) { bestD = d; ai.lane = k; }
+        }
+        if (!(bestD < Infinity)) ai.lane = 0;
       }
     }
     // steer for a point ahead along the lane path (lane, junction curve, next lane): pure pursuit by arc length.
@@ -345,20 +352,24 @@ export class Traffic {
     // of the street being entered, right where its first car waits at the stop line. Measured (idle audit, 6 x 100 s):
     // 17 % of left-turn samples ran > 0.8 m left of the path, up to 1.6 m, and every traffic-vs-traffic crash was a
     // left-turner clipping the opposing car at the mouth (dev +0.4..+1.0 m). So on a left bend the aim point comes in
-    // (2.6 + 0.3 v instead of 4 + 0.45 v) and any drift left of the path is steered back (cross-track term). A right
-    // turn keeps the long look: its cut goes toward the kerb corner, which the junction throats leave room for, and
-    // the tight right-turn curve needs that anticipation to stay inside the steering lock.
+    // (2.6 + 0.3 v instead of 4 + 0.45 v) and any drift left of the path is steered back (cross-track term).
     const path = ai.ensurePath(p);
     const as = Math.abs(speed);
     const q = path.at(ai.ps, _q), q2 = path.at(ai.ps + 8, _q2);
-    const leftBend = q2.dx * q.dz - q2.dz * q.dx > 0.2; // the path 8 m on points > ~12 deg left of here
-    const kAhead = leftBend ? path.maxCurv(ai.ps - 1, ai.ps + 6 + as * 0.5) : 0;
+    // Right turns now get the same treatment: their junction curve used to be a straight chord with a kink at each
+    // end (RoadNet.turnCurve), which only the long look could round off; it is an arc of TURN_R (7 m) where the box
+    // allows now (a car's lock is ~5 m), and the long look cut it 0.7 m (median) toward the kerb corner, where the
+    // arc already runs closest.
+    const bendX = q2.dx * q.dz - q2.dz * q.dx; // > 0.2: the path 8 m on points > ~12 deg left of here; < -0.2 right
+    const kAhead = Math.abs(bendX) > 0.2 ? path.maxCurv(ai.ps - 1, ai.ps + 6 + as * 0.5) : 0;
     const wBend = clamp((kAhead - 0.03) / 0.07, 0, 1);
     const look = (4 + as * 0.45) * (1 - wBend) + (2.6 + as * 0.3) * wBend;
     const t = path.at(ai.ps + look, _p);
     const want = Math.atan2(t.x - p.x, t.z - p.z);
     const dev = (p.x - q.x) * q.dz - (p.z - q.z) * q.dx; // + = left of the path (toward the oncoming lane)
-    const err = angDiff(v.heading(), want) - Math.atan(XTRACK * Math.max(0, dev) / (as + 2));
+    // drift left of the path is always steered back; drift right of it (the inside of a right bend) on a right bend
+    const xt = dev > 0 ? dev : bendX < -0.2 ? dev * wBend : 0;
+    const err = angDiff(v.heading(), want) - Math.atan(XTRACK * xt / (as + 2));
     v.ctrl.steer = clamp(err * 1.8, -1, 1);
     // obstacle check ahead: other cars ON this path within 24 m (their centre within 1.7 m of it). The old straight
     // 22 m cone swept the oncoming lane on every curve, so cars stopped for traffic that was never in their way and

@@ -2,7 +2,7 @@
 // Every sidewalk end at a degree>=3 junction is joined to the neighbouring street's sidewalk end, going round the
 // node, by curves through the points where their kerb / outer / ramp lines meet. buildStreets raises a kerbed
 // corner slab on these curves.
-import { WALK_W } from './roadnet.js';
+import { WALK_W } from './dims.js';
 import { isInner } from './band.js';
 
 // The along-street span [s0, s1] that gets a sidewalk slab, or null: clipped at junction radii (the corner kerb takes
