@@ -82,12 +82,9 @@ for (const S of sides) for (const run of S.runs) for (const p of run) slab.add([
 const { corners } = cornerKerbs(net);
 if (!process.argv.includes('--old')) for (const t of cornerFills(net, corners)) asphalt.add([[t.c[0], t.c[2]], t.a, t.b], 'corner');
 const asphaltBase = asphalt; // before the median strips: what the mesh covers without them
-const cornerCells = new PolyGrid();
 for (const c of corners) for (let k = 0; k < c.kerb.length - 1; k++) {
   const qd = [c.kerb[k], c.kerb[k + 1], c.outer[k + 1], c.outer[k]].map((p) => [p.x, p.z]);
   slab.add(qd);
-  // the ground between this cell's kerb chord and the carriageway: kerb chord pushed in 3 m toward the node side
-  cornerCells.add(qd);
 }
 // junction mouths: near a degree >= 3 node
 const junc = [];
@@ -189,8 +186,6 @@ if (want('paint')) {
       if (c0 < -0.2) deep++;
     }
     for (let i = 0; i < cents.length - 1; i++) if (!(!e.oneway && Math.sign(cents[i]) !== Math.sign(cents[i + 1])) && cents[i + 1] - cents[i] < 2.22) narrow++;
-    {
-    }
   }
   out('paint', { formula: OLD ? 'old' : 'band', dividers: n, offsetErr_p50: q(errs, 0.5), offsetErr_p90: q(errs, 0.9), offsetErr_max: q(errs, 1), carClear_p10: q(clr, 0.1), underACar: under, underACarBy20cm: deep, lanePairsNarrowerThan2_22m: narrow, underACar_km: +(lenUnder / 1000).toFixed(2), of_km: +(len / 1000).toFixed(2), streets: [...streetsUnder].slice(0, 8) });
 }

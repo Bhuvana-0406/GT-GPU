@@ -75,8 +75,8 @@ function nearest(x, z) {
   return best;
 }
 const rowClear = (x, z) => { let m = 1e9; for (const e of dEdges) { const w = (e.width_m || 8) / 2; for (let i = 0; i < e.polyline.length - 1; i++) { const a = e.polyline[i], b = e.polyline[i + 1]; const dx = b[0] - a[0], dz = b[2] - a[2], l2 = dx * dx + dz * dz || 1; let t = ((x - a[0]) * dx + (z - a[2]) * dz) / l2; t = Math.max(0, Math.min(1, t)); m = Math.min(m, Math.hypot(x - a[0] - dx * t, z - a[2] - dz * t) - w); } } return m; };
-const inPoly = (x, z, fp) => { let c = false; for (let i = 0, j = fp.length - 1; i < fp.length; j = i++) { const [xi, zi] = fp[i], [xj, zj] = fp[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
-const inBuilding = (x, z) => buildings.some((b) => b.type !== 'roof' && b.footprint && inPoly(x, z, b.footprint));
+const { hash01, pointInPoly } = await import(path.join(ROOT, 'src/utils/math.js'));
+const inBuilding = (x, z) => buildings.some((b) => b.type !== 'roof' && b.footprint && pointInPoly(x, z, b.footprint));
 const n0 = nearest(8, -84);
 const e = n0.e, half = (e.width_m || 8) / 2;
 let acc = 0, P = null;
@@ -102,7 +102,6 @@ const { cornerKerbs, quadOnRoad, sidewalkPieces, offPt, lerpSt, ROW_TOL } = awai
 const { WALK_W, TURN_R } = await import(path.join(ROOT, 'src/world/roadnet.js'));
 // with the building footprints, as the game builds it: RoadNet fits street widths between the buildings
 const { footprintsFrom } = await import(path.join(ROOT, 'src/world/setback.js'));
-const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
 const rnet = new RoadNet(streets, footprintsFrom(buildings, hash01));
 // ...and sets every footprint back behind the carriageway + sidewalk band (setback.js): sample every wall each 0.5 m
 // (ends included); none may stand on a carriageway, and none inside the WALK_W sidewalk band (was: 0.1 % allowed

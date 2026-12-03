@@ -76,7 +76,6 @@ for (const e of paths.edges) if (usable(e) && (e.class === 'footway' || e.class 
 
 // classify every cell
 const walk = new Uint8Array(nx * nz);
-let nWalk = 0;
 for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
   const k = idx(i, j), x = cx(i), z = cz(j);
   const rc = net.rowClearance(x, z);
@@ -90,7 +89,7 @@ for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     if (net.insideBuilding(x + ox, z + oz, 0) || (!cross[k] && net.rowClearance(x + ox, z + oz) < 0)) { bad = true; break; }
   }
   if (bad) continue;
-  walk[k] = 1; nWalk++;
+  walk[k] = 1;
 }
 const tClassify = Date.now() - t0;
 
