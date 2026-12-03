@@ -17,15 +17,16 @@ import { liveryClasses, liveryDetail } from './livery.js';
 // of a real vehicle (the ambulance), 'painted' for a hand-painted atlas (police car, cab). lamp: [height, x, w, h] of
 // the headlamp patches, height and x as shares of the body height and half width, w and h their half size in metres
 // (default 0.15 x 0.07); tail: the same for tail-lamp patches (withLamps). Either is laid on only when the model has
-// no lamp faces of that kind itself.
+// no lamp faces of that kind itself (tail only when its texture paints none either). lens: lamps modelled as lens
+// geometry, picked by position (shadeBody).
 const CAR_MODELS = {
   suv: { url: 'vehicles-quaternius/objects/cars__SUV/cars__SUV.glb', paint: /^white$/i, wheel: /wheel/i },
   taxi: { url: 'vehicles-quaternius/objects/cars__Taxi/cars__Taxi.glb', paint: /^yellow$/i, wheel: /wheel/i },
   van: { url: 'vehicles-objaverse/objects/french-delivery-van-a350a422/french-delivery-van-a350a422.glb', paint: /^body$/i, wheel: /wheel_/i, mass: 1.3 },
   compact: { url: 'vehicles-objaverse/objects/british-compact-car-low-poly-model-e9dd83b4/british-compact-car-low-poly-model-e9dd83b4.glb', paint: /^miner_body$/i, wheel: /^wheel_/i },
   mini: { url: 'vehicles-objaverse/objects/british-compact-car-low-poly-model-f1e9c43c/british-compact-car-low-poly-model-f1e9c43c.glb', paint: /_BODY$/, wheel: /^(tier|rim)/i, mass: 0.85 },
-  muscle: { url: 'vehicles-objaverse/objects/classic-muscle-car-641efc88/classic-muscle-car-641efc88.glb', paint: /^Material$/, wheel: 'auto', tail: [0.5, 0.6, 0.2, 0.05] },
-  vintage: { url: 'vehicles-objaverse/objects/fancy-car-780c75b7/fancy-car-780c75b7.glb', paint: 'auto', wheel: 'auto', lamp: [0.55, 0.475, 0.055, 0.03], tail: [0.4, 0.8, 0.05, 0.04] },
+  muscle: { url: 'vehicles-objaverse/objects/classic-muscle-car-641efc88/classic-muscle-car-641efc88.glb', paint: /^Material$/, wheel: 'auto' },
+  vintage: { url: 'vehicles-objaverse/objects/fancy-car-780c75b7/fancy-car-780c75b7.glb', paint: 'auto', wheel: 'auto', lens: [[3, 0.45, 0.99, 1.893, 0.095, 1]] },
   cab: { url: 'vehicles-objaverse/objects/taxi-sedan-210f95a0/taxi-sedan-210f95a0.glb', paint: null, wheel: 'auto', livery: 'painted', lamp: [0.46, 0.58] },
   ambulance: { url: 'vehicles-objaverse/objects/ambulance-van-f3daf79e/ambulance-van-f3daf79e.glb', paint: null, wheel: 'auto', mass: 1.4, livery: 'photo', lamp: [0.37, 0.68] },
   // police: the cab's sister model (same rig, 1,660 triangles, one atlas): black-and-white livery kept as authored.
@@ -38,12 +39,12 @@ const CAR_MODELS = {
   // (dark trim), Object_7 grille, mirrors and hooks (grey). Tyres are found by shape ('auto') before the roles apply.
   kei: {
     url: 'vehicles-objaverse/objects/japanese-mini-truck-d5d93879/japanese-mini-truck-d5d93879.glb', paint: null,
-    wheel: 'auto', mass: 0.85, decimate: 0.45, lamp: [0.38, 0.6, 0.08, 0.06], tail: [0.4, 0.65, 0.07, 0.05],
+    wheel: 'auto', mass: 0.85, decimate: 0.45, lens: [[3, 0.45, 0.83, 1.645, 0.12, 1]], tail: [0.4, 0.65, 0.07, 0.05],
     parts: [[/^Object_3$/, 2, 0xFFFFFF, true], [/^Object_[89]$/, 1, 0xFFFFFF], [/^Object_[456]$/, 0, 0x343642],
       [/^Object_7$/, 0, 0x9299A0]],
   },
-  bus: { url: 'vehicles-objaverse/objects/city-bus-050e8acd/city-bus-050e8acd.glb', paint: null, wheel: 'auto', mass: 1.8, service: 'bus', lamp: [0.35, 0.65], tail: [0.22, 0.85, 0.08, 0.1] },
-  fire: { url: 'vehicles-objaverse/objects/fire-truck-e0fadd42/fire-truck-e0fadd42.glb', paint: null, wheel: /bombllanta|bombrueda|bomrueda/i, mass: 1.6, service: 'fire', lamp: [0.4, 0.65], tail: [0.28, 0.68, 0.08, 0.08] },
+  bus: { url: 'vehicles-objaverse/objects/city-bus-050e8acd/city-bus-050e8acd.glb', paint: null, wheel: 'auto', mass: 1.8, service: 'bus', lamp: [0.35, 0.65] },
+  fire: { url: 'vehicles-objaverse/objects/fire-truck-e0fadd42/fire-truck-e0fadd42.glb', paint: null, wheel: /bombllanta|bombrueda|bomrueda/i, mass: 1.6, service: 'fire', lamp: [0.4, 0.65] },
 };
 
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
@@ -165,6 +166,13 @@ function kindOf(m, def) {
   if (/window|glass/.test(name)) return 2;
   if (/tail|backlight/.test(name)) return 4;
   if (/headlight|light/.test(name)) return 3;
+  // unnamed materials ("Material.004"): a glowing one is a lamp, red a tail lamp, white a headlamp (the muscle car's
+  // tail strip is white with a red glow, so its colour never read as a lamp). An orange glow is a marker strip: trim.
+  const e = m.emissive;
+  if (e && Math.max(e.r, e.g, e.b) > 0.3) {
+    if (e.r > 0.3 && e.g < 0.2 * e.r && e.b < 0.3 * e.r) return 4;
+    if (Math.min(e.r, e.g, e.b) > 0.6 * Math.max(e.r, e.g, e.b)) return 3;
+  }
   return 0;
 }
 
@@ -241,7 +249,7 @@ function liveryMap(tex, pix, scheme) {
  */
 function soupOf(root, def) {
   const P = [], N = [], C = [], K = [], M = [], metas = [];
-  const UV = [], T = [], maps = [], mapIdx = new Map();
+  const UV = [], T = [], maps = [], mapIdx = new Map(), TI = [], texs = [], texIdx = new Map();
   const col = new THREE.Color(), tc = new THREE.Color(), ft = new THREE.Color();
   root.traverse((o) => {
     if (!o.isMesh) return;
@@ -262,7 +270,11 @@ function soupOf(root, def) {
       if (map) map.updateMatrix();
       const t0 = Math.floor(gr.start / 3), t1 = Math.floor(Math.min(n, gr.start + gr.count) / 3);
       const cut = m.transparent || m.alphaTest > 0; // decals: drop the faces that are see-through in the texture
-      let ti = -1;
+      let ti = -1, xi = -1;
+      if (pix && uv) {
+        if (!texIdx.has(map)) { texIdx.set(map, texs.length); texs.push({ pix, uvm: map.matrix.elements.slice() }); }
+        xi = texIdx.get(map);
+      }
       if (def.livery && pix && uv) {
         if (!mapIdx.has(map)) { mapIdx.set(map, maps.length); maps.push(liveryMap(map, pix, def.livery)); }
         ti = mapIdx.get(map);
@@ -285,16 +297,18 @@ function soupOf(root, def) {
             P.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
             N.push(flip * nor[i * 3], flip * nor[i * 3 + 1], flip * nor[i * 3 + 2]);
             C.push(col.r, col.g, col.b); K.push(k);
-            if (def.livery) UV.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+            UV.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
           }
-          M.push(id);
+          M.push(id); TI.push(xi);
           if (def.livery) T.push(ti);
         }
       }
     }
   });
-  const S = { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), M, metas };
-  if (def.livery) Object.assign(S, { UV: Float32Array.from(UV), T: Int32Array.from(T), maps });
+  // UV and TI (per triangle: index into texs, its texture's pixels and uv transform, or -1): paintedLamps reads the
+  // lamps a texture paints smaller than the faces under them
+  const S = { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), M, metas, UV: Float32Array.from(UV), TI: Int32Array.from(TI), texs };
+  if (def.livery) Object.assign(S, { T: Int32Array.from(T), maps });
   return S;
 }
 
@@ -456,11 +470,11 @@ function withPatches(g, patches, stats = {}) {
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1), BACK = new THREE.Vector3(0, 0, -1);
 
 /**
- * Two lamp patches laid onto a body's nose (headlamps, aKind 3) or tail (tail lamps, aKind 4), 8 triangles. The
- * ambulance photo's lamps are small grey smudges no colour rule can tell from the white panel round them, and the
- * face rule (a bright pale face on the nose) lit the whole white front, 23 faces, 0.9 m2, as a glowing block; the
- * muscle car's tail lamps are modelled into a black panel and the vintage car's, the bus's and the fire truck's are
- * not modelled at all. A 3 x 2 lattice per lamp: a sedan's nose wraps round the corner (0.2 m deeper at the lamp's
+ * Two lamp patches laid onto a body's nose (headlamps, aKind 3) or tail (tail lamps, aKind 4), 8 triangles, for a
+ * model whose own lamps can't be lit: the ambulance photo's lamps are small grey smudges no colour rule can tell from
+ * the white panel round them (the face rule lit the whole white front, 23 faces, 0.9 m2, as a glowing block); the bus
+ * and the fire truck paint theirs smaller than the faces under them; the kei has no tail lamps at all. Lamps a model
+ * does have (by material, glow, colour or def.lens) are lit as they are. A 3 x 2 lattice per lamp: a sedan's nose wraps round the corner (0.2 m deeper at the lamp's
  * outer end), and a flat quad between four corner hits sank under the surface there and was never seen.
  *
  * Args:
@@ -477,7 +491,7 @@ function withLamps(g, y, half, xs = 0.68, rear = false, w = 0.15, h = 0.07) {
   g.computeBoundingBox();
   const z0 = rear ? g.boundingBox.min.z - 1 : g.boundingBox.max.z + 1;
   return withPatches(g, [-1, 1].map((sx) => ({
-    o: new THREE.Vector3(sx * half * xs, y, z0), dir: rear ? FWD : BACK, u: X, v: Y, maxDist: 2.2, // the vintage car's lamps sit 0.7 m in from its spare wheel
+    o: new THREE.Vector3(sx * half * xs, y, z0), dir: rear ? FWD : BACK, u: X, v: Y, maxDist: 2.2, // lamps can sit well in from the box's end
     us: [-w, 0, w], vs: [-h, h], cells: [[0, 0], [1, 0]], color: rear ? [0.6, 0.08, 0.1] : [1, 1, 1], kind: rear ? 4 : 3,
   })));
 }
@@ -512,8 +526,8 @@ function withVanMarkings(g, crosses, red, { lampY, half, lampX }) {
   const grid = (k, rows) => Array.from({ length: k * rows }, (_, i) => [i % k, Math.floor(i / k)]);
   patches.push({ o: new THREE.Vector3(0, lampY, b.max.z + 1), dir: BACK, u: X, v: Y, us: cols(gx, 4), vs: cols(0.09, 2), cells: grid(4, 2), color: [grille.r, grille.g, grille.b], kind: 0, name: 'grille' });
   // bumpers: a 22 cm band across the nose and the tail from 4 cm above its lowest edge (the lowest height where rays
-  // across the band's width all land within 30 cm of the end; below it they reach the underbody, or the ambulance's
-  // tow step in the middle of the tail), an 8 x 4 lattice to follow the corners and the tuck under (with two rows the
+  // across the band's width all land within 30 cm of the end; below it they reach the underbody, or the spare wheel
+  // slung under the middle of the tail), an 8 x 4 lattice to follow the corners and the tuck under (with two rows the
   // patch spanned the curve and sank under the tail)
   const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rc = new THREE.Raycaster();
   const bw = half * 0.86;
@@ -528,6 +542,75 @@ function withVanMarkings(g, crosses, red, { lampY, half, lampX }) {
   const stats = {};
   const out = withPatches(g, patches, stats);
   if (out.userData.livery) out.userData.livery.markings = `${stats.landed}/${patches.length}${stats.missed ? ' missed ' + stats.missed.join(', ') : ''}`;
+  return out;
+}
+
+/**
+ * Tail lamps a texture paints smaller than the faces they lie on (the bus's red-and-amber clusters and the fire
+ * truck's lenses on their rear views, each a few texels inside one big face, so no face colour can carry them): the
+ * texture's lamp-red texel clusters (4-connected, 6-800 texels on the <= 512 copy, not long strips) that a rear-facing
+ * body face near the tail maps, each as its centre and half size in model metres (through that face's uv); squarish,
+ * at lamp height, and paired across the car.
+ *
+ * Args:
+ *   S: the soup (UV, TI, texs).
+ *   tris: body triangles.
+ *   box: the body's box (source frame).
+ * Returns:
+ *   [{ x, y, z, w, h }] (source-frame centre, half width and height in metres).
+ */
+function paintedLamps(S, tris, box) {
+  const L = box.max.z - box.min.z, H = box.max.y - box.min.y, out = [];
+  const clusters = (tx) => {
+    if (tx.lamps) return tx.lamps;
+    const { d, w, h } = tx.pix, n = w * h, red = new Uint8Array(n), seen = new Uint8Array(n), stack = new Int32Array(n);
+    const lin = (c) => (tx.pix.srgb ? SRGB_LIN[c] : c / 255);
+    for (let i = 0; i < n; i++) { const r = lin(d[i * 4]), g = lin(d[i * 4 + 1]), b = lin(d[i * 4 + 2]); red[i] = r > 0.03 && g < 0.2 * r && b < 0.3 * r ? 1 : 0; }
+    tx.lamps = [];
+    for (let s0 = 0; s0 < n; s0++) {
+      if (!red[s0] || seen[s0]) continue;
+      let top = 0, len = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+      stack[top++] = s0; seen[s0] = 1;
+      while (top) {
+        const i = stack[--top], x = i % w, y = (i - x) / w;
+        len++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < n - w ? i + w : -1]) if (j >= 0 && red[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
+      }
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+      if (len >= 6 && len <= 800 && bw / bh <= 4 && bh / bw <= 4) tx.lamps.push({ x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2, hw: bw / 2, hh: bh / 2 });
+    }
+    return tx.lamps;
+  };
+  for (const t of tris) {
+    const tx = S.texs[S.TI[t]];
+    if (!tx) continue;
+    const nz = S.N[t * 9 + 2] + S.N[t * 9 + 5] + S.N[t * 9 + 8], cz = (S.P[t * 9 + 2] + S.P[t * 9 + 5] + S.P[t * 9 + 8]) / 3;
+    if (nz > -2.4 || cz > box.min.z + L * 0.12) continue; // facing straight back, at the tail
+    const e = tx.uvm, q = [0, 1, 2].map((c) => { const u = S.UV[t * 6 + c * 2], v = S.UV[t * 6 + c * 2 + 1]; return [(e[0] * u + e[3] * v + e[6]) * tx.pix.w, (e[1] * u + e[4] * v + e[7]) * tx.pix.h]; });
+    const det = (q[1][1] - q[2][1]) * (q[0][0] - q[2][0]) + (q[2][0] - q[1][0]) * (q[0][1] - q[2][1]);
+    if (Math.abs(det) < 1e-9) continue;
+    // texel -> model point through this face's (affine) uv map
+    const at = (px, py) => {
+      const l0 = ((q[1][1] - q[2][1]) * (px - q[2][0]) + (q[2][0] - q[1][0]) * (py - q[2][1])) / det;
+      const l1 = ((q[2][1] - q[0][1]) * (px - q[2][0]) + (q[0][0] - q[2][0]) * (py - q[2][1])) / det;
+      return { l: [l0, l1, 1 - l0 - l1], p: [0, 1, 2].map((k) => S.P[t * 9 + k] * l0 + S.P[t * 9 + 3 + k] * l1 + S.P[t * 9 + 6 + k] * (1 - l0 - l1)) };
+    };
+    for (const c of clusters(tx)) {
+      const m = at(c.x, c.y);
+      if (m.l.some((x) => x < 0)) continue;
+      const dx = at(c.x + c.hw, c.y).p, dy = at(c.x, c.y + c.hh).p;
+      const span = (a) => [Math.abs(a[0] - m.p[0]), Math.abs(a[1] - m.p[1])];
+      const sx = span(dx), sy = span(dy), w = Math.max(sx[0], sy[0]), h = Math.max(sx[1], sy[1]);
+      // lamp-sized, squarish (lettering runs wide: the fire truck's red "FIRE"), at lamp height (not the bus's
+      // bumper reflectors or the red mark by its roof)
+      if (w < 0.02 || h < 0.02 || w > 0.4 || h > 0.4 || w > 2 * h || h > 2 * w) continue;
+      if (m.p[1] < box.min.y + H * 0.2 || m.p[1] > box.min.y + H * 0.75) continue;
+      if (!out.some((o) => Math.hypot(o.x - m.p[0], o.y - m.p[1]) < 0.1)) out.push({ x: m.p[0], y: m.p[1], z: m.p[2], w, h });
+    }
+  }
+  // a lamp with no partner across the car gets its mirror image: the fire truck's rear view paints both lenses, but
+  // only the left one lands on a face that faces straight back
+  for (const o of [...out]) if (Math.abs(o.x) > 0.1 && !out.some((p) => Math.hypot(p.x + o.x, p.y - o.y) < 0.1)) out.push({ ...o, x: -o.x });
   return out;
 }
 
@@ -566,8 +649,19 @@ function shadeBody(S, tris, def, box) {
     for (const t of tris) if (S.K[t * 3] === 1) { const a = area(t); w += a; base += lum(...tcol(t)) * a; }
     base = w > 0 ? base / w : 0;
   }
-  let hasLights = false;
+  // def.lens: lamps modelled as lens geometry that neither a material nor a colour marks (the kei's and the vintage
+  // car's headlamps), picked by where they are: [aKind, x, y, z, r, dir] selects the faces facing dir (+1 forward, -1
+  // back) with centroid within r of (+-x, y) across the car and at or beyond z toward that end (source-model metres)
+  const lens = (t) => {
+    for (const [k, x, y, z, r, dir] of def.lens || []) {
+      const nz = S.N[t * 9 + 2] + S.N[t * 9 + 5] + S.N[t * 9 + 8];
+      if (nz * dir > 0.9 && Math.hypot(Math.abs(cen(t, 0)) - x, cen(t, 1) - y) < r && (cen(t, 2) - z) * dir >= 0) return k;
+    }
+    return 0;
+  };
+  let hasLights = false; // lamps by material name or glow (def.lens doesn't stop the colour rule: the vintage tail)
   for (const t of tris) if (S.K[t * 3] >= 3) hasLights = true;
+  for (const t of tris) { const k = lens(t); if (k) setK(t, k); }
   const paint = [];
   for (const t of tris) {
     const cz = cen(t, 2), cy = cen(t, 1);
@@ -578,15 +672,17 @@ function shadeBody(S, tris, def, box) {
       if (d < 0.1) setK(t, (k = 1));
     }
     if (k >= 3) setK(t, (k = cz > (box.min.z + box.max.z) / 2 ? 3 : 4));
-    else if (k === 0 && !hasLights && !def.livery) {
-      // lights painted into a texture: a bright pale face on the nose, a red one on the tail. Red means lamp red
+    else if (k === 0 && !hasLights && !def.livery && area(t) < 0.01) {
+      // lights painted into a texture: a small bright pale face on the nose, a small red one on the tail (a face
+      // over 100 cm2 is a panel: the bus's white front band and the fire truck's red tail would glow as slabs; and
+      // within 12 % of the end: the vintage car's tail lenses sit 9 % in, behind its spare wheel). Red means lamp red
       // (green and blue under a fifth of red, in linear): the cab's orange-yellow paint is r 0.6, g 0.19 in linear,
       // which passed the old r > 2.2 g test, so its whole tail (79 faces, 0.8 m2) lit up as one brake-light slab.
       // A livery model (the ambulance) finds its lamps in the livery cut instead (liveryGeo).
       const nz = S.N[t * 9 + 2] + S.N[t * 9 + 5] + S.N[t * 9 + 8], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
       const midH = cy > box.min.y + H * 0.2 && cy < box.min.y + H * 0.75;
-      if (midH && cz > box.max.z - L * 0.08 && nz > 1.5 && l > 0.5 && mn > mx * 0.6) setK(t, (k = 3));
-      else if (midH && cz < box.min.z + L * 0.08 && nz < -1.5 && r > 0.03 && g < 0.2 * r && b < 0.3 * r) setK(t, (k = 4));
+      if (midH && cz > box.max.z - L * 0.12 && nz > 1.5 && l > 0.5 && mn > mx * 0.6) setK(t, (k = 3));
+      else if (midH && cz < box.min.z + L * 0.12 && nz < -1.5 && r > 0.03 && g < 0.2 * r && b < 0.3 * r) setK(t, (k = 4));
     }
     if (k === 1) paint.push(t);
   }
@@ -812,11 +908,22 @@ async function loadTemplate(kind) {
       const C = bodyGeo.attributes.color, K = bodyGeo.attributes.aKind;
       bodyGeo = decimate(bodyGeo, def.decimate, { apart: (v, s) => K.getX(v) !== K.getX(s) || Math.abs(C.getX(v) - C.getX(s)) + Math.abs(C.getY(v) - C.getY(s)) + Math.abs(C.getZ(v) - C.getZ(s)) > 0.12 });
     }
-    // lamps the model doesn't light itself, laid on after decimate (which merged the kei's headlamp patches into its
-    // nose): def.lamp headlamps where no face is aKind 3, def.tail tail lamps where none is aKind 4
+    // lamps the model doesn't light itself (no aKind 3 / 4 faces by material, glow, colour or def.lens), laid on
+    // after decimate (which merged the kei's headlamp patches into its nose): headlamps at def.lamp; tail lamps
+    // where the texture paints them (paintedLamps), else at def.tail for a model with none at all (the kei)
     const has = (k) => bodyGeo.attributes.aKind.array.includes(k), top = bodyBox.max.y - groundLine;
     if (def.lamp && !has(3)) bodyGeo = withLamps(bodyGeo, top * def.lamp[0], size.x / 2, def.lamp[1], false, def.lamp[2], def.lamp[3]);
-    if (def.tail && !has(4)) bodyGeo = withLamps(bodyGeo, top * def.tail[0], size.x / 2, def.tail[1], true, def.tail[2], def.tail[3]);
+    if (!has(4)) {
+      const spots = paintedLamps(S, bodyTris, bodyBox);
+      bodyGeo.userData.paintedLamps = spots.map((o) => [o.x, o.y - groundLine, o.z, o.w, o.h].map((x) => +x.toFixed(2)));
+      if (spots.length) {
+        bodyGeo.computeBoundingBox();
+        bodyGeo = withPatches(bodyGeo, spots.map((o) => ({
+          o: new THREE.Vector3(o.x, o.y - groundLine, bodyGeo.boundingBox.min.z - 1), dir: FWD, u: X, v: Y, maxDist: 2.2,
+          us: [-o.w, 0, o.w], vs: [-o.h, o.h], cells: [[0, 0], [1, 0]], color: [0.6, 0.08, 0.1], kind: 4,
+        })));
+      } else if (def.tail) bodyGeo = withLamps(bodyGeo, top * def.tail[0], size.x / 2, def.tail[1], true, def.tail[2], def.tail[3]);
+    }
     const wheelGeo = shadeWheel(buildGeo(S, pick.tris, wC.x, wC.y, wC.z), r);
     return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
   })();

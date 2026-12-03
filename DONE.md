@@ -1978,7 +1978,7 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   (1) Black: the papercraft photo prints the tyres and arch shadows on its side views and the grille as dark slats, so
   738 body triangles came out as ragged black along the sills and nose. Photo black is now body white; a dark grille
   between the headlamps and dark bumpers front and back are laid on as flat patches (raycast onto the body like the
-  headlamps; the bumper height is probed per end, above the tail's tow step). (2) Windows: each glass island is grown
+  headlamps; the bumper height is probed per end, above the spare wheel slung under the tail). (2) Windows: each glass island is grown
   to its convex hull and cut as finely as the markings, so the panes have straight sides; glass specks < 400 texels
   merge away. (3) Cross: clean in texels but smeared on the van (it sits where the side panel's uv folds), so it is
   lifted out of the map and laid back on as a flat 0.4 m red plus at the 3-D point its centre maps to (each flank's
@@ -1986,12 +1986,24 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   door take no red. Body 4,267 -> 3,971 livery tris + ~160 patch tris (CARTRIS ambulance 8,611 -> 8,479), same toon,
   +0 textures. Shots: `ambulance_before_after.png` (6 m, 8 m 3/4, 10 m side), `ambulance_cross_3m.png`,
   `ambulance_tail_nose.png`.
-- **Lamp patches (vehicle.js `withPatches`/`withLamps`):** CARTRIS `lamps` (aKind 3 / 4 triangles) showed vintage
-  0/0, muscle 376/0, kei 0/0, bus 8/0, fire 8/0. New `tail: [height, x, w, h]` per car (and `lamp` takes a size):
-  patches are laid after decimate (decimate had merged the kei's headlamp patches away; an indexed body keeps its
-  index), only where the model has no lamp faces of that kind. Now vintage 8/8 (headlamps on its fender pods), muscle
-  376/8 (bars at the ends of its black tail panel), kei 8/8, bus 8/8, fire 8/8; they light and brake like every other
-  tail lamp. Shots: `lamps_before.png`, `lamps_day_after.png`, `lamps_night_after.png` (rear row, front row).
+- **Lamps (vehicle.js):** CARTRIS `lamps` (aKind 3 / 4 triangles) showed vintage 0/0, muscle 376/0, kei 0/0, bus
+  8/0, fire 8/0. A first pass laid patches on all five; most of these models have their own lamps, so they are now
+  lit as modelled, and a patch is laid only where the model can't carry a lamp itself:
+  - muscle: its lamps are unnamed materials marked only by their glow (`kindOf` now reads emissive: red = tail,
+    white = head). Its own tail strip lights (120 tris) and the 376 "headlamps" were the white lamps plus the pale
+    chrome bumper, which glowed as a slab at night: now the 184 lamp faces only.
+  - vintage: its tail lenses are red texture faces 9 % in from the tail (behind the spare wheel), outside the old 8 %
+    window: the colour rule looks within 12 % and only at faces under 100 cm2 (bigger faces are panels; the bus's white
+    front band and the fire truck's red tail would glow). Its headlamps are modelled lens domes in the fender pods:
+    `def.lens` selects them by position (23 tail / 56 head tris).
+  - kei: the round headlamp lenses are their own pieces inside the cab mesh that the role map painted blue: `def.lens`
+    lights them (41 tris after decimate). It has no tail lamps in mesh or texture, so `def.tail` lays two patches.
+  - bus, fire: their tail lamps are painted on the rear view, smaller than the faces under them. `paintedLamps` finds
+    the texture's lamp-red clusters through the uv of the rear-facing faces and lays a patch exactly there (squarish,
+    at lamp height, paired across the car: the bus's 20 x 24 cm clusters at 1.47 m; the fire truck's 8 cm lenses at
+    0.92 m, its right one mirrored from the left). Their headlamp patches are unchanged.
+  - `withPatches` keeps an indexed body's index (the kei, after decimate). Other cars' lamp counts are unchanged.
+  Shots: `lamps_before.png`, `lamps_night_after.png`, `lamps_fire_night.png`.
 - **Verified:** `npm run build`, `node tools/check`, `node tools/band-audit.mjs` OK. Three cold-load dist runs, key 0
   at the settled spawn: SELFTEST PASS each, 279 / 285 / 292 draw calls, 727,434 / 693,474 / 710,529 triangles,
   38 / 38 / 37 asset textures, no page errors; median fps 59.9 / 30.0 / 59.9 (the 30 run was a one-off, not
