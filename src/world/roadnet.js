@@ -12,6 +12,8 @@ const LANE_W = 3.3;
 export const TURN_R = 7;
 /** How far a junction curve may start before the lane entry point / end past the exit point (m). */
 const TURN_EXT = 3.5;
+/** A right turn ends up to this far right of its exit lane's centre (m), easing back over TURN_RET (m). */
+const TURN_SHIFT = 1.0, TURN_RET = 8;
 
 class Grid {
   constructor(cell) { this.cell = cell; this.map = new Map(); }
@@ -322,7 +324,8 @@ export class RoadNet {
    * and ends up to TURN_EXT past B (never in the first or last half of either street). A larger arc sits deeper in the
    * corner: the largest radius whose wheel track (+-0.95 m) stays on asphalt (RoadNet.onAsphalt) is taken, down to
    * 0.7 of the fitting arc; below that the turn is not clear. Near-straight joins (and joins with no corner in front
-   * of both lanes) are the straight line A -> B, held to the same test.
+   * of both lanes) are the straight line A -> B, held to the same test. A right turn ends up to TURN_SHIFT toward
+   * the kerb and eases back into its lane over TURN_RET (see below).
    * Returns { pts: [{x, z, tx, tz}] from the point at sIn on `ea` to the point at sOut on `eb` (s along travel),
    * sIn, sOut, r (arc radius, 0 = straight join), clear } — cached.
    */
@@ -335,10 +338,40 @@ export class RoadNet {
     const r0 = Math.max(3, this.nodeR.get(n) || 0);
     const rIn = Math.min(r0, ea.len * 0.45), rOut = Math.min(r0, eb.len * 0.45);
     const sA = Math.max(0.5, ea.len - rIn);
-    const A = this.lanePose(ea, dirA, ka, sA, {}), B = this.lanePose(eb, dirB, kb, rOut, {});
+    const A = this.lanePose(ea, dirA, ka, sA, {}), B0 = this.lanePose(eb, dirB, kb, rOut, {});
     // wheel track on asphalt; a centre more than 0.97 m inside a carriageway has both tracks on it (rowClearance
     // changes by at most the distance moved), which spares most of the samples in the box
     const clearOf = (cv) => cv.pts.every((p) => this.rowClearance(p.x, p.z) <= -0.97 || [-0.95, 0, 0.95].every((off) => this.onAsphalt(p.x - p.tz * off, p.z + p.tx * off)));
+    // A right turn (> 30 deg) finishes toward the kerbside of its exit lane, up to TURN_SHIFT right of the lane centre
+    // while the car keeps 0.7 m to the kerb, then eases back to the lane centre over TURN_RET: it passes the first
+    // car waiting in the street's opposing lane at the stop line that much further off. A car can't be fully straight
+    // yet when it passes that car's nose (a 7 m arc ends ~8 m into the street, the nose stands at ~8 m): measured,
+    // with the arc ending on the lane centre the turner's corner came to 0-0.2 m of the waiter at Anthony/Mission.
+    const den0 = A.fx * B0.fz - A.fz * B0.fx;
+    const room = eb.half - (eb.oneway ? this.laneOffset(eb, 1, kb) : this.laneOffset(eb, dirB, kb));
+    const shift0 = den0 > 0.5 ? Math.max(0, Math.min(TURN_SHIFT, room - 1.05 - 0.7)) : 0;
+    c = this.turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, shift0, clearOf);
+    // no room to ease back within the first half of the street (short blocks), or off the asphalt: on the lane line
+    if (shift0 > 0 && (!c.clear || c.sOut > eb.len * 0.5 + 1e-6)) c = this.turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, 0, clearOf);
+    this._curve.set(key, c);
+    return c;
+  }
+
+  // turnCurve's arc with the exit line `shift` m right of the exit lane (see there)
+  turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, shift, clearOf) {
+    let c;
+    const B = { x: B0.x - B0.fz * shift, z: B0.z + B0.fx * shift, fx: B0.fx, fz: B0.fz };
+    // after the curve: ease back from the shifted line to the lane centre (smoothstep over TURN_RET, shortened to
+    // >= 4 m on a short block)
+    const ret = (pts, s0) => {
+      if (!shift) return s0;
+      const len = Math.max(4, Math.min(TURN_RET, eb.len * 0.5 - s0)), m = Math.ceil(len);
+      for (let j = 1; j <= m; j++) {
+        const w = j / m, o = shift * (1 - w * w * (3 - 2 * w)), q = this.lanePose(eb, dirB, kb, s0 + (len * j) / m, {});
+        pts.push({ x: q.x - q.fz * o, z: q.z + q.fx * o, tx: q.fx, tz: q.fz });
+      }
+      return s0 + len;
+    };
     // C = A + A.f t = B - B.f u (t, u > 0 for a real corner in front of both lanes)
     const den = A.fx * B.fz - A.fz * B.fx; // > 0: a right turn
     const t = Math.abs(den) < 0.08 ? 0 : ((B.x - A.x) * B.fz - (B.z - A.z) * B.fx) / den;
@@ -346,9 +379,8 @@ export class RoadNet {
     if (!(t > 0 && u > 0 && t < 30 && u < 30)) {
       const dx = B.x - A.x, dz = B.z - A.z, l = Math.hypot(dx, dz) || 1, m = Math.max(2, Math.ceil(l / 0.75)), pts = [];
       for (let k = 0; k <= m; k++) pts.push({ x: A.x + (dx * k) / m, z: A.z + (dz * k) / m, tx: dx / l, tz: dz / l });
-      c = { pts, sIn: sA, sOut: rOut, r: 0, clear: true };
+      c = { pts, sIn: sA, sOut: ret(pts, rOut), r: 0, shift, clear: true };
       c.clear = clearOf(c);
-      this._curve.set(key, c);
       return c;
     }
     const cx = A.x + A.fx * t, cz = A.z + A.fz * t;
@@ -367,7 +399,7 @@ export class RoadNet {
         pts.push({ x: ox + r * (-nx * cs + A.fx * sn), z: oz + r * (-nz * cs + A.fz * sn), tx: nx * sn + A.fx * cs, tz: nz * sn + A.fz * cs });
       }
       if (L < u - 0.05) pts.push({ x: B.x, z: B.z, tx: B.fx, tz: B.fz });
-      return { pts, sIn: sA - Math.max(0, L - t), sOut: rOut + Math.max(0, L - u), r, clear: true };
+      return { pts, sIn: sA - Math.max(0, L - t), sOut: ret(pts, rOut + Math.max(0, L - u)), r, shift, clear: true };
     };
     const floor = 0.7 * rFit; // rTop >= 0.85 rFit
     for (let r = rTop; ; r = Math.max(floor, r * 0.92)) {
@@ -375,7 +407,6 @@ export class RoadNet {
       if (clearOf(c)) break;
       if (r <= floor) { c.clear = false; break; }
     }
-    this._curve.set(key, c);
     return c;
   }
 

@@ -182,10 +182,14 @@ export class Traffic {
     const conflict = (w) => {
       if (w === v || w.dead) return false;
       const c = Math.cos(w.heading() - h);
-      // Same direction goes together, except two cars from different lanes (or streets) whose turns end in the same
-      // exit lane: they would merge side by side in the junction mouth (seen: two cars turning onto Howard St
-      // together, both holding the box, one 3 m right of its path, in contact). One goes, the other waits its turn.
-      if (c >= 0.7) return !!myLane && w.ai && (w.ai.lane !== ai.lane || w.ai.e !== ai.e) && exitLane(w) === myLane;
+      // Same direction goes together, except two cars from different lanes (or streets) that leave the box different
+      // ways (> 45 deg apart: their lines cross, e.g. a car halfway round a left turn onto Howard St heading the way a
+      // car on Howard is about to turn off it; seen: both holding the box, in contact) or whose turns end in the same
+      // exit lane (they would merge side by side in the mouth). One goes, the other waits its turn.
+      if (c >= 0.7) {
+        if (!w.ai || (w.ai.lane === ai.lane && w.ai.e === ai.e)) return false;
+        return Math.cos(exitH(w) - myExit) < 0.7 || (!!myLane && exitLane(w) === myLane);
+      }
       if (c <= -0.7 && Math.cos(myExit - h) > 0.9 && Math.cos(exitH(w) - w.heading()) > 0.9) return false;
       return true;
     };
@@ -332,7 +336,15 @@ export class Traffic {
         const fwd = Math.sin(v.heading()) * n.dx + Math.cos(v.heading()) * n.dz >= 0 ? 1 : -1;
         // facing against a one-way: it has to be recycled, never drive the wrong way down it
         if (n.e.oneway && fwd < 0) ai.deadEnd = true;
-        ai.e = n.e; ai.dir = n.e.oneway ? 1 : fwd; ai.s = ai.dir > 0 ? n.s : n.e.len - n.s; ai.lane = 0; ai.next = null; ai.plan = null; ai.path = null;
+        ai.e = n.e; ai.dir = n.e.oneway ? 1 : fwd; ai.s = ai.dir > 0 ? n.s : n.e.len - n.s; ai.next = null; ai.plan = null; ai.path = null;
+        // the lane it is actually in (was lane 0 always: on a 3-lane one-way a car re-attached from the kerbside lane
+        // steered 7 m across the other two to reach it, into the car beside it)
+        let bestD = Infinity;
+        for (let k = 0; k < ai.net.lanesFor(ai.e, ai.dir); k++) {
+          const lp = ai.net.lanePose(ai.e, ai.dir, k, ai.s, {}), d = Math.hypot(lp.x - p.x, lp.z - p.z);
+          if (d < bestD) { bestD = d; ai.lane = k; }
+        }
+        if (!(bestD < Infinity)) ai.lane = 0;
       }
     }
     // steer for a point ahead along the lane path (lane, junction curve, next lane): pure pursuit by arc length.
