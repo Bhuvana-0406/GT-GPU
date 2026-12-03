@@ -151,7 +151,7 @@ if (TEST_MODE) {
 game.traffic = new Traffic(game, 16);
 await game.traffic.fillHero(sEdge);
 await game.traffic.fill(founder.cur, 6);
-game.tram = buildCableCar(game, sEdge.e, sEdge.s, 45, 175);
+game.tram = await buildCableCar(game, sEdge.e, sEdge.s, 45, 175);
 game.missions = new Missions(game, spawn);
 await game.missions.init();
 const pedT0 = performance.now();

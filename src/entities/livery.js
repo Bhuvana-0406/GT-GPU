@@ -2,12 +2,14 @@
 //
 // The ambulance's texture is a photo of a real van unfolded over a box of ~1,000 big triangles. One colour per face
 // turned the photo's shading into a different grey per facet and its red stripe into a staircase. A livery model
-// instead reads its texture as a few regions (white body, red livery, blue lamp, grey glass, black trim): each texel
-// is classed, a 7x7 majority filter removes the photo's grain and lettering, small islands (window reflections, the
-// text inside the stripe, papercraft fold lines) merge into what surrounds them, and glass is closed over the bars of
-// a blind; the red markings are never filtered away. Each region takes one colour (its mean over the texture), and a
-// body triangle is cut only where two regions meet inside it (liveryDetail), so panels stay big, flat and softly
-// shaded while the stripe, the cross and the windows keep straight outlines, for ~1,500 more triangles.
+// instead reads its texture as a few regions (white body, red livery, blue lamp, grey glass): each texel is classed,
+// a 7x7 majority filter removes the photo's grain and lettering, small islands (window reflections, the text inside
+// the stripe, papercraft fold lines) merge into what surrounds them, glass is closed over the bars of a blind and
+// grown to its convex hull (straight-sided panes), and the red markings are never filtered away. Each region takes
+// one colour (its mean over the texture), and a body triangle is cut only where two regions meet inside it
+// (liveryDetail), so panels stay big, flat and softly shaded while the stripe and the windows keep straight
+// outlines, for ~1,500 more triangles. The photo's black (printed tyres, grille slats, fold shadows) is body, and
+// its crosses are lifted out: vehicle.js lays the crosses, grille and bumpers back on as flat geometry.
 //
 // The police car and the cab share a hand-painted atlas (scheme 'painted'): flat paint, blue-tinted glass, black
 // background between the uv islands. Their texels class as white, paint (yellow), black, grey trim, glass, lamp red
@@ -20,10 +22,10 @@
 const LIV = { WHITE: 0, RED: 1, GLASS: 2, BLACK: 3, BLUE: 4, PAINT: 5, GREY: 6, VOID: 7 };
 const NC = 8;
 // islands smaller than this (texels on a 512 x 512 map) merge into their surroundings; 0 = always kept
-// (photo, the ambulance: red specks of stray lettering, the cross is ~250 texels; black: lettering and rails under
-// the stripe ~260. painted, the police car and the cab: the roof bar's red and blue pads and the lamps are kept;
+// (photo, the ambulance: red specks of stray lettering, the cross is ~250 texels; glass: the dark specks inside the
+// stripe, up to ~300, while every window is over 1,000; the photo has no black class. painted, the police car and the cab: the roof bar's red and blue pads and the lamps are kept;
 // lettering goes by the enclosed rule below)
-const KEEP = { photo: [1500, 40, 150, 400, 0, 0, 0, 0], painted: [150, 12, 60, 60, 12, 150, 60, 0] };
+const KEEP = { photo: [1500, 40, 400, 400, 0, 0, 0, 0], painted: [150, 12, 60, 60, 12, 150, 60, 0] };
 // painted liveries: an island this small (texels at 512) lying inside one paint region (>= 85 % of its border white
 // or paint) merges into it whatever its class: the door's "POLICE" and badge, the cab's "TAXI" letters, checkers and
 // fare sticker. Glass is exempt (windows are islands inside the black body).
@@ -34,11 +36,14 @@ const ENCLOSED_DARK = 600;
 const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
 const lin = (c) => LIN[c];
 
-// Texel class of a photographed livery (the ambulance): white body, red markings, blue lamp, grey glass, black trim.
+// Texel class of a photographed livery (the ambulance): white body, red markings, blue lamp, grey glass. Its black
+// is body: on this papercraft photo it is the tyres and arch shadows printed on the side views, the grille's dark
+// slats and fold-line shadows, and every cut of it came out as torn black patches on the nose and sills (the grille
+// and bumpers are laid on as geometry in vehicle.js instead). Black lettering merges into the panel the same way.
 function photoClass(r, g, b) {
   const R = lin(r), G = lin(g), B = lin(b);
   const y = 0.2126 * r + 0.7152 * g + 0.0722 * b; // sRGB luma: window glass ~185, the shaded lower body ~210
-  return R > 0.12 && R > 2.2 * G && R > 2.2 * B ? LIV.RED : B > 0.15 && B > 1.8 * R ? LIV.BLUE : y < 70 ? LIV.BLACK : y < 197 ? LIV.GLASS : LIV.WHITE;
+  return R > 0.12 && R > 2.2 * G && R > 2.2 * B ? LIV.RED : B > 0.15 && B > 1.8 * R ? LIV.BLUE : y < 70 || y >= 197 ? LIV.WHITE : LIV.GLASS;
 }
 
 // Texel class of a hand-painted atlas (police car, cab: flat paint, painted shading, blue-tinted glass). Measured on
@@ -64,7 +69,8 @@ function paintedClass(r, g, b) {
  *   w, h: size in texels.
  *   scheme: 'photo' (a photo of a real vehicle: the ambulance) or 'painted' (a hand-painted atlas: police car, cab).
  * Returns:
- *   { w, h, cls: Uint8Array (an LIV class per texel), mean: per class its mean linear [r, g, b] }
+ *   { w, h, cls: Uint8Array (an LIV class per texel), mean: per class its mean linear [r, g, b], plus: the red crosses
+ *   lifted out of a photo ([{ x, y }] texel centres, painted over white; vehicle.js lays each back on as geometry) }
  */
 export function liveryClasses(d, w, h, scheme = 'photo') {
   const n = w * h, raw = new Uint8Array(n), painted = scheme === 'painted';
@@ -145,12 +151,13 @@ export function liveryClasses(d, w, h, scheme = 'photo') {
     const ny = Math.min(h, y + GR + 1) - Math.max(0, y - GR);
     for (let x = 0; x < w; x++) if (grown[y * w + x] && keep[y * w + x] === ny * (Math.min(w, x + GR + 1) - Math.max(0, x - GR))) cls[y * w + x] = LIV.GLASS;
   }
-  if (!painted) redrawMarkings(cls, w, h, scale);
+  let plus = [];
+  if (!painted) { hullFill(cls, w, h, LIV.GLASS, 200 * scale); plus = redrawMarkings(cls, w, h, scale); }
   // one colour per class: the mean of the texels it covers that were that class to begin with (the photo's shading
   // averages out; the pink blur round the red doesn't wash out the red)
   const sum = Array.from({ length: NC }, () => [0, 0, 0, 0]);
   for (let i = 0; i < n; i++) { if (raw[i] !== cls[i]) continue; const e = sum[cls[i]]; e[0] += lin(d[i * 4]); e[1] += lin(d[i * 4 + 1]); e[2] += lin(d[i * 4 + 2]); e[3]++; }
-  return { w, h, cls, mean: sum.map((e) => (e[3] ? [e[0] / e[3], e[1] / e[3], e[2] / e[3]] : [1, 0, 1])) };
+  return { w, h, cls, plus, mean: sum.map((e) => (e[3] ? [e[0] / e[3], e[1] / e[3], e[2] / e[3]] : [1, 0, 1])) };
 }
 
 // Per texel: how many texels of m (0/1, w x h) lie in the square of radius R round it (summed-area table).
@@ -184,21 +191,80 @@ function padVoid(raw, w, h) {
 }
 
 /**
- * The red markings redrawn as clean shapes (in place, after the region passes). The photo's red cross is ~18 texels
- * across with blurred, uneven arms, and at the mesh's 5 cm cut it came out as a lopsided dagger; its stripe edge
- * wobbles by 2-4 texels, which the cut follows as notches. A red island shaped like a plus (squarish box, filled
- * centre, empty corners) is replaced by an exact symmetric plus 1.35x its size, drawn only over white; a long island
- * (the stripes) gets a 7x7 red/not-red majority, which straightens its edges without touching anything else. Other
- * red (the "03" numbers) stays as it is.
+ * Each island of class c (at least minSize texels) grown to its convex hull, over white only (in place). A photo's
+ * windows are blobs: the frame's shadow and reflections bite notches into their edges and round their corners, and
+ * the cut followed every notch, so the van's windows came out jagged. Their hulls are the straight-sided panes.
+ *
+ * Args:
+ *   cls: class per texel (modified).
+ *   w, h: map size.
+ *   c: the class to fill (glass).
+ *   minSize: smaller islands are left as they are.
+ */
+function hullFill(cls, w, h, c, minSize) {
+  const n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n);
+  const isles = [];
+  for (let s = 0; s < n; s++) {
+    if (seen[s] || cls[s] !== c) continue;
+    const pts = [];
+    let top = 0, len = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+    stack[top++] = s; seen[s] = 1;
+    while (top) {
+      const i = stack[--top], x = i % w, y = (i - x) / w;
+      len++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      // only texels on the island's edge can be hull corners; their four corners bound the island exactly
+      let edge = false;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < n - w ? i + w : -1]) {
+        if (j < 0 || cls[j] !== c) edge = true;
+        else if (!seen[j]) { seen[j] = 1; stack[top++] = j; }
+      }
+      if (edge) pts.push([x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]);
+    }
+    if (len >= minSize) isles.push({ hull: convexHull(pts), x0, x1, y0, y1 });
+  }
+  for (const { hull, x0, x1, y0, y1 } of isles) {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = y * w + x;
+        if (cls[i] !== LIV.WHITE) continue;
+        let inside = true; // texel centre left of every counter-clockwise hull edge
+        for (let k = 0; k < hull.length && inside; k++) {
+          const [ax, ay] = hull[k], [bx, by] = hull[(k + 1) % hull.length];
+          inside = (bx - ax) * (y + 0.5 - ay) - (by - ay) * (x + 0.5 - ax) >= 0;
+        }
+        if (inside) cls[i] = c;
+      }
+    }
+  }
+}
+
+// Convex hull of 2-D points, counter-clockwise (Andrew's monotone chain).
+function convexHull(pts) {
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const p of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+
+/**
+ * The red markings cleaned up (in place, after the region passes). A long red island (the stripes) gets a 7x7
+ * red/not-red majority, which straightens its notched edges without touching anything else. A red island shaped like
+ * a plus (squarish box, filled centre, empty corners) is lifted out, painted over white, and returned: the photo's
+ * cross sits where the side panel's uv folds, and any cut of it, even redrawn exact in texels, came out on the van as
+ * a torn smear; vehicle.js lays it back on as a flat geometric plus. Other red (the "03" numbers) stays as it is.
  *
  * Args:
  *   cls: class per texel (modified).
  *   w, h: map size.
  *   scale: texel count relative to a 512 x 512 map.
+ * Returns:
+ *   the lifted crosses, [{ x, y }] (texel coordinates of each centre).
  */
 function redrawMarkings(cls, w, h, scale) {
   const n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n);
-  const isles = [];
+  const isles = [], plus = [];
   for (let s = 0; s < n; s++) {
     if (seen[s] || cls[s] !== LIV.RED) continue;
     const members = [];
@@ -245,16 +311,9 @@ function redrawMarkings(cls, w, h, scale) {
       + redIn(x0, y0 + 2 * t3y, x0 + t3x, y1 + 1) + redIn(x0 + 2 * t3x, y0 + 2 * t3y, x1 + 1, y1 + 1)) / 4;
     if (centre < 0.7 || corners > 0.2) continue; // not a plus (digits have an open centre or filled corners)
     for (const i of members) cls[i] = LIV.WHITE;
-    // the plus keeps its box's proportions (the panel's uv stretch), so it is square again on the van
-    const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2, Rx = (bw / 2) * 1.35, Ry = (bh / 2) * 1.35;
-    for (let y = Math.floor(cy - Ry); y < Math.ceil(cy + Ry); y++) {
-      for (let x = Math.floor(cx - Rx); x < Math.ceil(cx + Rx); x++) {
-        if (x < 0 || y < 0 || x >= w || y >= h) continue;
-        const dx = Math.abs(x + 0.5 - cx) / Rx, dy = Math.abs(y + 0.5 - cy) / Ry;
-        if (((dx <= 1 / 3 && dy <= 1) || (dy <= 1 / 3 && dx <= 1)) && cls[y * w + x] === LIV.WHITE) cls[y * w + x] = LIV.RED;
-      }
-    }
+    plus.push({ x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2 });
   }
+  return plus;
 }
 
 // Distance (texels) from every texel to the nearest texel of class c, exact (two 1-D squared-distance passes,
@@ -302,7 +361,8 @@ function classDistance(m, c) {
  *     left whole (lights), default [3, 4, 5], glassMinY: below this height grey is body, not glass (a photo's shaded
  *     sills and arches), tail: { z, x } red facing backward behind z and outside |x| becomes tail lamp (aKind 4), screen:
  *     (centroid, unit normal) => true for a triangle that is windscreen whatever the photo shows there (the photo's
- *     windscreen is a white sky reflection with a black wiper band), glassFine: window outlines cut as finely as the
+ *     windscreen is a white sky reflection with a black wiper band), plain: (centroid, unit normal) => true for a
+ *     triangle that takes no markings (its red is white: the photo's stray numbers), glassFine: window outlines cut as finely as the
  *     markings (a painted atlas: its windows are crisp, and at minEdge their frames came out as saw teeth) }.
  * Returns:
  *   { P, N, C, K } (Float32Arrays) and `counts` (triangles per LIV class).
@@ -337,6 +397,7 @@ export function liveryDetail(src, maps, opts = {}) {
     return [u * m.w, w * m.h];
   };
   const below = (y) => glassMinY !== undefined && y < glassMinY;
+  let plain = false; // this source triangle takes no markings (opts.plain): its red is white
   // texel classes over the triangle on a barycentric grid about 1.5 texels apart (grey below glassMinY is body)
   const tally = (m, vs) => {
     const px = vs.map((v) => texel(m, v));
@@ -349,7 +410,7 @@ export function liveryDetail(src, maps, opts = {}) {
         let x = px[0][0] * a + px[1][0] * b + px[2][0] * c, y = px[0][1] * a + px[1][1] * b + px[2][1] * c;
         x = ((Math.floor(x) % m.w) + m.w) % m.w; y = ((Math.floor(y) % m.h) + m.h) % m.h;
         const k = m.cls[y * m.w + x];
-        cnt[k === LIV.GLASS && below(vs[0].p[1] * a + vs[1].p[1] * b + vs[2].p[1] * c) ? LIV.WHITE : k]++;
+        cnt[(k === LIV.GLASS && below(vs[0].p[1] * a + vs[1].p[1] * b + vs[2].p[1] * c)) || (k === LIV.RED && plain) ? LIV.WHITE : k]++;
       }
     }
     let tot = 0;
@@ -372,7 +433,7 @@ export function liveryDetail(src, maps, opts = {}) {
   // straight cut puts more than cutArea on the wrong side (the border bends inside it)
   const cut = (m, vs, A, B, fa, ar, any = false) => { // any: keep the straight cut whatever it misplaces
     const low = below((vs[0].p[1] + vs[1].p[1] + vs[2].p[1]) / 3);
-    const set = (c) => (c === LIV.WHITE && low ? [LIV.WHITE, LIV.GLASS] : [c]);
+    const set = (c) => (c === LIV.WHITE ? [LIV.WHITE, ...(low ? [LIV.GLASS] : []), ...(plain ? [LIV.RED] : [])] : [c]);
     const sA = set(A), sB = set(B);
     const s = vs.map((v) => dist(m, sB, v) - dist(m, sA, v)); // > 0: on A's side
     const pos = s.map((x) => x >= 0), nPos = pos.filter(Boolean).length;
@@ -425,6 +486,10 @@ export function liveryDetail(src, maps, opts = {}) {
     if (opts.screen) {
       const c = [0, 1, 2].map((q) => (vs[0].p[q] + vs[1].p[q] + vs[2].p[q]) / 3), nn = [0, 1, 2].map((q) => vs[0].n[q] + vs[1].n[q] + vs[2].n[q]), l = Math.hypot(...nn) || 1;
       if (opts.screen(c, nn.map((x) => x / l))) { emit(maps[ti], vs, LIV.GLASS, k); continue; }
+    }
+    if (opts.plain) {
+      const c = [0, 1, 2].map((q) => (vs[0].p[q] + vs[1].p[q] + vs[2].p[q]) / 3), nn = [0, 1, 2].map((q) => vs[0].n[q] + vs[1].n[q] + vs[2].n[q]), l = Math.hypot(...nn) || 1;
+      plain = opts.plain(c, nn.map((x) => x / l));
     }
     split(maps[ti], vs, k, 0);
   }

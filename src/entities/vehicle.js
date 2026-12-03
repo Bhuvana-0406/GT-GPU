@@ -14,25 +14,36 @@ import { liveryClasses, liveryDetail } from './livery.js';
 // paint: material name(s) repainted per car; 'auto' finds the paint on a one-texture atlas car; null keeps a livery.
 // wheel: wheel mesh names, or 'auto' for models whose wheels are welded into one mesh (found by shape, loadTemplate).
 // livery: a textured body read as clean colour regions, cut finer along their borders (livery.js): 'photo' for a photo
-// of a real vehicle (the ambulance), 'painted' for a hand-painted atlas (police car, cab). lamp: [height, x] of the
-// headlamp patches as shares of the body height and half width (withHeadlamps).
+// of a real vehicle (the ambulance), 'painted' for a hand-painted atlas (police car, cab). lamp: [height, x, w, h] of
+// the headlamp patches, height and x as shares of the body height and half width, w and h their half size in metres
+// (default 0.15 x 0.07); tail: the same for tail-lamp patches (withLamps). Either is laid on only when the model has
+// no lamp faces of that kind itself.
 const CAR_MODELS = {
   suv: { url: 'vehicles-quaternius/objects/cars__SUV/cars__SUV.glb', paint: /^white$/i, wheel: /wheel/i },
   taxi: { url: 'vehicles-quaternius/objects/cars__Taxi/cars__Taxi.glb', paint: /^yellow$/i, wheel: /wheel/i },
   van: { url: 'vehicles-objaverse/objects/french-delivery-van-a350a422/french-delivery-van-a350a422.glb', paint: /^body$/i, wheel: /wheel_/i, mass: 1.3 },
   compact: { url: 'vehicles-objaverse/objects/british-compact-car-low-poly-model-e9dd83b4/british-compact-car-low-poly-model-e9dd83b4.glb', paint: /^miner_body$/i, wheel: /^wheel_/i },
   mini: { url: 'vehicles-objaverse/objects/british-compact-car-low-poly-model-f1e9c43c/british-compact-car-low-poly-model-f1e9c43c.glb', paint: /_BODY$/, wheel: /^(tier|rim)/i, mass: 0.85 },
-  muscle: { url: 'vehicles-objaverse/objects/classic-muscle-car-641efc88/classic-muscle-car-641efc88.glb', paint: /^Material$/, wheel: 'auto' },
-  vintage: { url: 'vehicles-objaverse/objects/fancy-car-780c75b7/fancy-car-780c75b7.glb', paint: 'auto', wheel: 'auto' },
+  muscle: { url: 'vehicles-objaverse/objects/classic-muscle-car-641efc88/classic-muscle-car-641efc88.glb', paint: /^Material$/, wheel: 'auto', tail: [0.5, 0.6, 0.2, 0.05] },
+  vintage: { url: 'vehicles-objaverse/objects/fancy-car-780c75b7/fancy-car-780c75b7.glb', paint: 'auto', wheel: 'auto', lamp: [0.55, 0.475, 0.055, 0.03], tail: [0.4, 0.8, 0.05, 0.04] },
   cab: { url: 'vehicles-objaverse/objects/taxi-sedan-210f95a0/taxi-sedan-210f95a0.glb', paint: null, wheel: 'auto', livery: 'painted', lamp: [0.46, 0.58] },
   ambulance: { url: 'vehicles-objaverse/objects/ambulance-van-f3daf79e/ambulance-van-f3daf79e.glb', paint: null, wheel: 'auto', mass: 1.4, livery: 'photo', lamp: [0.37, 0.68] },
   // police: the cab's sister model (same rig, 1,660 triangles, one atlas): black-and-white livery kept as authored.
   // wheelsLike: its wheel is the cab's (94 triangles both, radius 0.359 vs 0.354 m), so it rides in the cab's wheel
   // pool: police and cabs on screen together draw their wheels in one call, not two.
   police: { url: 'vehicles-objaverse/objects/police-sedan-692c68c4/police-sedan-692c68c4.glb', paint: null, wheel: 'auto', wheelsLike: 'cab', livery: 'painted', lamp: [0.46, 0.58] },
-  kei: { url: 'vehicles-objaverse/objects/japanese-mini-truck-d5d93879/japanese-mini-truck-d5d93879.glb', paint: null, wheel: 'auto', mass: 0.85, decimate: 0.28, service: 'kei', lamp: [0.38, 0.65] },
-  bus: { url: 'vehicles-objaverse/objects/city-bus-050e8acd/city-bus-050e8acd.glb', paint: null, wheel: 'auto', mass: 1.8, service: 'bus', lamp: [0.35, 0.65] },
-  fire: { url: 'vehicles-objaverse/objects/fire-truck-e0fadd42/fire-truck-e0fadd42.glb', paint: null, wheel: /bombllanta|bombrueda/i, mass: 1.6, service: 'fire', lamp: [0.4, 0.65] },
+  // kei: roles per source mesh, not the height bands of serviceLivery (they painted the bed, chassis and bumpers one
+  // colour and left the cab glass single-sided, so the cab read as a melted cage). Object_3 is the glass,
+  // Object_9/Object_8 the cab shell, bed floor and rails (paint), Object_4-6 bumpers, chassis, axles, lamps
+  // (dark trim), Object_7 grille, mirrors and hooks (grey). Tyres are found by shape ('auto') before the roles apply.
+  kei: {
+    url: 'vehicles-objaverse/objects/japanese-mini-truck-d5d93879/japanese-mini-truck-d5d93879.glb', paint: null,
+    wheel: 'auto', mass: 0.85, decimate: 0.45, lamp: [0.38, 0.6, 0.08, 0.06], tail: [0.4, 0.65, 0.07, 0.05],
+    parts: [[/^Object_3$/, 2, 0xFFFFFF, true], [/^Object_[89]$/, 1, 0xFFFFFF], [/^Object_[456]$/, 0, 0x343642],
+      [/^Object_7$/, 0, 0x9299A0]],
+  },
+  bus: { url: 'vehicles-objaverse/objects/city-bus-050e8acd/city-bus-050e8acd.glb', paint: null, wheel: 'auto', mass: 1.8, service: 'bus', lamp: [0.35, 0.65], tail: [0.22, 0.85, 0.08, 0.1] },
+  fire: { url: 'vehicles-objaverse/objects/fire-truck-e0fadd42/fire-truck-e0fadd42.glb', paint: null, wheel: /bombllanta|bombrueda|bomrueda/i, mass: 1.6, service: 'fire', lamp: [0.4, 0.65], tail: [0.28, 0.68, 0.08, 0.08] },
 };
 
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
@@ -237,6 +248,7 @@ function soupOf(root, def) {
     const id = metas.length;
     metas.push({ name: o.name || '', parent: o.parent?.name || '' });
     const mats = [].concat(o.material), geo = o.geometry;
+    const part = def.parts?.find(([re]) => re.test(o.name || '')); // [mesh name, role, colour, both sides]
     const groupsList = geo.groups.length ? geo.groups : [{ start: 0, count: geo.index ? geo.index.count : geo.attributes.position.count, materialIndex: 0 }];
     const ng = floatGeometry(geo).applyMatrix4(o.matrixWorld);
     if (!ng.attributes.normal) ng.computeVertexNormals();
@@ -244,7 +256,7 @@ function soupOf(root, def) {
     const vcol = ng.attributes.color;
     for (const gr of groupsList) {
       const m = mats[gr.materialIndex] || mats[0];
-      const k = kindOf(m, def);
+      const k = part ? part[1] : kindOf(m, def);
       const map = m.map, pix = map ? texPixels(map) : null;
       const uv = map ? ng.attributes[map.channel ? 'uv' + map.channel : 'uv'] : null;
       if (map) map.updateMatrix();
@@ -258,18 +270,26 @@ function soupOf(root, def) {
       for (let t = t0; t < t1; t++) {
         const a = t * 3;
         if (pix && uv) { faceTexel(map, pix, uv, a, ft); if (cut && k !== 2 && ft.a < 0.5) continue; }
-        for (let c = 0; c < 3; c++) {
-          const i = a + c;
-          col.copy(m.color || tc.setRGB(1, 1, 1));
-          if (pix && uv) col.multiply(ft);
-          else if (map) col.multiplyScalar(0.8);
-          if (vcol) col.multiply(tc.fromBufferAttribute(vcol, i));
-          P.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); N.push(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]);
-          C.push(col.r, col.g, col.b); K.push(k);
-          if (def.livery) UV.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+        // a part with an explicit role takes its designed colour; one drawn from both sides (single-sided glass seen
+        // from outside is back-face culled: the cab read as an empty cage) is pushed again, reversed and flipped
+        for (const flip of part && part[3] ? [1, -1] : [1]) {
+          for (let c = 0; c < 3; c++) {
+            const i = a + (flip > 0 ? c : (3 - c) % 3);
+            if (part) col.setHex(part[2]);
+            else {
+              col.copy(m.color || tc.setRGB(1, 1, 1));
+              if (pix && uv) col.multiply(ft);
+              else if (map) col.multiplyScalar(0.8);
+              if (vcol) col.multiply(tc.fromBufferAttribute(vcol, i));
+            }
+            P.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+            N.push(flip * nor[i * 3], flip * nor[i * 3 + 1], flip * nor[i * 3 + 2]);
+            C.push(col.r, col.g, col.b); K.push(k);
+            if (def.livery) UV.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+          }
+          M.push(id);
+          if (def.livery) T.push(ti);
         }
-        M.push(id);
-        if (def.livery) T.push(ti);
       }
     }
   });
@@ -338,6 +358,7 @@ function liveryGeo(g, S, tris, opts) {
   tris.forEach((t, j) => { T[j] = S.T[t]; for (let q = 0; q < 6; q++) UV[j * 6 + q] = S.UV[t * 6 + q]; });
   const a = g.attributes;
   const L = liveryDetail({ P: a.position.array, N: a.normal.array, C: a.color.array, K: a.aKind.array, UV, T }, S.maps, opts);
+  const plus = locatePlus(a.position.array, a.normal.array, UV, T, S.maps);
   g.dispose();
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(L.P, 3));
@@ -345,58 +366,168 @@ function liveryGeo(g, S, tris, opts) {
   out.setAttribute('color', new THREE.BufferAttribute(L.C, 3));
   out.setAttribute('aKind', new THREE.BufferAttribute(L.K, 1));
   out.computeBoundingSphere();
-  out.userData.livery = { from: tris.length, tris: L.P.length / 9, counts: L.counts };
+  out.userData.livery = { from: tris.length, tris: L.P.length / 9, counts: L.counts, plus };
+  return out;
+}
+
+// Where each cross lifted out of a livery map (livery.js `plus`, texel centres) lies on the body: the triangle whose uv
+// covers it, interpolated, with that face's outward normal. [{ p: [x, y, z], n: [x, y, z] }], one per place on the
+// body (a uv area mapped twice gives two).
+function locatePlus(P, N, UV, T, maps) {
+  const out = [];
+  for (let j = 0; j < T.length; j++) {
+    const m = maps[T[j]];
+    if (!m || !m.plus.length) continue;
+    const e = m.uvm, t = [0, 1, 2].map((c) => { const u = UV[j * 6 + c * 2], v = UV[j * 6 + c * 2 + 1]; return [(e[0] * u + e[3] * v + e[6]) * m.w, (e[1] * u + e[4] * v + e[7]) * m.h]; });
+    const d = (t[1][1] - t[2][1]) * (t[0][0] - t[2][0]) + (t[2][0] - t[1][0]) * (t[0][1] - t[2][1]);
+    if (Math.abs(d) < 1e-9) continue;
+    for (const q of m.plus) {
+      const l0 = ((t[1][1] - t[2][1]) * (q.x - t[2][0]) + (t[2][0] - t[1][0]) * (q.y - t[2][1])) / d;
+      const l1 = ((t[2][1] - t[0][1]) * (q.x - t[2][0]) + (t[0][0] - t[2][0]) * (q.y - t[2][1])) / d, l2 = 1 - l0 - l1;
+      if (l0 < 0 || l1 < 0 || l2 < 0) continue;
+      const p = [0, 1, 2].map((k) => P[j * 9 + k] * l0 + P[j * 9 + 3 + k] * l1 + P[j * 9 + 6 + k] * l2);
+      const n = [0, 1, 2].map((k) => N[j * 9 + k] + N[j * 9 + 3 + k] + N[j * 9 + 6 + k]);
+      if (!out.some((o) => Math.hypot(o.p[0] - p[0], o.p[1] - p[1], o.p[2] - p[2]) < 0.3)) out.push({ p, n });
+    }
+  }
   return out;
 }
 
 /**
- * Two headlamp patches laid onto a livery body's nose (aKind 3, 8 triangles in the same geometry: no draw call).
- * The ambulance photo's lamps are small grey smudges no colour rule can tell from the white panel round them, and
- * the face rule (a bright pale face on the nose) lit the whole white front, 23 faces, 0.9 m2, as a glowing block.
- * Each patch point is found by a ray from in front of the car straight back onto the body, so the patch follows
- * the curved nose; it sits 6 mm proud of the surface.
+ * Flat patches laid onto a body (in the same geometry: no draw call). Each patch point is found by a ray cast onto
+ * the body from outside, so a patch follows a curved panel; it sits 6 mm proud of the surface.
+ *
+ * Args:
+ *   g: body geometry (ground at y = 0, nose toward +z); disposed when replaced.
+ *   patches: [{ o (THREE.Vector3: the patch centre, outside the body), dir (unit Vector3: the rays, into the body),
+ *     u, v (unit Vector3s across the patch), us, vs (lattice offsets along u and v, m), cells ([i, j] lattice cells
+ *     to fill), color ([r, g, b] linear), kind (aKind), maxDist (optional: a ray hitting farther than this from its
+ *     start counts as a miss) }]. A patch whose rays don't all hit is left out.
+ *   stats: optional; stats.landed counts the patches laid.
+ * Returns:
+ *   the geometry with the patches appended (g itself if none landed).
+ */
+function withPatches(g, patches, stats = {}) {
+  stats.landed = 0;
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const rc = new THREE.Raycaster(), P = [], N = [], C = [], K = [];
+  const start = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3();
+  for (const pt of patches) {
+    const q = [];
+    for (const dv of pt.vs) {
+      const row = [];
+      for (const du of pt.us) {
+        rc.set(start.copy(pt.o).addScaledVector(pt.u, du).addScaledVector(pt.v, dv), pt.dir);
+        const hit = rc.intersectObject(mesh, false)[0];
+        if (!hit || hit.distance > (pt.maxDist ?? Infinity)) break;
+        const n = hit.face.normal.clone();
+        if (n.dot(pt.dir) > 0) n.negate();
+        row.push({ p: hit.point.clone().addScaledVector(n, 0.006), n });
+      }
+      if (row.length < pt.us.length) break;
+      q.push(row);
+    }
+    if (q.length < pt.vs.length) { (stats.missed = stats.missed || []).push(pt.name || '?'); continue; }
+    stats.landed++;
+    for (const [i, j] of pt.cells) {
+      let tri = [q[j][i], q[j][i + 1], q[j + 1][i + 1], q[j][i], q[j + 1][i + 1], q[j + 1][i]];
+      // wound to face out of the body (against the rays)
+      if (ab.subVectors(tri[1].p, tri[0].p).cross(ac.subVectors(tri[2].p, tri[0].p)).dot(pt.dir) > 0) tri = [tri[0], tri[2], tri[1], tri[3], tri[5], tri[4]];
+      for (const c of tri) { P.push(c.p.x, c.p.y, c.p.z); N.push(c.n.x, c.n.y, c.n.z); C.push(...pt.color); K.push(pt.kind); }
+    }
+  }
+  mesh.material.dispose();
+  if (!P.length) return g;
+  const a = g.attributes, n0 = a.position.count, n1 = P.length / 3;
+  const cat = (src, add, k) => { const o = new Float32Array((n0 + n1) * k); o.set(src.array); o.set(add, n0 * k); return new THREE.BufferAttribute(o, k); };
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', cat(a.position, P, 3));
+  out.setAttribute('normal', cat(a.normal, N, 3));
+  out.setAttribute('color', cat(a.color, C, 3));
+  out.setAttribute('aKind', cat(a.aKind, K, 1));
+  // an indexed body (decimate's output, the kei) keeps its index, extended over the patches
+  if (g.index) out.setIndex([...g.index.array, ...Array.from({ length: n1 }, (_, i) => n0 + i)]);
+  out.computeBoundingSphere();
+  out.userData = g.userData;
+  g.dispose();
+  return out;
+}
+
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1), BACK = new THREE.Vector3(0, 0, -1);
+
+/**
+ * Two lamp patches laid onto a body's nose (headlamps, aKind 3) or tail (tail lamps, aKind 4), 8 triangles. The
+ * ambulance photo's lamps are small grey smudges no colour rule can tell from the white panel round them, and the
+ * face rule (a bright pale face on the nose) lit the whole white front, 23 faces, 0.9 m2, as a glowing block; the
+ * muscle car's tail lamps are modelled into a black panel and the vintage car's, the bus's and the fire truck's are
+ * not modelled at all. A 3 x 2 lattice per lamp: a sedan's nose wraps round the corner (0.2 m deeper at the lamp's
+ * outer end), and a flat quad between four corner hits sank under the surface there and was never seen.
  *
  * Args:
  *   g: body geometry (ground at y = 0, nose toward +z); disposed when replaced.
  *   y: lamp centre height.
  *   half: half the body width.
  *   xs: lamp centre off the middle, as a share of half.
+ *   rear: tail lamps (on the -z end) instead of headlamps.
+ *   w, h: half the lamp's width and height (m).
  * Returns:
- *   the geometry with the patches appended (g itself if a ray missed).
+ *   the geometry with the patches appended.
  */
-function withHeadlamps(g, y, half, xs = 0.68) {
+function withLamps(g, y, half, xs = 0.68, rear = false, w = 0.15, h = 0.07) {
   g.computeBoundingBox();
-  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-  const rc = new THREE.Raycaster(), dir = new THREE.Vector3(0, 0, -1), z0 = g.boundingBox.max.z + 1;
-  const W = 0.15, Hh = 0.07, P = [], N = [];
-  for (const sx of [-1, 1]) {
-    // a 3 x 2 grid of hits (4 triangles): a sedan's nose wraps round the corner (0.2 m deeper at the lamp's outer
-    // end), and a flat quad between four corner hits sank under the surface there and was never seen
-    const cx = sx * half * xs, q = [];
-    for (const dy of [-Hh, Hh]) {
-      for (const dx of [-W, 0, W]) {
-        rc.set(new THREE.Vector3(cx + dx, y + dy, z0), dir);
-        const hit = rc.intersectObject(mesh, false)[0];
-        if (!hit) { mesh.material.dispose(); return g; }
-        const n = hit.face.normal.clone();
-        if (n.z < 0) n.negate();
-        q.push({ p: hit.point.clone().addScaledVector(n, 0.006), n });
-      }
-    }
-    // triangles facing +z (counter-clockwise seen from the front); row 0 is the lower edge
-    for (const i of [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4]) { P.push(q[i].p.x, q[i].p.y, q[i].p.z); N.push(q[i].n.x, q[i].n.y, q[i].n.z); }
+  const z0 = rear ? g.boundingBox.min.z - 1 : g.boundingBox.max.z + 1;
+  return withPatches(g, [-1, 1].map((sx) => ({
+    o: new THREE.Vector3(sx * half * xs, y, z0), dir: rear ? FWD : BACK, u: X, v: Y, maxDist: 2.2, // the vintage car's lamps sit 0.7 m in from its spare wheel
+    us: [-w, 0, w], vs: [-h, h], cells: [[0, 0], [1, 0]], color: rear ? [0.6, 0.08, 0.1] : [1, 1, 1], kind: rear ? 4 : 3,
+  })));
+}
+
+/**
+ * The photo-livery van's markings and trim as flat geometry (the photo's own black and its crosses are body white,
+ * livery.js): a red plus on each flank where the photo's cross was, a dark grille between the headlamps, and dark
+ * bumpers front and back. ~150 triangles; they stay crisp at any distance, where every cut of the photo tore.
+ *
+ * Args:
+ *   g: body geometry (ground at y = 0, nose toward +z); disposed when replaced.
+ *   crosses: [{ p, n }] each cross centre on the body and its outward normal (liveryGeo's userData.livery.plus).
+ *   red: the stripe's red, linear [r, g, b].
+ *   o: { lampY (headlamp height), half (half width), lampX (lamp centre off the middle, share of half) }.
+ * Returns:
+ *   the geometry with the patches appended.
+ */
+function withVanMarkings(g, crosses, red, { lampY, half, lampX }) {
+  g.computeBoundingBox();
+  const b = g.boundingBox, dark = new THREE.Color(0x2B2C33), grille = new THREE.Color(0x3A3D46);
+  const patches = [];
+  // plus: 0.4 m across, arms a third of that; a 4 x 4 lattice, the five middle cells
+  // (each flank's photo puts its cross in a different place: the left one sits a window further back)
+  const A = 0.2, a = A / 3;
+  for (const c of crosses) {
+    const n = new THREE.Vector3(c.n[0], 0, c.n[2]).normalize();
+    patches.push({ o: new THREE.Vector3(...c.p).addScaledVector(n, 0.6), dir: n.clone().negate(), u: new THREE.Vector3().crossVectors(Y, n), v: Y,
+      us: [-A, -a, a, A], vs: [-A, -a, a, A], cells: [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]], color: red, kind: 0, name: 'cross' });
+  }
+  // grille: between the lamps' inner edges, as tall as the lamps
+  const gx = Math.max(0.2, half * lampX - 0.2), cols = (w, k) => Array.from({ length: k + 1 }, (_, i) => -w + (2 * w * i) / k);
+  const grid = (k, rows) => Array.from({ length: k * rows }, (_, i) => [i % k, Math.floor(i / k)]);
+  patches.push({ o: new THREE.Vector3(0, lampY, b.max.z + 1), dir: BACK, u: X, v: Y, us: cols(gx, 4), vs: cols(0.09, 2), cells: grid(4, 2), color: [grille.r, grille.g, grille.b], kind: 0, name: 'grille' });
+  // bumpers: a 22 cm band across the nose and the tail from 4 cm above its lowest edge (the lowest height where rays
+  // across the band's width all land within 30 cm of the end; below it they reach the underbody, or the ambulance's
+  // tow step in the middle of the tail), an 8 x 4 lattice to follow the corners and the tuck under (with two rows the
+  // patch spanned the curve and sank under the tail)
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rc = new THREE.Raycaster();
+  const bw = half * 0.86;
+  for (const [z, dir] of [[b.max.z + 1, BACK], [b.min.z - 1, FWD]]) {
+    let y = b.min.y;
+    const lands = (x) => { rc.set(new THREE.Vector3(x, y, z), dir); const h = rc.intersectObject(mesh, false)[0]; return h && h.distance < 1.3; };
+    for (; y < lampY; y += 0.02) if (cols(bw, 8).every(lands)) break;
+    const by0 = y + 0.04, by1 = by0 + 0.22;
+    patches.push({ o: new THREE.Vector3(0, (by0 + by1) / 2, z), dir, u: X, v: Y, us: cols(bw, 8), vs: cols((by1 - by0) / 2, 4), cells: grid(8, 4), color: [dark.r, dark.g, dark.b], kind: 0, maxDist: 1.6, name: dir === BACK ? 'bumper front' : 'bumper rear' });
   }
   mesh.material.dispose();
-  const a = g.attributes, n0 = a.position.count, n1 = P.length / 3;
-  const cat = (src, add, k) => { const o = new Float32Array((n0 + n1) * k); o.set(src.array); o.set(add, n0 * k); return new THREE.BufferAttribute(o, k); };
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', cat(a.position, P, 3));
-  out.setAttribute('normal', cat(a.normal, N, 3));
-  out.setAttribute('color', cat(a.color, new Array(n1 * 3).fill(1), 3));
-  out.setAttribute('aKind', cat(a.aKind, new Array(n1).fill(3), 1));
-  out.computeBoundingSphere();
-  out.userData = g.userData;
-  g.dispose();
+  const stats = {};
+  const out = withPatches(g, patches, stats);
+  if (out.userData.livery) out.userData.livery.markings = `${stats.landed}/${patches.length}${stats.missed ? ' missed ' + stats.missed.join(', ') : ''}`;
   return out;
 }
 
@@ -548,13 +679,13 @@ function serviceLivery(g, kind, bodyBox, groundLine) {
   const H = bodyBox.max.y - bodyBox.min.y, L = bodyBox.max.z - bodyBox.min.z;
   const colors = {
     cream: new THREE.Color(0xE4D7BE), teal: new THREE.Color(0x367C80), red: new THREE.Color(0xB64235),
-    silver: new THREE.Color(0x9299A0), dark: new THREE.Color(0x343642), white: new THREE.Color(0xFFFFFF),
+    silver: new THREE.Color(0x9299A0), dark: new THREE.Color(0x343642),
   };
   // Large source triangles cross several panels. Clip them at every boundary before assigning a constant role;
   // per-vertex roles would interpolate and turn the whole side of a bus into a cream/glass gradient.
   const cuts = {
     y: [0.12, 0.25, 0.38, 0.4, 0.48, 0.5, 0.68, 0.91].map((v) => bodyBox.min.y + v * H - groundLine),
-    z: (kind === 'bus' ? Array.from({ length: 13 }, (_, i) => i / 12) : kind === 'kei' ? [0, 0.48, 1] : [0, 0.5, 0.55, 1]).map((v) => bodyBox.min.z + v * L),
+    z: (kind === 'bus' ? Array.from({ length: 13 }, (_, i) => i / 12) : [0, 0.5, 0.55, 1]).map((v) => bodyBox.min.z + v * L),
   };
   const clip = (poly, axis, value, keepAbove) => {
     const out = [];
@@ -584,8 +715,8 @@ function serviceLivery(g, kind, bodyBox, groundLine) {
       const c = poly.reduce((s, v) => s.map((x, k) => x + v.p[k] / poly.length), [0, 0, 0]);
       const y = (c[1] + groundLine - bodyBox.min.y) / H, z = (c[2] - bodyBox.min.z) / L;
       const vertical = Math.abs(poly[0].n[1]) < 0.6;
-      let color = kind === 'bus' ? colors.cream : kind === 'kei' ? colors.white : colors.red, role = kind === 'kei' ? 1 : 0;
-      if (vertical && y > 0.5 && y < 0.91 && (kind === 'bus' || (kind === 'kei' ? z > 0.48 : z > 0.55))) role = 2;
+      let color = kind === 'bus' ? colors.cream : colors.red, role = 0;
+      if (vertical && y > 0.5 && y < 0.91 && (kind === 'bus' || z > 0.55)) role = 2;
       else if (y < 0.12) { color = colors.dark; role = 0; }
       else if (kind === 'bus' && y > 0.25 && y < 0.38) color = colors.teal;
       else if (kind === 'fire' && ((y > 0.4 && y < 0.48) || (y > 0.68 && z < 0.5))) color = colors.silver;
@@ -662,15 +793,18 @@ async function loadTemplate(kind) {
       // car), and its windscreen is a sky reflection: raked forward and up, above the bonnet, in the front third
       // (bonnet: mostly up; nose: upright). A painted atlas's glass is its own blue-grey, so neither rule applies.
       bodyGeo = liveryGeo(bodyGeo, S, bodyTris, def.livery === 'painted' ? { tail, glassFine: true } : {
-        glassMinY, tail,
+        glassMinY, tail, glassFine: true,
+        // no red on the nose or on the rear door between the lamps: the photo's "03" numbers there tore into
+        // smears (the stripe ends at the front corners)
+        plain: (c, n) => n[2] > 0.5 || (n[2] < -0.5 && Math.abs(c[0]) < tail.x),
         screen: (c, n) => n[2] > 0.55 && n[1] > 0.2 && c[1] > glassMinY * 1.1 && c[2] > bodyBox.max.z - L * 0.35,
       });
-      bodyGeo = withHeadlamps(bodyGeo, top * def.lamp[0], size.x / 2, def.lamp[1]);
+      bodyGeo = withLamps(bodyGeo, top * def.lamp[0], size.x / 2, def.lamp[1]);
+      if (def.livery === 'photo') {
+        bodyGeo = withVanMarkings(bodyGeo, bodyGeo.userData.livery.plus, S.maps.find((m) => m.plus.length)?.mean[1] ?? [0.52, 0.04, 0.08], { lampY: top * def.lamp[0], half: size.x / 2, lampX: def.lamp[1] });
+      }
     }
-    if (def.service) {
-      serviceLivery(bodyGeo, def.service, bodyBox, groundLine);
-      bodyGeo = withHeadlamps(bodyGeo, (bodyBox.max.y - groundLine) * def.lamp[0], size.x / 2, def.lamp[1]);
-    }
+    if (def.service) serviceLivery(bodyGeo, def.service, bodyBox, groundLine);
     // Dense imports are clustered only after their texture colours and material roles are baked. Keep different
     // roles/colours apart so a simplified truck still has clean glass, paint, trim and lamps.
     if (def.decimate) {
@@ -678,6 +812,11 @@ async function loadTemplate(kind) {
       const C = bodyGeo.attributes.color, K = bodyGeo.attributes.aKind;
       bodyGeo = decimate(bodyGeo, def.decimate, { apart: (v, s) => K.getX(v) !== K.getX(s) || Math.abs(C.getX(v) - C.getX(s)) + Math.abs(C.getY(v) - C.getY(s)) + Math.abs(C.getZ(v) - C.getZ(s)) > 0.12 });
     }
+    // lamps the model doesn't light itself, laid on after decimate (which merged the kei's headlamp patches into its
+    // nose): def.lamp headlamps where no face is aKind 3, def.tail tail lamps where none is aKind 4
+    const has = (k) => bodyGeo.attributes.aKind.array.includes(k), top = bodyBox.max.y - groundLine;
+    if (def.lamp && !has(3)) bodyGeo = withLamps(bodyGeo, top * def.lamp[0], size.x / 2, def.lamp[1], false, def.lamp[2], def.lamp[3]);
+    if (def.tail && !has(4)) bodyGeo = withLamps(bodyGeo, top * def.tail[0], size.x / 2, def.tail[1], true, def.tail[2], def.tail[3]);
     const wheelGeo = shadeWheel(buildGeo(S, pick.tris, wC.x, wC.y, wC.z), r);
     return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
   })();

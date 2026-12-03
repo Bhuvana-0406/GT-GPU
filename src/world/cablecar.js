@@ -1,57 +1,71 @@
 // The 2nd Street cable car: an International Orange landmark that clangs up and down the hero street.
 // Kinematic Rapier body on a lane path (cars bump off it), waits for traffic ahead, loops out of sight.
+// Body: Rail Island Factory's San Francisco cable car (CC0, public/assets/gt-gpu/vehicles-external/sf-cable-car,
+// NOTICE.md), baked once to vertex colours (no textures) in place of the old stacked-box car.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toonMat } from '../core/toon.js';
+import { loadGLTF } from '../core/assets.js';
+import { floatGeometry } from '../utils/math.js';
 import { phys, G, groups, ALL, groundY } from '../core/physics.js';
 import { PAL } from '../core/config.js';
 import { makeContactShadow } from '../entities/shadowblob.js';
 
-function part(geo, color, x, y, z) {
-  const g = geo.toNonIndexed(); g.translate(x, y, z);
-  const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv');
-  return g;
+// Role colours by source material name; every other material keeps its authored colour (cream panels, gold and
+// brass trim, wood ends, dark bogies). The Powell livery's maroon body becomes the game's International Orange.
+const ROLE = { ccBody: PAL.intlOrange, glass: 0x2A3346, black: 0x24232C };
+
+/**
+ * Bake the cable car GLB into one vertex-coloured geometry: car forward on +z, wheels on y = 0, centred on its
+ * footprint. Collision proxies (none in this file today) would be skipped by name.
+ * @returns {Promise<{geo: THREE.BufferGeometry, size: THREE.Vector3, lamp: THREE.Vector3}>}
+ */
+async function bakeGeo() {
+  const gltf = await loadGLTF('vehicles-external/sf-cable-car/sf-cable-car.glb');
+  gltf.scene.updateMatrixWorld(true);
+  const parts = [], lamp = new THREE.Vector3();
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh || /collision|collider/i.test(o.name)) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    const g = floatGeometry(o.geometry).applyMatrix4(o.matrixWorld);
+    const ng = g.index ? g.toNonIndexed() : g;
+    if (!ng.attributes.normal) ng.computeVertexNormals();
+    const c = ROLE[m.name] !== undefined ? new THREE.Color(ROLE[m.name]) : m.color.clone();
+    const n = ng.attributes.position.count, C = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { C[i * 3] = c.r; C[i * 3 + 1] = c.g; C[i * 3 + 2] = c.b; }
+    ng.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    for (const k of Object.keys(ng.attributes)) if (!['position', 'normal', 'color'].includes(k)) ng.deleteAttribute(k);
+    if (m.name === 'lampHead') { ng.computeBoundingBox(); ng.boundingBox.getCenter(lamp); }
+    parts.push(ng);
+  });
+  // the source runs along +x (headlamp at +x); the game's car runs along +z
+  const geo = mergeGeometries(parts, false).rotateY(-Math.PI / 2);
+  lamp.set(-lamp.z, lamp.y, lamp.x);
+  geo.computeBoundingBox();
+  const b = geo.boundingBox, cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+  geo.translate(-cx, -b.min.y, -cz); lamp.x -= cx; lamp.y -= b.min.y; lamp.z -= cz;
+  geo.computeBoundingBox(); geo.computeBoundingSphere();
+  return { geo, size: geo.boundingBox.getSize(new THREE.Vector3()), lamp };
 }
 
-function buildGeo() {
-  const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  const OR = PAL.intlOrange, CREAM = 0xF4ECDD, DARK = 0x2A2638, WOOD = 0x8A5A3C, GLASS = 0x3A3F5C;
-  const parts = [
-    part(B(2.5, 0.35, 8.6), DARK, 0, 0.55, 0),               // chassis
-    part(B(2.5, 1.0, 8.4), OR, 0, 1.2, 0),                    // lower body
-    part(B(2.52, 0.12, 8.42), CREAM, 0, 1.75, 0),             // belt line
-    part(B(2.46, 0.95, 5.0), GLASS, 0, 2.25, 0),              // enclosed cabin windows
-    part(B(2.48, 0.95, 0.25), CREAM, 0, 2.25, 0),             // mullions
-    part(B(2.48, 0.95, 0.25), CREAM, 0, 2.25, 1.6), part(B(2.48, 0.95, 0.25), CREAM, 0, 2.25, -1.6),
-    part(B(2.56, 0.22, 8.8), OR, 0, 2.85, 0),                 // roof fascia
-    part(B(2.2, 0.25, 8.2), CREAM, 0, 3.07, 0),               // roof
-    part(B(0.5, 0.25, 0.5), 0xF2C14E, 0, 3.3, 3.6),           // bell housing
-    part(B(2.9, 0.08, 1.4), WOOD, 0, 0.75, 3.5), part(B(2.9, 0.08, 1.4), WOOD, 0, 0.75, -3.5), // open-end running boards
-    part(B(0.1, 2.1, 0.1), CREAM, 1.2, 1.8, 3.9), part(B(0.1, 2.1, 0.1), CREAM, -1.2, 1.8, 3.9),
-    part(B(0.1, 2.1, 0.1), CREAM, 1.2, 1.8, -3.9), part(B(0.1, 2.1, 0.1), CREAM, -1.2, 1.8, -3.9),
-  ];
-  for (const z of [-2.8, 2.8]) for (const x of [-0.9, 0.9]) parts.push(part(new THREE.CylinderGeometry(0.32, 0.32, 0.2, 10).rotateZ(Math.PI / 2), DARK, x, 0.32, z));
-  return mergeGeometries(parts, false);
-}
-
-export function buildCableCar(game, edge, startS, spanBack, spanAhead) {
+export async function buildCableCar(game, edge, startS, spanBack, spanAhead) {
   const net = game.net;
   const group = new THREE.Group();
-  const mesh = new THREE.Mesh(buildGeo(), toonMat({ vertexColors: true }, { key: 'cablecar', rim: true }));
+  const baked = await bakeGeo();
+  // double-sided: the source's open ends, window frames and dash panels are single sheets seen from both sides
+  const mesh = new THREE.Mesh(baked.geo, toonMat({ vertexColors: true, side: THREE.DoubleSide }, { key: 'cablecar', rim: true }));
   mesh.castShadow = true; mesh.receiveShadow = true;
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xFFE6B0).multiplyScalar(2.5) }));
-  lamp.position.set(0, 2.0, 4.25);
-  group.add(mesh, lamp, makeContactShadow(3.0, 9.4));
+  lamp.position.copy(baked.lamp).add(new THREE.Vector3(0, 0, 0.12)); // just proud of the source's headlamp lens
+  group.add(mesh, lamp, makeContactShadow(baked.size.x, baked.size.z + 0.6));
   game.scene.add(group);
   const R = phys.R;
   const body = phys.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
   phys.world.createCollider(R.ColliderDesc.cuboid(1.25, 1.4, 4.3).setTranslation(0, 1.6, 0).setCollisionGroups(groups(G.CAR, ALL)), body);
   // runs in the oncoming lane (toward the hero camera), from `spanAhead` m ahead to `spanBack` m behind the start
   const dir = edge.oneway ? 1 : -1;
-  // tpl.size: its footprint with the running boards, so Peds.hitCheck strikes people with it like any car (feedback.js)
-  const tram = { group, body, s: 0, speed: 0, curP: new THREE.Vector3(), heading: () => tram.yaw, yaw: 0, isTram: true, bellT: 0, tpl: { size: new THREE.Vector3(2.9, 3.2, 8.8) } };
+  // tpl.size: its measured footprint with the running boards, so Peds.hitCheck strikes people with it like any car
+  const tram = { group, body, s: 0, speed: 0, curP: new THREE.Vector3(), heading: () => tram.yaw, yaw: 0, isTram: true, bellT: 0, tpl: { size: baked.size } };
   const pose = {};
   // path parameter u: distance travelled along the street toward the camera, walking across edge joins by name
   function poseAt(u) {
