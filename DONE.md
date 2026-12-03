@@ -2070,3 +2070,58 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   **0 m2**; cold key 0 `ok:true`, 59.9 fps, no page errors, 38 asset textures (shot `wave_final_key0.png`).
 - **Still open:** 810 m2 junction-edge hex citywide; G4 wide same-name medians (Embarcadero 32.3 / 25.9 m gaps, King
   16.0 m) need a navmesh-aware slab pass; towerlight blocked on real construction/event data; Lane B/C untouched.
+
+## Cable car collider measured from its own mesh
+- **Before (src/world/cablecar.js):** one hand-sized cuboid, half-extents 1.25 x 1.4 x 4.3 centred 1.6 m up, i.e. x
+  +-1.25, y 0.20-3.00, z +-4.30. The baked mesh (measured from its vertices; the bake was already centred, wheels on
+  y = 0) is 3.038 x 3.180 x 8.382 m: x +-1.519, y 0-3.180, z +-4.191. Delta: **0.269 m short of each running board**
+  (and a 0.20 m gap under the box), **0.109 m proud of each end**, 0.18 m short of the roof. Peds.hitCheck already
+  struck with the mesh footprint (tpl.size, +-1.519 x +-4.191), so a person and a car met two different volumes.
+- **Measured shape:** per material, the painted shell `ccBody` reaches |x| 1.30; the only things outboard of it are the
+  running boards `ccStep` (|x| 1.519, y 0.31-0.36, z +-4.0) and their dark edge strip (|x| 1.42, y 0.363). Everything
+  above 0.363 m stays within |x| 1.30 (roof, poles, body).
+- **Now:** `collisionBoxes()` derives the volume from the baked vertices, no hand numbers: body half-width = the
+  `ccBody` vertices' max |x|; board top = highest vertex outboard of that; one box = the bounding box of every vertex
+  at or below the board top, the other = every vertex above it (stacked, no seam). Result: **low box x +-1.519,
+  y 0-0.363, z +-4.191; high box x +-1.300, y 0.363-3.180, z -4.191..4.171.** Footprint from above = 3.038 x 8.382 =
+  `tpl.size`, the rectangle hitCheck uses, so car and person meet the same volume. Same groups (G.CAR vs ALL); no
+  rendering change (material, DoubleSide, geometry untouched).
+- **Proof keys (?test=1, positions only, in cablecar.js):** `Home` puts the player in the parked muscle car at rest
+  18 m ahead in the tram's lane facing it; `Shift+Home` 4.2 m off its right side, 6 m ahead of its centre, facing its
+  flank; `End` the founder 2.1 m right of its centre line 6.5 m ahead (outside the 1.9 m it brakes for); `Shift+End`
+  2.6 m right, 2.5 m ahead, facing its side. Each waits for the tram to cruise at 5.5 m/s. Test-only lines:
+  TRAMCONTACT (first Rapier contact point per car, tram-local, plus `meshGap` = how far the drawn mesh reaches past the
+  contact along the normal, from 5 rays cast onto the baked geometry; > 0 collider short, < 0 proud), TRAMPED
+  (founder struck: centre's distance to the footprint and to the nearest drawn surface, 24 rays), TRAMSIDE (closest
+  the founder got to its centre line while alongside).
+- **Measured, old box (temporarily swapped back) vs now** (all `tools/shots/`):
+  - car into nose: contact at z 4.300, `meshGap` **-0.159 m** (stopped 16 cm short of the drawn nose) ->
+    z 4.191, **-0.038 m**. `cc_before_nose.png`, `cc_after_nose.png`.
+  - car into flank: contact at x 1.250 (y 0.49) with the running board 0.269 m further out (`meshGapBoards` **+0.269**:
+    the car's chassis, 0.26 m up, sat inside the drawn board) -> contact on the board edge x 1.519, `meshGap`
+    **-0.003**, `meshGapBoards` **0.000**. `cc_before_flank.png`, `cc_after_flank.png`.
+  - founder walking into its side as it rolls past (2 runs each): held at 1.760 m from the centre line and knocked
+    (`kind: knock`, 0.241 m inside the strike footprint, which the old box let them reach) -> held at **1.839 m** both
+    runs (board 1.519 + capsule 0.30 + controller offset 0.02), not knocked; the tram rolls by.
+    `cc_before_pedside_1.png`/`_2`, `cc_after_pedside_1.png`/`_2`.
+  - founder stepping into its path: old box, 2 strikes in 5 runs at 0.231 / 0.239 m from the footprint and 0.421 m
+    from the nearest drawn surface at 0.33 m (`cc_before_ped_2.png`, `cc_before_ped_5.png`); now, 1 strike in 7 runs
+    at **0.300 m** from the footprint (= hitCheck's body radius) and **0.300 m** from the drawn fender at 0.33 m, i.e.
+    the body touching the mesh, 0.436 m at hip height where the open platform is set back (`cc_after_ped_6.png`). The
+    other runs the tram braked in time (it brakes for people in its lane) and nobody was struck: this case is
+    timing-dependent, not deterministic.
+- **Known near-fit, not hidden:** the boards are two runs (outboard vertices at z 1.22..4.00 and -4.00..-3.05, from
+  the vertex list); the low box spans the 4.3 m between them, so there the collider stands 0.22 m out from the drawn
+  side below 0.363 m (TRAMSIDE: founder
+  centre 0.62 m from the nearest drawn surface, body 0.32 m). Its front/rear corners beyond the board ends are up to
+  0.19-0.21 m proud at board height (nose run `meshGapBoards` -0.19; a fire truck in the self-test run touched that
+  corner with -0.209). Splitting the low box per board would remove these, but then the footprint stops being the
+  rectangle hitCheck tests; kept one rectangle so car and person agree. Traffic queued beside it touches the low-box
+  corners at < 0.6 m/s (bus, fire truck seen); not measured on the old box.
+- **Behaviour change:** walking into the moving tram's side no longer knocks you aside; you stop against the
+  running boards (the controller holds you 0.02 m outside hitCheck's strike zone). Strikes come from its ends.
+- **Verified:** `npm run build`, `node tools/check` ok; key 0 self-test twice (`cc_selftest_1.png`, `_2`): no
+  SELFTEST FAIL lines (that covers the <= 300 draws / 750k tris / 60 textures budgets; the PASS numbers go to
+  console.log, which the harness does not capture, so I have no draw/tri counts for this branch), 59.9 fps, no page
+  errors. The bursts are 1280x720 chase views: 0.1-0.3 m differences are not readable by eye in them; the numbers
+  above are the evidence.
