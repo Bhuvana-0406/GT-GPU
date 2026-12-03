@@ -138,7 +138,6 @@ class Ped {
       // Cars hitting people go through Peds.hitCheck (launch / dive) instead. People still avoid cars: their own
       // controller's query mask includes CAR.
       this.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PED, ALL & ~G.PED & ~G.CAR)), this.body);
-      phys.owner.set(this.collider.handle, this);
       this.kcc = phys.world.createCharacterController(OFF);
       this.kcc.enableSnapToGround(0.4);
       this.kcc.enableAutostep(0.35, 0.2, false);

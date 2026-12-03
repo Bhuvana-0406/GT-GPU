@@ -25,12 +25,10 @@ export const DOWNTOWN = [PAL.stone, PAL.sand, 0xE2D6C4, 0xCDBFA8];
 export const TOWER = [PAL.glass, 0x8DA3B8, 0x748BA2, 0x9AAFC2];
 
 export const TUNE = {
-  physicsDt: 1 / 60,
   walkSpeed: 1.4, runSpeed: 3.6, sprintSpeed: 7.0,
   accelTime: 0.15, stopTime: 0.1, turnRate: (630 * Math.PI) / 180,
   mouseSens: 0.0025,
   camDist: 4.4, camHeight: 2.05, camMinDist: 2.0, camProbe: 0.3,
-  walkClipSpeed: 1.4, runClipSpeed: 3.8,
   // vehicle
   engineForce: 8600, brakeForce: 140, maxSteer: 0.55, maxSteerHighSpeed: 0.22,
   boostForce: 1.45, boostTop: 1.3, // Shift boost (player-driven only): engine force x / top speed x

@@ -173,7 +173,7 @@ async function makeGPU() {
 
 // A GPU pickup: glowing card on a pallet, bobbing, with fans spinning.
 export class Loot {
-  static async create(scene, x, z, { pallet = true, label = 'GPU' } = {}) {
+  static async create(scene, x, z, { pallet = true } = {}) {
     const l = new Loot();
     l.group = new THREE.Group();
     const gy = groundY(x, z, 300) ?? 5;
@@ -190,7 +190,7 @@ export class Loot {
     l.marker = makeMarker(0x3EE6FF); l.marker.position.y = 1.75; l.group.add(l.marker);
     l.group.add(makeContactShadow(1.3, 1.1));
     scene.add(l.group);
-    l.taken = false; l.t = Math.random() * 5; l.label = label;
+    l.taken = false; l.t = Math.random() * 5;
     return l;
   }
   get pos() { return this.group.position; }

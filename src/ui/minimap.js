@@ -4,7 +4,7 @@
 const X0 = -800, Z0 = -1170, W = 1600, H = 2340, S = 0.75; // px per metre in the offscreen map
 
 const C = {
-  land: '#F1EEE8', block: '#E2DDD3', blockEdge: '#D5CFC3', water: '#A8D0EC', shore: '#93C1E2',
+  land: '#F1EEE8', block: '#E2DDD3', blockEdge: '#D5CFC3', water: '#A8D0EC',
   casing: '#D3CCBF', road: '#FFFFFF', artCasing: '#E3C77E', arterial: '#FCE9B4',
   route: '#2F7BF5', routeCasing: '#FFFFFF', ink: '#2A2638',
 };

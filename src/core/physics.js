@@ -8,10 +8,7 @@ export const groups = (member, filter) => ((member & 0xffff) << 16) | (filter & 
 export const ALL = 0xffff;
 
 export const phys = {
-  R: null, world: null, acc: 0, step: 1 / 60, alpha: 0, ray: null, staticHandles: new Set(),
-  onContactBoundary: null,
-  // collider handle -> the game object that owns it (pedestrians), so a contact can be turned into a shove
-  owner: new Map(),
+  R: null, world: null, acc: 0, step: 1 / 60, alpha: 0, ray: null,
 };
 
 export async function initPhysics() {
@@ -29,9 +26,7 @@ export function addTrimesh(positions, indices, group = G.STATIC, friction = 0.9,
   const desc = R.ColliderDesc.trimesh(positions, indices)
     .setFriction(friction)
     .setCollisionGroups(groups(group, filter));
-  const c = phys.world.createCollider(desc);
-  phys.staticHandles.add(c.handle);
-  return c;
+  return phys.world.createCollider(desc);
 }
 
 // Ray down onto terrain/roads (STATIC) and raised sidewalks (WALK). Returns y or null. `skip`: optional Set of

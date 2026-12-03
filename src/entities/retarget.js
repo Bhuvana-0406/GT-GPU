@@ -59,7 +59,7 @@ function sideAxis(bones, l, r) { return wpos(bones[l], new THREE.Vector3()).sub(
 
 /**
  * Build retargeted clips for one Rocketbox avatar instance (its skeleton must be in bind pose).
- * Returns { clips: {name: AnimationClip}, speeds: {name: m/s}, headRest, cycle }.
+ * Returns { clips: {name: AnimationClip}, speeds: {name: m/s}, headRest, ratio, toeRest, meshMin }.
  */
 export async function retargetFor(avatarRoot, names = ['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']) {
   const src = await loadSource();
@@ -113,7 +113,7 @@ export async function retargetFor(avatarRoot, names = ['Walk_Loop', 'Jog_Fwd_Loo
   const bipRest = bip.position.clone();
 
   const mapIndex = Object.fromEntries(MAP.map(([, t], k) => [t, k]));
-  const out = { clips: {}, speeds: {}, cycles: {}, headRest, ratio, toeRest, meshMin };
+  const out = { clips: {}, speeds: {}, headRest, ratio, toeRest, meshMin };
   for (const name of names) {
     const clip = src.clips[name];
     if (!clip) continue;
@@ -167,7 +167,6 @@ export async function retargetFor(avatarRoot, names = ['Walk_Loop', 'Jog_Fwd_Loo
     tracks.push(new THREE.VectorKeyframeTrack('Bip01.position', times, pTrack));
     out.clips[name] = new THREE.AnimationClip(name, clip.duration, tracks);
     out.speeds[name] = vs > 0.2 ? vs * ratio : 1.4;
-    out.cycles[name] = clip.duration;
   }
   // restore bind pose
   for (const [b, q] of restLocal) b.quaternion.copy(q);

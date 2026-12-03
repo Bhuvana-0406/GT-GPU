@@ -738,11 +738,10 @@ export class Vehicle {
       // winding for a mirrored object but not for a mirrored instance, so with scale.x = -1 every right-hand wheel
       // rendered inside out. The spin is on the parent, so the roll direction is unchanged.
       if (pos[i][0] < 0) w.rotation.y = Math.PI;
-      v.wheels.push({ piv: null, spin: null, mark: w });
       const spin = new THREE.Group(); spin.add(w);
       piv.add(spin);
       v.group.add(piv);
-      Object.assign(v.wheels[v.wheels.length - 1], { piv, spin });
+      v.wheels.push({ piv, spin, mark: w });
     }
     if (kind === 'taxi') {
       // robotaxi: spinning roof lidar puck with a cyan ring (aKind 5), one mesh in the car's own material
@@ -757,7 +756,6 @@ export class Vehicle {
     v.steer = 0; v.sideK = TUNE.sideStiff; v.speed = 0; v.slip = 0;
     v.prevP = new THREE.Vector3(); v.curP = new THREE.Vector3(); v.prevQ = new THREE.Quaternion(); v.curQ = new THREE.Quaternion();
     v.snapshot(); v.prevP.copy(v.curP); v.prevQ.copy(v.curQ);
-    v.lastImpact = 0;
     return v;
   }
 
@@ -907,7 +905,6 @@ export class Vehicle {
     const lat = lv.x * rt.x + lv.z * rt.z, lon = lv.x * fw.x + lv.z * fw.z;
     this.slip = Math.abs(lon) > 2 ? Math.atan2(Math.abs(lat), Math.abs(lon)) : 0;
     this.slipSigned = Math.abs(lon) > 2 ? Math.atan2(lat, Math.abs(lon)) : 0;
-    this.lat = lat; this.lon = lon;
   }
 
   wheelsInContact() { let n = 0; for (let i = 0; i < 4; i++) if (this.vc.wheelIsInContact(i)) n++; return n; }

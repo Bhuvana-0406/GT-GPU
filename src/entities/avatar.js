@@ -136,15 +136,14 @@ export class Avatar {
       if (o.isBone || o.name.startsWith('Bip01')) a.bones[o.name] = o;
       if (o.isMesh) {
         const nm = (o.material.name || '').toLowerCase();
-        const key = nm;
-        if (!matCache.has(key)) {
+        if (!matCache.has(nm)) {
           let mat;
           if (nm.includes('opacity')) mat = opacityMaterial(o.material);
           else if (nm.includes('head')) mat = headMaterial(o.material);
           else mat = bodyMaterial(o.material, tint);
-          matCache.set(key, mat);
+          matCache.set(nm, mat);
         }
-        o.material = matCache.get(key);
+        o.material = matCache.get(nm);
         o.castShadow = castShadow;
         o.receiveShadow = true;
         o.frustumCulled = false;
