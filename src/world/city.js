@@ -1,6 +1,8 @@
 // Load sf-city.glb: terrain/roads/water become toon surfaces + static colliders; GLB walls/roofs are discarded.
 // Buildings come from buildings.json: RoadNet sets their footprints back behind the sidewalk band (setback.js), then
 // finishCity extrudes the trimmed footprints into facades and uses that same geometry as the building colliders.
+// Elevated freeways / overpasses stay in the GLB roads mesh but are stripped here (draw + collider): RoadNet already
+// refuses to drive bridge/layer/tunnel and motorway edges, yet the ribbon still showed and blocked space under decks.
 import * as THREE from 'three';
 import { loadGLTF, loadJSON, loadTex } from '../core/assets.js';
 import { addTrimesh, G } from '../core/physics.js';
@@ -26,6 +28,103 @@ function worldArrays(mesh) {
   return { pos: out, idx };
 }
 
+// Same tags RoadNet skips for driving, plus motorway classes (never in DRIVABLE). Layer ≤ 0 is tunnel / underpass —
+// leave those; only decks above ground are removed from the roads ribbon.
+function isElevatedStreetEdge(e) {
+  if (e.class === 'motorway' || e.class === 'motorway_link') return true;
+  if (e.bridge === true || e.bridge === 'movable') return true;
+  const layer = e.layer;
+  if (layer === true) return true;
+  const n = typeof layer === 'number' ? layer : Number(layer);
+  return Number.isFinite(n) && n > 0;
+}
+
+// Pad beyond OSM width so GLB road skirts / gore areas under ramps are caught (metres past half-width).
+const ELEVATED_PAD_M = 8;
+const ELEVATED_CELL_M = 40;
+
+// Corridor segments for every elevated streets.json edge, in a coarse xz grid for triangle tests.
+function elevatedRoadGrid(streets) {
+  const cell = ELEVATED_CELL_M;
+  const map = new Map();
+  const put = (ix, iz, seg) => {
+    const k = ix * 73856093 ^ iz * 19349663;
+    let b = map.get(k);
+    if (!b) map.set(k, (b = []));
+    b.push(seg);
+  };
+  let nSeg = 0;
+  for (const e of streets.edges) {
+    if (!isElevatedStreetEdge(e) || !e.polyline || e.polyline.length < 2) continue;
+    // Half-width of the keep-out: authored width plus pad so the mesh bleed around the centreline is removed.
+    const half = (e.width_m || 12) * 0.5 + ELEVATED_PAD_M;
+    for (let i = 1; i < e.polyline.length; i++) {
+      const a = e.polyline[i - 1], b = e.polyline[i];
+      const ax = a[0], az = a[2], bx = b[0], bz = b[2];
+      const seg = { ax, az, bx, bz, half };
+      nSeg++;
+      const x0 = Math.min(ax, bx) - half, x1 = Math.max(ax, bx) + half;
+      const z0 = Math.min(az, bz) - half, z1 = Math.max(az, bz) + half;
+      for (let ix = Math.floor(x0 / cell); ix <= Math.floor(x1 / cell); ix++)
+        for (let iz = Math.floor(z0 / cell); iz <= Math.floor(z1 / cell); iz++) put(ix, iz, seg);
+    }
+  }
+  return { map, cell, nSeg };
+}
+
+function distToSeg2(px, pz, seg) {
+  const abx = seg.bx - seg.ax, abz = seg.bz - seg.az;
+  const apx = px - seg.ax, apz = pz - seg.az;
+  const ab2 = abx * abx + abz * abz;
+  const t = ab2 > 1e-8 ? Math.max(0, Math.min(1, (apx * abx + apz * abz) / ab2)) : 0;
+  const dx = px - (seg.ax + abx * t), dz = pz - (seg.az + abz * t);
+  return dx * dx + dz * dz;
+}
+
+// Drop roads-mesh triangles whose centroid lies in an elevated corridor so freeways are neither drawn nor solid.
+// Mutates `roads` geometry in place; returns how many triangles were removed for the load log.
+function stripElevatedRoadGeometry(roads, streets) {
+  const { map, cell, nSeg } = elevatedRoadGrid(streets);
+  if (!nSeg) return { kept: 0, dropped: 0, nSeg: 0 };
+  roads.updateWorldMatrix(true, false);
+  const g = roads.geometry;
+  const pos = g.attributes.position;
+  const mw = roads.matrixWorld;
+  const v = new THREE.Vector3();
+  const srcIdx = g.index ? g.index.array : null;
+  const triCount = srcIdx ? srcIdx.length / 3 : pos.count / 3;
+  const keptIdx = [];
+  let dropped = 0;
+  const nearElevated = (x, z) => {
+    const ix = Math.floor(x / cell), iz = Math.floor(z / cell);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const bucket = map.get((ix + dx) * 73856093 ^ (iz + dz) * 19349663);
+      if (!bucket) continue;
+      for (const seg of bucket) if (distToSeg2(x, z, seg) <= seg.half * seg.half) return true;
+    }
+    return false;
+  };
+  for (let t = 0; t < triCount; t++) {
+    const i0 = srcIdx ? srcIdx[t * 3] : t * 3;
+    const i1 = srcIdx ? srcIdx[t * 3 + 1] : t * 3 + 1;
+    const i2 = srcIdx ? srcIdx[t * 3 + 2] : t * 3 + 2;
+    v.fromBufferAttribute(pos, i0).applyMatrix4(mw);
+    const x0 = v.x, z0 = v.z;
+    v.fromBufferAttribute(pos, i1).applyMatrix4(mw);
+    const x1 = v.x, z1 = v.z;
+    v.fromBufferAttribute(pos, i2).applyMatrix4(mw);
+    const cx = (x0 + x1 + v.x) / 3, cz = (z0 + z1 + v.z) / 3;
+    if (nearElevated(cx, cz)) { dropped++; continue; }
+    keptIdx.push(i0, i1, i2);
+  }
+  // New index only — positions stay; unused verts are harmless for a static ribbon.
+  g.setIndex(keptIdx);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+  return { kept: keptIdx.length / 3, dropped, nSeg };
+}
+
 function lumDetailHook(texName, size, keep = 0.25, gain = 0.5, extra = '') {
   const tex = loadTex(texName);
   return {
@@ -44,14 +143,20 @@ function lumDetailHook(texName, size, keep = 0.25, gain = 0.5, extra = '') {
 }
 
 export async function buildCity(scene) {
-  const [gltf, buildings] = await Promise.all([loadGLTF('sf-city/sf-city.glb'), loadJSON('sf-city/buildings.json')]);
+  // streets.json is loaded here only to mask elevated roads out of the GLB; RoadNet still builds from the later load in main.
+  const [gltf, buildings, streets] = await Promise.all([
+    loadGLTF('sf-city/sf-city.glb'), loadJSON('sf-city/buildings.json'), loadJSON('sf-city/streets.json'),
+  ]);
   const root = gltf.scene;
   root.updateMatrixWorld(true);
   const meshes = {};
   root.traverse((o) => { if (o.isMesh) meshes[o.material.name] = o; });
+  // Drop freeway / overpass tris before colliders are built so draw and physics match (Bay landmark bridge is separate).
+  const elev = stripElevatedRoadGeometry(meshes.roads, streets);
+  console.info(`[city] elevated roads stripped: ${elev.dropped} tris removed, ${elev.kept} kept (${elev.nSeg} corridor segs)`);
   // ground: the terrain / roads colliders (all) and the road ribbon's alone (roads), which streetmesh.js rays one by
   // one while it builds (the world's ground ray sees no collider until the first physics step)
-  const out = { meshes, bounds: null, ground: { all: [], roads: [] } };
+  const out = { meshes, bounds: null, ground: { all: [], roads: [] }, elevatedRoadStrip: elev };
 
   for (const [name, m] of Object.entries(meshes)) {
     if (name === 'water' || name.startsWith('walls_') || name.startsWith('roofs_')) continue;
