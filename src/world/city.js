@@ -49,12 +49,16 @@ export async function buildCity(scene) {
   root.updateMatrixWorld(true);
   const meshes = {};
   root.traverse((o) => { if (o.isMesh) meshes[o.material.name] = o; });
-  const out = { meshes, bounds: null };
+  // ground: the terrain / roads colliders (all) and the road ribbon's alone (roads), which streetmesh.js rays one by
+  // one while it builds (the world's ground ray sees no collider until the first physics step)
+  const out = { meshes, bounds: null, ground: { all: [], roads: [] } };
 
   for (const [name, m] of Object.entries(meshes)) {
     if (name === 'water' || name.startsWith('walls_') || name.startsWith('roofs_')) continue;
     const { pos, idx } = worldArrays(m);
-    addTrimesh(pos, idx, G.STATIC, name === 'roads' ? 1.0 : 0.9);
+    const c = addTrimesh(pos, idx, G.STATIC, name === 'roads' ? 1.0 : 0.9);
+    out.ground.all.push(c);
+    if (name === 'roads') out.ground.roads.push(c);
   }
   const terrain = meshes.terrain;
   terrain.geometry.computeBoundingBox();
