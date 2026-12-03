@@ -131,7 +131,7 @@ export class Missions {
       const sp = { e: n.e, dir, s: dir > 0 ? n.s : n.e.len - n.s };
       const p = net.lanePose(sp.e, sp.dir, 0, sp.s, {});
       const d = Math.hypot(p.x - t.x, p.z - t.z);
-      if (d < 50 || d > 120) continue;
+      if (d < 50 || d > 120 || g.traffic.seen(p.x, p.z)) continue;
       const v = await Vehicle.create(g.scene, 'van', p.x, p.z, Math.atan2(p.fx, p.fz), { paint: 0xF7F3E8, role: 'courier' });
       v.ai = new LaneAI(net, sp.e, sp.dir, 0, sp.s); v.ai.cruise = 13;
       const mk = makeMarker(0x3EE6FF); mk.position.y = v.tpl.size.y + 0.6; v.group.add(mk); v.marker = mk;

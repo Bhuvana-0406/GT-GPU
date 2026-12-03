@@ -269,7 +269,7 @@ export class Traffic {
 
   async fill(center, n = this.count) {
     const jobs = [];
-    for (let i = 0; i < n; i++) jobs.push(this.spawnOne(center, 25, 160, true));
+    for (let i = 0; i < n; i++) jobs.push(this.spawnOne(center, 25, 160));
     await Promise.all(jobs);
   }
 

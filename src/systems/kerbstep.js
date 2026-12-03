@@ -69,6 +69,7 @@ export function kerbStepMove(p, x, z, mx, mz, dt, groundY, offKerb = -0.34) {
   // the kerb corner, its centre over the road) for 0.2 s while walking along the kerb or into it: step onto the kerb
   // it rests on
   const under = groundY(x, z, feet + 0.4, 0.8);
+  p.groundUnder = under; // the edge hold below tests this same point in the same fixed step
   p.rideT = under !== null && feet - under > 0.05 && feet - under < 0.4 ? (p.rideT || 0) + dt : 0;
   p.rideWhy = p.rideT > 0 ? 'wait' : null; // (KERB telemetry: why a rider is not stepped up yet)
   if (p.rideT > 0.2) {
@@ -129,9 +130,10 @@ export function kerbStepMove(p, x, z, mx, mz, dt, groundY, offKerb = -0.34) {
  * followed the road or the body, flipping between them. m: the controller's computed move (x, z adjusted in place).
  * Returns true when it held.
  */
-export function kerbEdgeHold(p, x, z, m, groundY) {
+export function kerbEdgeHold(p, x, z, m, groundY, here = undefined) {
   if (!p.grounded || p.kstep) return false;
-  const feet = p.cur.y, here = groundY(x, z, feet + 0.4, 0.8);
+  const feet = p.cur.y;
+  if (here === undefined) here = groundY(x, z, feet + 0.4, 0.8);
   if (here === null || Math.abs(here - feet) > 0.03) return false;
   const off = (dx, dz) => { const g = groundY(x + dx, z + dz, feet + 0.4, 0.8); return g !== null && here - g > 0.08 && here - g < 0.4; };
   if (!off(m.x, m.z)) return false;

@@ -1827,3 +1827,36 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
 - **Gaps:** 18 further civilian bodies exist (e.g. female-adult-07/09/11/14, party-01/02, male-adult-01/03/08/10/14/17,
   business-male-02/03/04/07, sports-male-02/04, wood-male-01, gardener-male-01) and would fit the texture cap, but each
   adds ~45 ms of preload + ~20 ms of atlas time and the 28-person spawn crowd is already one body per person.
+
+## Performance audit: pedestrian probe de-duplication, measured before spatial hashing
+- Production preview, 1280x720 at DPR 2, 20 s idle after settling, 28 people / 23 vehicles: 59 fps; 107.4 Rapier
+  rays/frame, 0.36 ms/frame total ray time. `Peds.fixedUpdate` 1.33 ms/fixed step, `Peds.render` 1.00 ms/frame,
+  `crowd` 0.025 ms and `hitCheck` 0.029 ms/fixed step, Rapier `world.step` 3.39 ms/fixed step. The O(people²) and
+  vehicles-x-people loops are therefore not the current bottleneck at live counts; no spatial hash was added.
+- `kerbStepMove` and `kerbEdgeHold` cast the identical downward ray at the same position in one fixed step. The
+  former now passes its result (including null) to the latter. Same production scenario after: 91.7 rays/frame
+  (-14.6 %), 0.30 ms/frame ray time, ped fixed step 1.26 ms (-5.1 %), render 0.92 ms. World-step time is noisy and
+  unchanged within run variance (3.57 ms after). Overall frame rate remains 59-60 fps; this is CPU headroom, not an
+  FPS claim.
+- Test-only gating confirmed: the NavMesh audit, kerb watches, telemetry, chase bot and rider sweep are all behind
+  `TEST_MODE` / optional test objects. A test-mode idle measured ped fixed step 2.53 ms mean (production 1.33), so
+  test profiler numbers must not be presented as player-build cost. `planCrowd` itself was 0.006 ms/frame mean in
+  production; one test run had a 6.6 ms path-search outlier despite the expansion cap.
+- Vehicle bodies already use Three's frustum culling; wheel pools explicitly frustum-test and switch to far wheels
+  beyond 40 m. They still simulate and update suspension every fixed step; no render/AI freeze was added without a
+  measured need. Bloom remains full-resolution at DPR 2 (outline -> bloom -> output), the next GPU-side experiment
+  on slower hardware. Texture budget is no longer the blocker to more civilian bodies: 27 bodies cost 10 atlas
+  sheets, 38 asset textures total; load time is now the limit.
+- Verification: `npm run build` OK; `node tools/check` OK; test self-test / `;` capture completed with no page
+  errors and no reported `SELFTEST FAIL`. Existing intermittent ped-sole and kerb visual-pop telemetry remain open;
+  the production after-run and test run were concurrent with other checks, so timing deltas are indicative, while
+  the removed ray count is deterministic.
+
+## Spawns stay out of the player's view
+- General traffic startup fill no longer passes `visibleOk = true`; it uses the same frustum + building-occlusion
+  check as recycling. The separately staged opening-street cars remain, so the poster view keeps its traffic.
+- Pursuers no longer override the visibility check on the last few dispatch attempts, and the courier van now uses
+  the same check. Pedestrian recycling already required both an out-of-frustum spot and no clear camera sightline.
+- Verified with a 30 s player-page run (59.9 fps, no console/page errors), a self-test + key-2 chase run (no page
+  errors), `npm run build`, and `node tools/check`. Story-directed arrivals (for example the poaching van pulling up
+  to Ada) are not silent background spawns and retain their staged placement.

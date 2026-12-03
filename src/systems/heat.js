@@ -81,7 +81,7 @@ export class Heat {
       const d = Math.hypot(p.x - t.x, p.z - t.z);
       if (d < 60 || d > 140) continue;
       // never appear in plain view (in frame and not behind a building): a responder arrives round a corner
-      if (g.traffic.seen(p.x, p.z) && !(close && k > 35)) continue;
+      if (g.traffic.seen(p.x, p.z)) continue;
       const look = this.nextLook();
       const v = await Vehicle.create(g.scene, look.kind, p.x, p.z, Math.atan2(p.fx, p.fz), { paint: look.paint, role: 'pursuer', y: p.y });
       if (close) this.closeDispatch--;

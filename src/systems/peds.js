@@ -398,7 +398,7 @@ class Ped {
       this.kerbPress = { x: nx, z: nz };
     }
     // along a kerb's edge, not off it at a glancing angle (kerbstep.js): the capsule would ride the kerb corner
-    if (!(this.push && this.pushFree)) kerbEdgeHold(this, t.x, t.z, m, groundY);
+    if (!(this.push && this.pushFree)) kerbEdgeHold(this, t.x, t.z, m, groundY, this.groundUnder);
     // A mesh walker on the mesh never walks off it: a step that would leave it slides along the border (the regions
     // are axis-aligned rectangles, so along x or z) or is dropped. Steering alone let them out (the controller slid
     // people round kerbside furniture into the kerb lane), and so did the stumble of a bump (a crowd brushing past
