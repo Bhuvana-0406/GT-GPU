@@ -12,7 +12,7 @@ foggy at night. You are a founder in a lime shirt with an idea and no compute.
 | Z / CapsLock | toggle walk |
 | E | talk / grab / advance dialogue |
 | F (or Enter) | get in / out of a car (walks to the driver door, exit raycasts for clearance) |
-| Space | on foot: jump (tap ~0.35 m, hold ~0.63 m; pulls up onto a ledge / car hood / planter 0.2–1.2 m up) · in a car: handbrake drift (rear side grip → 1/3, restores over 0.3 s) |
+| Space | on foot: jump (tap ~0.35 m, hold ~0.63 m; pulls up onto a ledge / bench / planter 0.2–1.2 m up, never onto a car) · in a car: handbrake drift (rear side grip → 1/3, restores over 0.3 s) |
 | C | cycle the two driving cams (chase / low chase) |
 | R | put a stuck car back onto the nearest lane (prompt appears when stuck) |
 | Q | switch radio station (while driving) |
@@ -28,6 +28,8 @@ flush all rows as one `TELEMETRY [...]` console.error line (the screenshot harne
 `-` kerb step view: a pedestrian 2.5 m out on the nearest crossing walks up the kerb toward the founder (KERBSTEP height trace).
 `Ctrl+B` rider kerb approach (on a bike at rest in the 2nd St kerbside lane, 35° to the kerb; hold W). `Alt+B` rider kerb
 sweep: every rideable up and down the kerb at several speeds/angles, then a car / post / wall (KERBRIDE lines, ~4 min).
+`Home` mantle scenes: a clean ledge near the founder (each press the next) · `Shift+Home` a tight ledge (something just past the
+top) · `Alt+Home` the parked car side-on · `Ctrl+Home` probe only; each logs one MANTLEPROBE line 4 s later (and shows it on screen).
 Setup keys only place position/state; they never touch tuning, assists or pursuer pace. Key 9 only logs.
 
 ## Cold-start route (no `--test`, all within ~200 m of spawn)
@@ -1967,13 +1969,37 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
   handbrake in a car). Gravity 9.81, no float: coyote time 110 ms, input buffer 100 ms; held jump 0.629 m peak
   (0.72 m nominal launch, measured with the capsule), early release caps the rise (tap 0.385 m). Air control is 50 % of
   ground acceleration, with no braking in the air and the take-off speed kept, so a sprint jump took off 1.52 m before
-  a kerb and landed 1.26 m past it. Mantle: airborne, pressing into a contact whose top is 0.2-1.2 m up (and within
-  1.25 m of take-off height) with headroom, the founder is pulled up and over in 0.15 s, measured onto the parked
-  muscle car's hood (feet 0.87-0.89 m, collider top 0.887). No wall-run, no double jump. Landing: a foot thud (step
+  a kerb and landed 1.26 m past it. Mantle: airborne, pressing into a static face (STATIC/WALK/PROP, never a car)
+  whose top is 0.2-1.2 m up (and within 1.25 m of take-off height), and only if the whole standing capsule fits on the
+  top (a shape overlap test, cars included, replaced the old single headroom ray), the founder is pulled up and over in
+  0.15 s. Each step of the pull-up is a character-controller move with the walking filter (it used to be a raw
+  kinematic translation along an eased path, so the capsule cut the lip and could finish inside a prop); if the
+  controller cuts the climb or the top isn't reached within 0.1 s more, the founder lets go and falls, with no coyote
+  jump and no second try until landing. Cars are excluded entirely: the old claim "measured onto the parked muscle
+  car's hood" is retired. No wall-run, no double jump. Landing: a foot thud (step
   sample, louder with fall speed) and a small camera shake, no assist. Locked while reacting/entering a car, riding,
   in the intro, or out of foot mode. A founder standing on a parked bike stayed "airborne" forever; while falling, a
   move the KCC holds up now counts as grounded. In the car, Space still drifts (`drift: true`, founder not jumping).
-  Shots: `founder_jump_{spawn_held,sprint_kerb,mantle_hood,on_hood}.png`.
+  Shots: `founder_jump_{spawn_held,sprint_kerb}.png` (the `mantle_hood`/`on_hood` shots show the retired car mantle).
+  - **Mantle made collision-safe (fix/mantle-safe).** Test-only Home keys place the founder (positions only) and log one
+    MANTLEPROBE line: mantle start/end, the deepest capsule overlap with any solid over 4 s (contactCollider distance),
+    feet. A/B, same scene and inputs, old build vs new: bike dock near spawn (Home, top 8.463): both pull up; old max
+    overlap 0.025 m into the prop while cutting the lip, new 0.000, feet 8.483 at the end (top + 0.02 controller skin).
+    Bike parked by a wall (Shift+Home, top 8.297, the old down ray and headroom ray both pass): old pull-up ended 0.095 m
+    inside a prop collider; new: no mantle (the standing capsule doesn't fit), max overlap 0.000, the founder ends on
+    the bike by the plain jump and controller, grounded. Same scene with the fit test disabled (local build, not
+    committed): the controller-stepped pull-up alone also ends at 0.000 overlap. Parked car side-on (Alt+Home): old
+    mantled onto the hood (feet 12.908 = hood top); new never starts. Bench (Home x3, top 8.569): pulls up, feet 8.589,
+    overlap 0.000. Jump unchanged, identical old/new in the harness: held peak 0.628 / 0.629 m (old / new) above the take-off point, a 60 ms
+    tap 0.491 m (harness key-up lands late; DONE's 0.385 tap was a shorter press), sprint jump off the 2nd St kerb
+    5.37 m take-off to landing in both builds. Self-test key 0 PASS (its console.log line, read with a local Playwright script; no FAIL lines in
+    the harness run): 289 draws, 736,149 tris, 38 asset textures.
+    Not shown: the let-go branch (no scene found where the fit test passes but the controller still blocks), and a
+    moving car. Still possible with no mantle: a held jump into the parked car's side can leave the founder perched
+    on the collider's shoulder (feet 0.73 m over the road, `heldUp`); jump physics, not the mantle, left as is.
+    Shots in tools/shots/: `{before,after}_clean_{setup,end}`, `after_clean2_{setup,end}`,
+    `{before,after}_tight_{setup,end}`, `after_tight1_{setup,end}`, `kcconly_tight_end`, `{before,after}_car_{setup,end}`,
+    `before_jump_{700,60}`, `after_jump_{held,tap}`, `{before,after}_sprint_kerb`, `after_selftest`.
 - **Ambulance (src/entities/livery.js, vehicle.js):** the photo bake tore in three places, each fixed where it broke.
   (1) Black: the papercraft photo prints the tyres and arch shadows on its side views and the grille as dark slats, so
   738 body triangles came out as ragged black along the sills and nose. Photo black is now body white; a dark grille

@@ -17,10 +17,14 @@ const _mv = { x: 0, y: 0 };
 const JUMP_V = Math.sqrt(2 * 9.81 * 0.72), TAP_V = Math.sqrt(2 * 9.81 * 0.35);
 const COYOTE = 0.11, BUFFER = 0.1;
 const AIR_CTRL = 0.5; // share of ground acceleration in the air; with no input the take-off speed is kept
-// Mantle: airborne and pushing into a face whose top is 0.2-1.2 m above the feet (planter, low wall, car hood:
-// a car's collider tops out at its belt line), pull up onto it in 0.15 s
+// Mantle: airborne and pushing into a static face (planter, low wall, bench, pallet) whose top is 0.2-1.2 m above the
+// feet, pull up onto it in 0.15 s. Never onto a car: a kinematic capsule riding a moving car's hood glitches and reads
+// as a teleport, so cars are neither a face to mantle from nor a top to land on. Every step of the pull-up is a
+// character-controller move (the same call and filter as walking); if it can't reach the top it lets go and falls.
 const MANTLE_UP = 1.2, MANTLE_T = 0.15, MANTLE_IN = 0.7;
-const MANTLE_MASK = G.STATIC | G.WALK | G.CAR | G.PROP;
+const MANTLE_CATCH = 0.1; // after MANTLE_T, time allowed to close the last few cm (a slide along the lip) before giving up
+const MANTLE_MASK = G.STATIC | G.WALK | G.PROP;
+const _capRot = { x: 0, y: 0, z: 0, w: 1 };
 
 export class Founder {
   static async create(scene, x, y, z, yaw) {
@@ -53,7 +57,7 @@ export class Founder {
     f.filter = groups(ALL, G.STATIC | G.WALK | G.BOUNDARY | G.CAR | G.PROP);
     f.grounded = true;
     // jump state: buffered press time left, time since last grounded, rising from a jump, a mantle in progress
-    f.jumpBuf = 0; f.airT = 0; f.jumping = false; f.mantle = null; f.spaceWas = false; f.takeoffSpd = 0; f.takeoffY = y;
+    f.jumpBuf = 0; f.airT = 0; f.jumping = false; f.mantle = null; f.mantleSpent = false; f.mantleResult = null; f.spaceWas = false; f.takeoffSpd = 0; f.takeoffY = y;
     f.jumpLock = false; // set each frame by main.js: not on foot, entering a car, talking, intro
     f.events = null; // game.events, for the landing thud / camera settle (systems/feedback.js)
     return f;
@@ -149,6 +153,7 @@ export class Founder {
     // on ground (a parked bike's collider), and a founder left "airborne" there never brakes or jumps again.
     const heldUp = this.vy < 0 && desired.y < -1e-4 && m.y > desired.y * 0.25;
     this.grounded = (this.kcc.computedGrounded() || heldUp) && !(this.jumping && this.vy > 0);
+    if (this.grounded) this.mantleSpent = false;
     if (this.vy > 0 && m.y < desired.y * 0.5) this.vy = 0; // head hit something: start falling
     if (this.grounded && wasAir) {
       // landing: thud and camera settle scale with the fall speed (feedback.js); no assist, no soft-landing
@@ -183,13 +188,16 @@ export class Founder {
     if (!this.grounded && l > 0.1) this.tryMantle(dx / l, dz / l);
   }
 
-  // Airborne and pushing into a face (a contact whose normal opposes the move): look for a top within MANTLE_UP of
-  // the feet just past it, with room for the capsule above, and start the pull-up. Nothing else changes course.
+  // Airborne and pushing into a face (a contact whose normal opposes the move, not a car): look for a top within
+  // MANTLE_UP of the feet just past it where the whole standing capsule fits (nothing overlapping it, cars included),
+  // and start the pull-up. One try per airtime: a pull-up that let go doesn't retry until the founder lands.
   tryMantle(ux, uz) {
+    if (this.mantleSpent) return;
     let face = false;
     for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
       const c = this.kcc.computedCollision(i), n = c && c.normal1;
-      if (n && Math.abs(n.y) < 0.5 && n.x * ux + n.z * uz < -0.5) { face = true; break; }
+      if (!n || !c.collider || ((c.collider.collisionGroups() >>> 16) & G.CAR)) continue;
+      if (Math.abs(n.y) < 0.5 && n.x * ux + n.z * uz < -0.5) { face = true; break; }
     }
     if (!face) return;
     const px = this.cur.x + ux * MANTLE_IN, pz = this.cur.z + uz * MANTLE_IN, from = this.cur.y + MANTLE_UP + 0.1;
@@ -197,28 +205,56 @@ export class Founder {
     if (toi < 0) return;
     const top = from - toi, rise = top - this.cur.y;
     if (rise < 0.2 || rise > MANTLE_UP || top - this.takeoffY > MANTLE_UP + 0.05) return;
-    // headroom for the whole capsule standing on the top
-    if (rayToi(px, top + 0.05, pz, 0, 1, 0, 2 * (HALF + RADIUS), MANTLE_MASK, this.collider) >= 0) return;
+    // the standing capsule on the top must be free: headroom, and no wall, prop or car just past the lip
+    const y1 = top + HALF + RADIUS + OFFSET + 0.02;
+    let blocked = false;
+    phys.world.intersectionsWithShape({ x: px, y: y1, z: pz }, _capRot, this.collider.shape, () => { blocked = true; return false; },
+      undefined, this.filter, this.collider);
+    if (blocked) return;
     const t = this.body.translation();
-    this.mantle = { t: 0, x0: t.x, y0: t.y, z0: t.z, x1: px, y1: top + HALF + RADIUS + OFFSET + 0.02, z1: pz };
+    this.mantle = { t: 0, x0: t.x, y0: t.y, z0: t.z, x1: px, y1, z1: pz };
+    this.mantleResult = null;
     this.vy = 0; this.jumping = false;
   }
 
-  // The pull-up: height leads (ease-out), the step forward follows, straight onto the top; the move ends standing.
+  // The pull-up: height first (ease-out over the first 55 %), then the step forward onto the top (ease-in-out over the
+  // second half). Each step asks the character controller for the move toward the eased point, so the capsule slides
+  // along the face and lip and never passes into anything. If the climb is cut short (a head-high overhang) or the top
+  // isn't reached in MANTLE_T + MANTLE_CATCH, the founder lets go: airborne, falling from where the controller left them.
   stepMantle(dt) {
     const mt = this.mantle;
-    mt.t = Math.min(MANTLE_T, mt.t + dt);
-    const k = mt.t / MANTLE_T, ky = 1 - (1 - k) * (1 - k), kx = k * k;
-    const nt = { x: mt.x0 + (mt.x1 - mt.x0) * kx, y: mt.y0 + (mt.y1 - mt.y0) * ky, z: mt.z0 + (mt.z1 - mt.z0) * kx };
+    mt.t += dt;
+    const k = Math.min(1, mt.t / MANTLE_T);
+    const a = Math.min(1, k / 0.55), b = Math.max(0, (k - 0.5) / 0.5);
+    const ky = 1 - (1 - a) * (1 - a), kx = b * b * (3 - 2 * b);
+    const t = this.body.translation();
+    const desired = { x: mt.x0 + (mt.x1 - mt.x0) * kx - t.x, y: mt.y0 + (mt.y1 - mt.y0) * ky - t.y, z: mt.z0 + (mt.z1 - mt.z0) * kx - t.z };
+    // closing a lag (the lip held the capsule back a step): at most 0.12 m a step (7 m/s), never a pop
+    const dh = Math.hypot(desired.x, desired.z);
+    if (dh > 0.12) { desired.x *= 0.12 / dh; desired.z *= 0.12 / dh; }
+    this.kcc.computeColliderMovement(this.collider, desired, undefined, this.filter);
+    const m = this.kcc.computedMovement();
+    const nt = { x: t.x + m.x, y: t.y + m.y, z: t.z + m.z };
     this.body.setNextKinematicTranslation(nt);
     this.prev.copy(this.cur);
     this.cur.set(nt.x, nt.y - HALF - RADIUS - OFFSET, nt.z);
     this.speed = 0;
-    if (k >= 1) {
+    const left = Math.hypot(mt.x1 - nt.x, mt.z1 - nt.z), below = mt.y1 - nt.y;
+    if (desired.y > 0.005 && m.y < desired.y * 0.5) return this.letGo('head blocked');
+    if (k >= 1 && left < 0.05 && below < 0.06) {
       this.mantle = null; this.grounded = true; this.vy = -1; this.airT = 0; this.takeoffSpd = 0;
       this.vel.multiplyScalar(0.3);
+      this.mantleResult = 'up';
       this.events?.emit('founderLand', 1.5);
-    }
+    } else if (mt.t >= MANTLE_T + MANTLE_CATCH) this.letGo(`short by ${left.toFixed(2)} m`);
+  }
+
+  // A pull-up the controller wouldn't allow: airborne where it stopped, falling, no coyote jump, no second try
+  letGo(why) {
+    this.mantle = null; this.grounded = false; this.vy = 0; this.jumping = false;
+    this.airT = Math.max(this.airT, COYOTE); this.mantleSpent = true;
+    this.vel.multiplyScalar(0.3);
+    this.mantleResult = 'let go: ' + why;
   }
 
   // One character-controller step by `desired` (world metres) for an outside mover (riding): the same capsule,
@@ -258,7 +294,7 @@ export class Founder {
     this.cur.set(x, y, z); this.prev.copy(this.cur);
     if (yaw !== undefined) this.yaw = yaw;
     this.vel.set(0, 0); this.vy = 0;
-    this.mantle = null; this.jumping = false; this.jumpBuf = 0; this.takeoffY = y;
+    this.mantle = null; this.mantleSpent = false; this.jumping = false; this.jumpBuf = 0; this.takeoffY = y;
   }
 
   setEnabled(on) {

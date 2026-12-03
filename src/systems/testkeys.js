@@ -1,7 +1,7 @@
 // Test-mode setup keys (?test=1 only). They place position/state only — never tuning, assists or pursuer softening.
 import * as THREE from 'three';
 import { input } from '../core/input.js';
-import { groundY } from '../core/physics.js';
+import { groundY, rayToi, phys, G, groups, ALL } from '../core/physics.js';
 import { pedRegionAt } from '../world/pednav.js';
 import { Vehicle } from '../entities/vehicle.js';
 import { Poach } from './poach.js';
@@ -567,6 +567,7 @@ export function setupTestKeys(game) {
       game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(cop.curP.x, cop.curP.y + 0.8, cop.curP.z); cam.updateMatrixWorld(); };
       log(`= police car close-up (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
     }
+    if (code === 'Home') try { mantleSetup(game, input.down('ShiftLeft') || input.down('ShiftRight') ? 'tight' : input.down('AltLeft') || input.down('AltRight') ? 'car' : input.down('ControlLeft') || input.down('ControlRight') ? 'here' : 'clean'); } catch (e) { console.error('MANTLESETUP ' + e.stack); }
     if (code === 'Digit0' && game.selftest) game.selftest();
     const alt = input.down('AltLeft') || input.down('AltRight');
     if (code === 'Digit9' && alt) {
@@ -595,4 +596,123 @@ export function setupTestKeys(game) {
     }
     if (code === 'Digit9' && game.telemetry) game.telemetry.toggle(); // logging only: motion/pursuit lines
   });
+}
+
+// Home (+ Shift / Alt / Ctrl): mantle proof scenes (positions only, nothing tuned). Scans the ground within 30 m of
+// where the founder stood at the first press for a flat standing spot 1.1-1.6 m in front of a solid face
+// (STATIC/WALK/PROP) whose top is 0.35-1.0 m up, and puts the founder there facing it (each press: the next spot).
+//   Home        a clean ledge: the standing capsule fits on the top
+//   Shift+Home  a tight ledge: the old mantle's single down ray and single headroom ray pass, but a capsule standing
+//               where the old pull-up put it would overlap something (a wall or prop just past the top)
+//   Alt+Home    the parked car side-on, 2.3 m from its centreline, the founder facing it (key 1's car and street)
+//   Ctrl+Home   no placement: the probe alone where the founder stands (jump height and take-off/landing points)
+// Then, 4 s later, a probe logs one console.error line (MANTLEPROBE: the scene, the mantle start/end, the deepest
+// overlap of the founder's capsule with any solid, cars included, over those 4 s, and where the feet came to rest;
+// the screenshot harness keeps only the first 10 console lines). Logging only.
+function mantleSetup(game, kind) {
+  const f = game.founder, R = phys.R;
+  const SOLID = G.STATIC | G.WALK | G.PROP | G.BOUNDARY, LEDGE = G.STATIC | G.WALK | G.PROP;
+  const cap = new R.Capsule(0.6, 0.3), rot = { x: 0, y: 0, z: 0, w: 1 };
+  const overlaps = (x, cy, z, mask) => {
+    let n = 0;
+    phys.world.intersectionsWithShape({ x, y: cy, z }, rot, cap, () => { n++; return true; }, undefined, groups(ALL, mask), f.collider);
+    return n;
+  };
+  if (game.player.car) game.player.exitCar();
+  let yaw, scene = '';
+  if (kind === 'here') {
+    yaw = game.rig.yaw;
+    scene = `here: founder ${f.cur.x.toFixed(2)},${f.cur.y.toFixed(3)},${f.cur.z.toFixed(2)}`;
+  } else if (kind === 'car') {
+    const n = game.net.nearestEdge(130, 38, 40);
+    const fwd = (300 - 130) * n.dx + (210 - 38) * n.dz >= 0;
+    const p = game.net.lanePose(n.e, n.e.oneway || fwd ? 1 : -1, 0, Math.max(1, n.e.oneway || fwd ? n.s : n.e.len - n.s), {});
+    const car = game.parkedCar;
+    car.teleport(p.x, p.z, Math.atan2(p.fx, p.fz));
+    const lx = -p.fz, lz = p.fx, fx = p.x - lx * 2.3, fz = p.z - lz * 2.3;
+    yaw = Math.atan2(lx, lz);
+    f.teleport(fx, groundY(fx, fz) ?? p.y, fz, yaw);
+    const cy = (groundY(p.x, p.z) ?? 0) + 3, ct = rayToi(p.x, cy, p.z, 0, -1, 0, 4, G.CAR);
+    scene = (`car: founder ${fx.toFixed(2)},${fz.toFixed(2)} facing the parked car's side; car collider top ${ct < 0 ? 'n/a' : (cy - ct).toFixed(3)}, road ${(cy - 3).toFixed(3)}`);
+  } else {
+    const o = game.mantleOrigin || (game.mantleOrigin = { x: f.cur.x, y: f.cur.y, z: f.cur.z });
+    const found = [];
+    for (let gx = -30; gx <= 30; gx += 0.5) for (let gz = -30; gz <= 30; gz += 0.5) {
+      const sx = o.x + gx, sz = o.z + gz;
+      const gy = groundY(sx, sz, o.y + 4, 12);
+      if (gy === null) continue;
+      const tt = rayToi(sx, gy + 2, sz, 0, -1, 0, 2.2, SOLID);
+      if (tt < 0 || Math.abs(gy + 2 - tt - gy) > 0.03 || overlaps(sx, gy + 0.94, sz, SOLID | G.CAR)) continue;
+      for (let a = 0; a < 8; a++) {
+        const dx = Math.sin((a * Math.PI) / 4), dz = Math.cos((a * Math.PI) / 4);
+        const h = rayToi(sx, gy + 0.3, sz, dx, 0, dz, 1.6, SOLID);
+        if (h < 1.1) continue;
+        if (overlaps(sx + dx * (h - 0.4), gy + 0.97, sz + dz * (h - 0.4), SOLID | G.CAR)) continue; // run-up clear
+        const px = sx + dx * (h + 0.38), pz = sz + dz * (h + 0.38), from = gy + 1.3;
+        const toi = rayToi(px, from, pz, 0, -1, 0, 1.3, LEDGE);
+        if (toi < 0) continue;
+        const top = from - toi, rise = top - gy;
+        if (rise < 0.35 || rise > 1.0) continue;
+        if (rayToi(px, top + 0.05, pz, 0, 1, 0, 1.8, LEDGE) >= 0) continue; // the old headroom ray would refuse it
+        const over = overlaps(px, top + 0.94, pz, SOLID);
+        if ((kind === 'tight') !== (over > 0)) continue;
+        if (kind === 'clean') { // a top at least capsule-wide: same height 0.25 m either side and 0.25 m further in
+          const ok = [[-dz, dx], [dz, -dx], [dx, dz]].every(([ox, oz]) => {
+            const t2 = rayToi(px + ox * 0.25, from, pz + oz * 0.25, 0, -1, 0, 1.3, LEDGE);
+            return t2 >= 0 && Math.abs(from - t2 - top) < 0.05;
+          });
+          if (!ok) continue;
+        }
+        found.push({ sx, sz, gy, yaw: Math.atan2(dx, dz), h, top, rise, px, pz, d: Math.hypot(gx, gz) });
+      }
+    }
+    found.sort((a, b) => a.d - b.d);
+    // one spot per ledge: drop spots within 2 m of a nearer one
+    const spots = found.filter((s, i) => !found.slice(0, i).some((t) => Math.hypot(t.sx - s.sx, t.sz - s.sz) < 2));
+    if (!spots.length) { console.error(`MANTLESCENE ${kind}: none within 30 m`); return; }
+    game.mantleIdx = game.mantleIdx || {};
+    const i = (game.mantleIdx[kind] = ((game.mantleIdx[kind] ?? -1) + 1) % spots.length), s = spots[i];
+    yaw = s.yaw;
+    f.teleport(s.sx, s.gy, s.sz, yaw);
+    scene = (`${kind} #${i}/${spots.length}: stand ${s.sx.toFixed(2)},${s.gy.toFixed(2)},${s.sz.toFixed(2)} face ${s.h.toFixed(2)} m ahead, top ${s.top.toFixed(3)} (rise ${s.rise.toFixed(2)}), old probe point ${s.px.toFixed(2)},${s.pz.toFixed(2)}`);
+  }
+  game.rig.yaw = yaw;
+  // probe: mantle start/end and the deepest capsule overlap with any solid (cars included), sampled every 16 ms
+  clearInterval(game.mantleProbe);
+  const t0 = performance.now();
+  let was = null, maxPen = 0, penGroups = 0, started = null, peakY = -1e9, gr = f.grounded, off = null;
+  const y0 = f.cur.y;
+  const pen = () => {
+    const t = f.body.translation();
+    let d = 0, g2 = 0;
+    phys.world.intersectionsWithShape(t, rot, cap, (c) => {
+      const sc = c.contactCollider(f.collider, 0);
+      if (sc && -sc.distance > d) { d = -sc.distance; g2 = c.collisionGroups() >>> 16; }
+      return true;
+    }, undefined, groups(ALL, SOLID | G.CAR), f.collider);
+    return [d, g2];
+  };
+  game.mantleProbe = setInterval(() => {
+    const ms = Math.round(performance.now() - t0);
+    const [d, g2] = pen();
+    if (d > maxPen) { maxPen = d; penGroups = g2; }
+    peakY = Math.max(peakY, f.cur.y);
+    if (f.mantle && !was) { started = ms; scene += ` | start t=${ms}ms feet ${f.cur.y.toFixed(3)}`; }
+    if (!f.mantle && was) scene += (` | end t=${ms}ms (${ms - started} ms) ${f.mantleResult || ''} feet ${f.cur.y.toFixed(3)} pen ${d.toFixed(3)}`);
+    was = f.mantle;
+    // take-off and landing points (grounded edges), for jump height and length
+    if (gr && !f.grounded) { off = { x: f.cur.x, y: f.cur.y, z: f.cur.z }; scene += ` | off t=${ms}ms at ${off.x.toFixed(2)},${off.y.toFixed(3)},${off.z.toFixed(2)}`; }
+    if (!gr && f.grounded) scene += ` | land t=${ms}ms at ${f.cur.x.toFixed(2)},${f.cur.y.toFixed(3)},${f.cur.z.toFixed(2)}${off ? ` (${Math.hypot(f.cur.x - off.x, f.cur.z - off.z).toFixed(2)} m from take-off)` : ''}`;
+    gr = f.grounded;
+    if (ms > 4000) {
+      clearInterval(game.mantleProbe);
+      const c = f.cur, under = rayToi(c.x, c.y + 0.5, c.z, 0, -1, 0, 3, SOLID | G.CAR, f.collider);
+      const line = `MANTLEPROBE ${scene} | final: mantle ${started === null ? 'never started' : 'at ' + started + 'ms'}, feet ${c.x.toFixed(2)},${c.y.toFixed(3)},${c.z.toFixed(2)} (peak ${peakY.toFixed(3)}, ${(peakY - y0).toFixed(3)} over the start), solid top under feet ${under < 0 ? 'n/a' : (c.y + 0.5 - under).toFixed(3)}, grounded ${f.grounded}, pen now ${d.toFixed(3)}, max pen over 4 s ${maxPen.toFixed(3)} m (groups ${penGroups})`;
+      console.error(line);
+      // the same line on screen, so the end shot carries its own numbers
+      let el = document.getElementById('mantleprobe');
+      if (!el) { el = document.createElement('div'); el.id = 'mantleprobe'; el.style.cssText = 'position:fixed;left:8px;bottom:8px;right:8px;z-index:99;font:12px monospace;color:#fff;background:rgba(0,0,0,.7);padding:6px;white-space:pre-wrap'; document.body.appendChild(el); }
+      el.textContent = line.replace(/ \| /g, '\n');
+    }
+  }, 16);
 }
