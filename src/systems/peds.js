@@ -456,7 +456,6 @@ class Ped {
     // visual feet: on the surface under the body centre when grounded (a capsule resting on a kerb edge), climbing
     // and stepping down kerbs at walking-step speed rather than in one frame (kerbVisY)
     this.group.position.y = kerbVisY(this, this.group.position.y, dt, groundY);
-    this.group.rotation.y = this.yaw;
     // stagger lean: in over 0.1 s, springs back over ~0.5 s
     if (this.lean) {
       const L = this.lean, e = L.t < 0.1 ? L.t / 0.1 : Math.exp(-(L.t - 0.1) / 0.18);

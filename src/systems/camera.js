@@ -17,7 +17,7 @@ export class CameraRig {
     this.mode = 'foot'; this.driveCam = 0;
     this.shakeT = 0; this.shakeAmp = 0;
     this.pos = new THREE.Vector3(); this.lookAt = new THREE.Vector3();
-    this.ball = null; this.fov = 62; this.twoShot = null; this.inited = false;
+    this.ball = null; this.fov = 62; this.inited = false;
   }
   // positive movementX turns the view right (yaw decreases with our forward = (sin, cos) convention)
   static yawDelta(dx) { return -dx * TUNE.mouseSens; }

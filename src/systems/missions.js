@@ -331,7 +331,7 @@ export class Missions {
         ['Blaze', 'BRO. Demo Day starts in like ninety seconds and my scooter got repo\'d by a robotaxi.'],
         ['Blaze', 'Get me to the Mosc-1 Center and I\'ll post your startup to my 400k followers. Thread incoming. 🧵', 'let\'s ride'],
       ], () => {
-        this.demo = this.pickDemo(); this.demoT = 95; this.setStep('demoDay'); this.npcs.hype.group.visible = false; this.passenger = true;
+        this.demo = this.pickDemo(); this.demoT = 95; this.setStep('demoDay'); this.npcs.hype.group.visible = false;
       });
     }
     if (st === 'demoDay') {

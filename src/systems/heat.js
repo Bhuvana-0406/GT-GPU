@@ -14,13 +14,6 @@ import { routePath } from './routepath.js';
 // sideways (a 90-degree junction turn, radius ~9 m, at ~7.5 m/s: the old flat 8 m/s corner speed), braking for it at 6
 const PATH_SMOOTH = 8, CORNER_ACC = 6, BRAKE_ACC = 6;
 
-// sharpest curvature (1/m) on a path between arc lengths s and s + len
-function bendWithin(path, s, len) {
-  let m = 0;
-  for (let i = 1; i < path.k.length - 1; i++) { const d = path.cum[i] - s; if (d < 0) continue; if (d > len) break; m = Math.max(m, path.k[i]); }
-  return m;
-}
-
 const barGeo = new THREE.BoxGeometry(1.1, 0.14, 0.32);
 function lightBar() {
   const g = new THREE.Group();
@@ -36,12 +29,11 @@ function lightBar() {
 export class Heat {
   constructor(game) {
     this.g = game; this.heat = 0; this.unseenT = 0; this.pursuers = []; this.drones = [];
-    this.gauge = 0; this.spawnT = 0; this.drainMul = 1; this.anySeen = false; this.lastSeen = null;
+    this.gauge = 0; this.spawnT = 0; this.drainMul = 1; this.anySeen = false;
     this.droneSees = false; this.droneLoading = false;
     this.state = 'CALM'; this.alarmT = 0; this.contact = true; this.closeDispatch = 0;
   }
   get level() { return Math.ceil(this.heat - 0.001); }
-  // the alarm gives responders ~8 s to arrive before unseen heat starts draining
   // a new alarm: responders are dispatched close by (out of view), and heat can't drain until one of them has
   // actually made contact (or ~20 s pass) — so a theft always produces a chase before the getaway
   add(n) {
@@ -220,7 +212,7 @@ export class Heat {
     // from behind). Never round a corner: there the cruiser keeps to its lane line through the junction.
     let aim = null;
     c.mode = 'r';
-    if (seen && d < 45 && c.state !== 'COOLDOWN' && this.behindTarget(v) && this.onRoadLine(p, t) && (!path || bendWithin(path, c.ps, d + 6) < 0.035)) {
+    if (seen && d < 45 && c.state !== 'COOLDOWN' && this.behindTarget(v) && this.onRoadLine(p, t) && (!path || path.maxCurv(c.ps, c.ps + d + 6) < 0.035)) {
       const tv = this.targetVel();
       const lead = clamp(d / 30, 0, 0.6);
       aim = { x: t.x + tv.x * lead, z: t.z + tv.z * lead };

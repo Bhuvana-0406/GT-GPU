@@ -28,7 +28,6 @@ export function wireFeedback(game) {
   events.on('ram', (n) => { audio.play('metal', 0.9); game.rig.shake(0.25, 0.3); hud.toast(`HIT ${n}/3`, n < 3 ? 'Again!' : ''); });
   events.on('alarm', () => audio.play('alarm', 0.6));
   events.on('heatLost', () => { hud.toast('HEAT LOST', 'They gave up the chase'); audio.play('chime', 0.6, 1.2); });
-  events.on('pursuerSpawn', () => {});
   events.on('captured', () => { game.hitstop = 0.18; audio.play('err', 0.8); game.rig.shake(0.3, 0.3); M.onCaptured(); });
   events.on('ipo', () => { for (let i = 0; i < 4; i++) setTimeout(() => fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 2, game.founder.cur.z)), i * 250); });
 
