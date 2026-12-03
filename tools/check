@@ -177,7 +177,7 @@ for (const S of swSides) {
 for (const [kind, h] of Object.entries(roadHits)) if (h.bad) fail(`${h.bad} of ${h.n} ${kind} sample points on a carriageway (worst ${h.worst.toFixed(3)} m at ${h.at})`);
 // the sidewalk is trimmed off other streets' lanes, not thrown away: was 339 200 m2 of slab with the old 0.3 m allowance
 // (346 774 m2 before G4 took the facing slabs off the wide Embarcadero / King St medians: 340 665 m2 after)
-if (swStats.slabM2 < 338000) fail(`only ${Math.round(swStats.slabM2)} m2 of sidewalk slab kept (expected ~340 000): trimming or the degree-2 joints regressed`);
+if (swStats.slabM2 < 340000) fail(`only ${Math.round(swStats.slabM2)} m2 of sidewalk slab kept (expected ~340 700): trimming or the degree-2 joints regressed`);
 // ...and where a street just continues as another edge (a degree-2 node), its sidewalk runs on to the node and meets the
 // next one (corners.js joinAt): was a 2 m notch of bare ground across the pavement at every one of 686 joints
 const { joinAt } = await import(path.join(ROOT, 'src/world/corners.js'));
@@ -187,7 +187,10 @@ for (const S of swSides) for (const atFrom of [true, false]) {
   const j = joinAt(rnet, S.e, atFrom);
   if (!j || Math.abs(j.o.half - S.e.half) > 0.05) continue; // equal widths: the two slabs must meet edge to edge
   // a dual carriageway's median side ends with no sidewalk by design (band.js dualInner): nothing to join there
-  if (isInnerJ(rnet, S.e, S.side, atFrom ? 2 : S.e.len - 2)) { joinMedian++; continue; }
+  // (inner along the whole last 4 m of the end, sampled every metre: one inner sample at 2 m is not enough, a joint
+  // whose final stretch only partly faces a median must still close)
+  const endInner = [0.25, 1, 2, 3, 4].every((d) => d < S.e.len && isInnerJ(rnet, S.e, S.side, atFrom ? d : S.e.len - d));
+  if (endInner) { joinMedian++; continue; }
   joinN++;
   const reach = S.runs.some((run) => (atFrom ? run[0].a.atSpan === 'start' : run[run.length - 1].b.atSpan === 'end'));
   if (!reach) { joinOpen++; joinAt0 ??= `${S.e.name || 'edge ' + S.e.id} ${atFrom ? 'from' : 'to'} end`; }

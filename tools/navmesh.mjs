@@ -87,11 +87,11 @@ for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
   if (!ok || net.insideBuilding(x, z, R.buildingPad)) continue;
   if (!cross[k] && inMedian(x, z)) continue;
   // the cell's corners too: walkers' paths run straight between mesh corners, so a corner poking into a building
-  // (or, outside a crossing, onto the road) would let a path clip it
+  // (or, outside a crossing, onto the road or a dual's median) would let a path clip it
   const h = R.cell / 2;
   let bad = false;
   for (const [ox, oz] of [[-h, -h], [h, -h], [-h, h], [h, h]]) {
-    if (net.insideBuilding(x + ox, z + oz, 0) || (!cross[k] && net.rowClearance(x + ox, z + oz) < 0)) { bad = true; break; }
+    if (net.insideBuilding(x + ox, z + oz, 0) || (!cross[k] && (net.rowClearance(x + ox, z + oz) < 0 || inMedian(x + ox, z + oz)))) { bad = true; break; }
   }
   if (bad) continue;
   walk[k] = 1;

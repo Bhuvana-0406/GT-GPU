@@ -22,6 +22,7 @@ const AIR_CTRL = 0.5; // share of ground acceleration in the air; with no input 
 // as a teleport, so cars are neither a face to mantle from nor a top to land on. Every step of the pull-up is a
 // character-controller move (the same call and filter as walking); if it can't reach the top it lets go and falls.
 const MANTLE_UP = 1.2, MANTLE_T = 0.15, MANTLE_IN = 0.7;
+const MANTLE_CROWN = 0.12; // a top this much higher within the capsule's footprint is the same surface (a crowned cap)
 const MANTLE_CATCH = 0.1; // after MANTLE_T, time allowed to close the last few cm (a slide along the lip) before giving up
 const MANTLE_MASK = G.STATIC | G.WALK | G.PROP;
 const _capRot = { x: 0, y: 0, z: 0, w: 1 };
@@ -203,7 +204,17 @@ export class Founder {
     const px = this.cur.x + ux * MANTLE_IN, pz = this.cur.z + uz * MANTLE_IN, from = this.cur.y + MANTLE_UP + 0.1;
     const toi = rayToi(px, from, pz, 0, -1, 0, MANTLE_UP + 0.1, MANTLE_MASK, this.collider);
     if (toi < 0) return;
-    const top = from - toi, rise = top - this.cur.y;
+    let top = from - toi;
+    // the top under the whole capsule footprint, not one ray: a crowned planter cap or a top that rises a few cm across
+    // the capsule's width would otherwise put the test capsule into the ledge itself and refuse it. Samples within
+    // MANTLE_CROWN of the centre's top are the same surface (the highest of them sets the stand height); anything
+    // higher (a bench's back rail) is an obstacle and the free-space test below still refuses it
+    for (let a = 0; a < 6; a++) {
+      const sx = px + Math.cos((a * Math.PI) / 3) * RADIUS * 0.9, sz = pz + Math.sin((a * Math.PI) / 3) * RADIUS * 0.9;
+      const t2 = rayToi(sx, from, sz, 0, -1, 0, MANTLE_UP + 0.1, MANTLE_MASK, this.collider);
+      if (t2 >= 0 && from - t2 > top && from - t2 - (from - toi) <= MANTLE_CROWN) top = from - t2;
+    }
+    const rise = top - this.cur.y;
     if (rise < 0.2 || rise > MANTLE_UP || top - this.takeoffY > MANTLE_UP + 0.05) return;
     // the standing capsule on the top must be free: headroom, and no wall, prop or car just past the lip
     const y1 = top + HALF + RADIUS + OFFSET + 0.02;
@@ -240,7 +251,10 @@ export class Founder {
     this.cur.set(nt.x, nt.y - HALF - RADIUS - OFFSET, nt.z);
     this.speed = 0;
     const left = Math.hypot(mt.x1 - nt.x, mt.z1 - nt.z), below = mt.y1 - nt.y;
-    if (desired.y > 0.005 && m.y < desired.y * 0.5) return this.letGo('head blocked');
+    // head blocked: only while the pull-up is still purely vertical (b = 0). Once the step forward starts, the capsule
+    // pressing into the lip corner can trade rise for slide without anything overhead; the MANTLE_CATCH timeout below
+    // still lets go if it never makes the top
+    if (b === 0 && desired.y > 0.005 && m.y < desired.y * 0.5) return this.letGo('head blocked');
     if (k >= 1 && left < 0.05 && below < 0.06) {
       this.mantle = null; this.grounded = true; this.vy = -1; this.airT = 0; this.takeoffSpd = 0;
       this.vel.multiplyScalar(0.3);

@@ -578,6 +578,7 @@ export function setupTestKeys(game) {
       if (!it) return;
       // along the sidewalk (street direction), so the kerb-facing ports are seen side-on
       const e = net.nearestEdge(it.x, it.z, 40), gy = groundY(it.x, it.z) ?? 0;
+      if (!e) { log(`End: no street within 40 m of the hydrant at ${it.x.toFixed(1)},${it.z.toFixed(1)}`); return; }
       const cx = it.x - e.dx * D, cz = it.z - e.dz * D, cy = (groundY(cx, cz) ?? gy) + 1.6;
       if (game.player.car) game.player.exitCar();
       f.teleport(cx - e.dx * 3, groundY(cx - e.dx * 3, cz - e.dz * 3) ?? gy, cz - e.dz * 3, 0); // streams the area, out of shot

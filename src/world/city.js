@@ -154,9 +154,10 @@ export async function buildCity(scene) {
   // Drop freeway / overpass tris before colliders are built so draw and physics match (Bay landmark bridge is separate).
   const elev = stripElevatedRoadGeometry(meshes.roads, streets);
   console.info(`[city] elevated roads stripped: ${elev.dropped} tris removed, ${elev.kept} kept (${elev.nSeg} corridor segs)`);
-  // ground: the terrain / roads colliders (all) and the road ribbon's alone (roads), which streetmesh.js rays one by
-  // one while it builds (the world's ground ray sees no collider until the first physics step)
-  const out = { meshes, bounds: null, ground: { all: [], roads: [] }, elevatedRoadStrip: elev };
+  // ground: the terrain / roads colliders (all), the road ribbon's alone (roads) and the terrain's alone (terrain),
+  // which streetmesh.js rays one by one while it builds (the world's ground ray sees no collider until the first
+  // physics step)
+  const out = { meshes, bounds: null, ground: { all: [], roads: [], terrain: [] }, elevatedRoadStrip: elev };
 
   for (const [name, m] of Object.entries(meshes)) {
     if (name === 'water' || name.startsWith('walls_') || name.startsWith('roofs_')) continue;
@@ -164,6 +165,7 @@ export async function buildCity(scene) {
     const c = addTrimesh(pos, idx, G.STATIC, name === 'roads' ? 1.0 : 0.9);
     out.ground.all.push(c);
     if (name === 'roads') out.ground.roads.push(c);
+    if (name === 'terrain') out.ground.terrain.push(c);
   }
   const terrain = meshes.terrain;
   terrain.geometry.computeBoundingBox();
