@@ -2311,3 +2311,31 @@ every shot below was taken on the merged build (`npm run build`, then a scratch 
   asphalt: the real Embarcadero / King St medians carry light-rail track and platforms, which the map data here does
   not describe; (d) 670 m2 of junction-edge hex remains citywide; (e) 348 median vertices found no ground within
   2.5 m and stay on the street's Y.
+
+## Code review fixes on the wave (`fix/review-wave`, 2026-12-03)
+`/code-review 443cca3..main` raised 3 important + 5 nit findings; all eight fixed and measured.
+- **Median drawn twice (band.js):** both halves of a pair emitted quads over the same strip, and since G4 lifted each
+  copy separately onto the terrain they lay mm-cm apart and z-fought. Quads are now tagged with the owning half
+  (lower edge id); `dedupeMedian` keeps the owner's and a non-owner quad only where its centre is in no owner quad.
+  Median asphalt 40,705 -> **20,791 m2** (the old figure counted the strip twice), `medianHexAfter_m2` 0. Pure
+  one-side ownership left holes (band hex 9,799 -> 10,162 m2), so the fill-in rule stays: band hex **9,831**
+  (+32 vs before the fix), junction-edge hex **685** (+15) — small slivers where a non-owner quad's centre was
+  covered but an edge was not; accepted against a whole-median z-fight.
+- **Median lifted onto non-terrain meshes (streetmesh.js, city.js):** the lift rayed `ground.all` (terrain + roads +
+  every city mesh) and kept the highest hit within 2.5 m, uncapped. Now `ground.terrain` only, the hit nearest the
+  street's Y (`realGround(..., nearest)`), and at most `MED_LIFT_MAX` 1.0 m over the street Y.
+- **Mantle refused crowned tops (founder.js):** the free-space capsule sat ~4 cm over one down-ray's top. The top is
+  now the highest of 7 samples across the capsule footprint that are within `MANTLE_CROWN` 0.12 m of the centre's
+  (a higher one, e.g. a back rail, is still an obstacle the free-space test refuses). Head-block let-go now tests only
+  in the purely vertical phase; the catch timeout still lets go if the top is never reached.
+- **Nits:** End hydrant key guards a null `nearestEdge`; cable car key JSDoc says PageUp/PageDown and Shift is
+  captured at the key press for both keys; navmesh cell corners also refuse median asphalt (regenerated: 85,473
+  regions, 945,220 m2, coverage 99.86 %); tools/check slab floor 338,000 -> 340,000 m2 (measured 340,665) and a
+  joint is skipped as a median side only if its whole last 4 m is inner (median sides skipped 95 -> 28; joints
+  2,270 / 2,364 closed, the 94 open are under the 5 % gate — 43 more counted than before, the joints the old one-point
+  test hid).
+- **Measured:** `npm run build`, `node tools/check` OK; band-audit as above; key-0 self-test ok, 59.9 fps, no page
+  errors (`review_key0.png`). Mantle, this build: Home x3 bench `up` feet 8.589 (top 8.569), Home x4 ledge `up` feet
+  8.613 (top 8.593), max overlap 0.000 m both (`review_mantle_h3.png`, `_h4.png`); Shift+Home tight ledge never starts,
+  0.000 m (`review_mantle_tight.png`). Home x1 with a standing jump lands on the dock's lower step first and never
+  mantles — identical on `main` (A/B), so not this change.

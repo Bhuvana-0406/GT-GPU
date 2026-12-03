@@ -58,8 +58,16 @@ const groundAt = (x, z, fallback) => groundY(x, z, 200) ?? fallback;
 // The surface actually there within `win` m (default 1) of y, or null: ground = a list of the city's colliders (city.js
 // ground.all: terrain and roads; ground.roads: the road ribbon alone), rayed one by one, as each trimesh has its own
 // BVH from creation. Where a slab's back ramp or a corner's ramp meets the ground, and where the junction fill lies.
-function realGround(ground, x, z, y, win = 1) {
+function realGround(ground, x, z, y, win = 1, nearest = false) {
   if (!ground || !ground.length) return null;
+  if (nearest) { // the surface closest to y within +-win (a down ray, then an up ray from y): not the top of a stack
+    const down = realGround(ground, x, z, y, win);
+    let up = null;
+    const r = phys.ray; r.origin.x = x; r.origin.y = y - win; r.origin.z = z; r.dir.x = 0; r.dir.y = 1; r.dir.z = 0;
+    for (const c of ground) { const toi = c.castRay(r, 2 * win, false); if (toi >= 0 && (up === null || y - win + toi < up)) up = y - win + toi; }
+    if (down === null || up === null) return down ?? up;
+    return Math.abs(down - y) <= Math.abs(up - y) ? down : up;
+  }
   const r = phys.ray;
   r.origin.x = x; r.origin.y = y + win; r.origin.z = z;
   r.dir.x = 0; r.dir.y = -1; r.dir.z = 0;
@@ -215,6 +223,9 @@ export function buildStreets(net, scene, cityGround = null) {
  * The fans and the junction fills are also one static collider (see below); the medians are drawing only.
  * cityGround: city.js ground ({ all, roads } colliders, see realGround).
  */
+// a median vertex is lifted onto the terrain where it stands over the street's Y, by at most this much
+const MED_LIFT_MAX = 1.0;
+
 export function fillRoadJoins(net, roads, cityGround = null) {
   const ribbon = cityGround && cityGround.roads; // city.js ground: the road ribbon's collider
   const tris = [...roadJoinFans(net), ...cornerFills(net, cornerKerbs(net).corners)];
@@ -225,7 +236,9 @@ export function fillRoadJoins(net, roads, cityGround = null) {
   // along The Embarcadero) and never drawn. Now: the street's Y, or the terrain where that stands higher (below).
   // Each quad is cut into strips at most 4 m across, so a wide median (The Embarcadero's 32 m) follows the terrain
   // under it instead of spanning it with one flat triangle the terrain's crown pokes through.
-  const terrain = cityGround && cityGround.all;
+  // the terrain collider alone: the road ribbon and other city meshes in ground.all could sit within the search window
+  // above the street (ramps, the Bay Bridge approach) and lift a median sheet onto them
+  const terrain = cityGround && cityGround.terrain;
   const lerp3 = (p, q, u) => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u];
   for (const q of medianStrips(net)) {
     const n = Math.max(1, Math.ceil(Math.max(Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]), Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1])) / 4));
@@ -253,15 +266,16 @@ export function fillRoadJoins(net, roads, cityGround = null) {
   for (let k = nSolid; k < tris.length; k++) {
     const t = tris[k], P = [[t.c[0], t.c[2], t.c[1]], t.a, t.b];
     const ys = P.map(([x, z, fy]) => {
-      const sy = fy ?? t.c[1], tg = realGround(terrain, x, z, sy, 2.5);
+      const sy = fy ?? t.c[1], tg = realGround(terrain, x, z, sy, 2.5, true);
       if (tg === null) medNoGround++; else medGap.push(tg - sy);
-      return tg === null ? sy : Math.max(sy, tg);
+      // never more than MED_LIFT_MAX over the street's own Y: anything higher is not this median's ground
+      return tg === null ? sy : Math.max(sy, Math.min(tg, sy + MED_LIFT_MAX));
     });
     medY.set(k, ys);
     let b = 0;
     for (const w of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]]) {
       const x = w[0] * P[0][0] + w[1] * P[1][0] + w[2] * P[2][0], z = w[0] * P[0][1] + w[1] * P[1][1] + w[2] * P[2][1];
-      const py = w[0] * ys[0] + w[1] * ys[1] + w[2] * ys[2], tg = realGround(terrain, x, z, py, 2.5);
+      const py = w[0] * ys[0] + w[1] * ys[1] + w[2] * ys[2], tg = realGround(terrain, x, z, py, 2.5, true);
       if (tg !== null) b = Math.max(b, tg - py);
     }
     bulge.push(b);

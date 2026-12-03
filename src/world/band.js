@@ -151,16 +151,54 @@ export function dualInner(net) {
         const pK = [p.x - p.dz * side * a.half, p.z + p.dx * side * a.half, p.y];
         const qK = [best.qx + ((p.x - best.qx) / best.d) * best.b.half, best.qz + ((p.z - best.qz) / best.d) * best.b.half, best.qy];
         const prev = last.get(a.id);
-        // only where there is room: two overlapping carriageways (gap < 0) have no median to fill
+        // only where there is room: two overlapping carriageways (gap < 0) have no median to fill. Both halves walk the
+        // same strip, so each quad is tagged with whether its edge owns the pair (the lower edge id); dedupeMedian
+        // below keeps the owner's copy and only the other side's quads that fill where the owner has none
         if (prev && prev.side === side && s > prev.s && s - prev.s <= 6 && best.gap > 0.05
           && net.rowClearance((pK[0] + qK[0]) / 2, (pK[1] + qK[1]) / 2) > -0.005
-          && net.rowClearance((prev.pK[0] + prev.qK[0]) / 2, (prev.pK[1] + prev.qK[1]) / 2) > -0.005) quads.push([prev.pK, pK, qK, prev.qK]);
+          && net.rowClearance((prev.pK[0] + prev.qK[0]) / 2, (prev.pK[1] + prev.qK[1]) / 2) > -0.005) {
+          const q = [prev.pK, pK, qK, prev.qK]; q.owner = a.id < best.b.id; quads.push(q);
+        }
         last.set(a.id, { side, s, pK, qK });
       }
     }
   }
   net._dualInner = out;
-  net._medianQuads = quads;
+  net._medianQuads = dedupeMedian(quads);
+  return out;
+}
+
+/**
+ * One sheet of median asphalt, not two: each pair's halves both emit quads over the same strip, from their own sample
+ * stations, and lifted separately onto the terrain the two copies lay mm-cm apart and z-fought. Keeps every quad of
+ * the owning half (lower edge id) and a non-owner quad only where its centre lies in no owner quad, so the strip
+ * the owner's samples miss (ends, bends, where only the other half is abreast) stays covered.
+ */
+function dedupeMedian(quads) {
+  const grid = new Map(), C = 8, key = (i, j) => i * 100003 + j;
+  const own = quads.filter((q) => q.owner);
+  for (const q of own) {
+    const xs = q.map((p) => p[0]), zs = q.map((p) => p[1]);
+    for (let i = Math.floor(Math.min(...xs) / C); i <= Math.floor(Math.max(...xs) / C); i++) {
+      for (let j = Math.floor(Math.min(...zs) / C); j <= Math.floor(Math.max(...zs) / C); j++) {
+        const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q);
+      }
+    }
+  }
+  const inTri = (x, z, a, b, c) => {
+    const d1 = (x - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (z - b[1]);
+    const d2 = (x - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (z - c[1]);
+    const d3 = (x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (z - a[1]);
+    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+  };
+  const covered = (x, z) => (grid.get(key(Math.floor(x / C), Math.floor(z / C))) || [])
+    .some((q) => inTri(x, z, q[0], q[1], q[2]) || inTri(x, z, q[0], q[2], q[3]));
+  const out = [...own];
+  for (const q of quads) {
+    if (q.owner) continue;
+    const x = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, z = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    if (!covered(x, z)) out.push(q);
+  }
   return out;
 }
 
