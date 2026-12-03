@@ -1448,6 +1448,71 @@ each layer against the band: `surface` (asphalt / raised slab / bare hex by zone
   from being offered, but the lane choice itself is traffic's to fix. ride.js's sidewalk speed rule uses
   rowClearance, unaffected.
 
+## Traffic stops hitting the opposing car at junction mouths (left turns hold their line)
+
+- **Mechanism (measured):** every traffic-vs-traffic crash in the idle audit was a **left-turner** clipping the
+  opposing car at the mouth of the street it was turning into. Telemetry now logs, per crashing car, its offset from
+  its own lane path (`dev`, + = left), the bend it is on and its yaw against the path. Over 19 baseline runs (31.4
+  min) 18 crashes: 16 had a car on a left bend (44-51 deg window, i.e. a 90 deg left turn) **0.40-1.15 m left of its
+  path**, still yawed 17-25 deg, 2.3-4.8 m/s, in the throat (up to 9 m into the new street); the other car was in
+  its own lane at the stop line (centre 9.1-11.1 m from the node, `blockBy` junction/traffic or just pulling away). The other two are also
+  left-turners (one logged before the dev field existed, one mid-curve at 5.2 m/s). Same three mouths every time:
+  Mission/Anthony, Mission/2nd, 2nd near the spawn. Cause: steering is pure pursuit with a 4 + 0.45 v m look-ahead,
+  which cuts every bend toward its inside. On a left turn the inside is the oncoming lane of the street being
+  entered, exactly where its first car waits; 16 % of all left-turn samples ran > 0.8 m left of the path (up to
+  1.6 m). The lanes there are 3 m apart for 2.1 m cars, so 0.5 m of cut plus 20 deg of yaw is contact. It was never
+  right of way: the waiting car had correctly yielded to the turner; the turner just didn't drive its own curve.
+  Right turns cut too, but toward the kerb corner (~20 % of right-turn samples > 0.8 m right; aiOnPavement 0).
+- **Fix (traffic.js `drive` / `junction` only; same LaneAI, priorities, holds, ctrl.hold, RoadNet curves):**
+  1. Left bends: when the path within the next 6 + 0.5 v m bends left (curvature from `DrivePath.maxCurv`), the aim
+     point comes in to 2.6 + 0.3 v m (blended by curvature), and any offset left of the path is steered back
+     (`atan(1.5 dev / (v + 2))`). Right turns keep the long look-ahead: their quadratic junction curve has an apex
+     radius of ~3.5 m, tighter than the car's ~4.7 m steering lock, so they need the anticipation.
+  2. Junction look-ahead from braking distance: a car asked for the box only 9 m short of it, too late to stop at
+     the line from 9-12 m/s (waiters stood with their centre down to 0.3 m from the box edge). From R + 4.5 + v^2/5 m
+     out it now checks the box (same conflict rules, read-only) and slows for the stop line when it is busy; it still
+     queues and takes a hold only within 9 m.
+  3. An oncoming car more than 15 deg off our lane (halted mid-turn, e.g. for someone on the crossing) counts by its
+     four corners within our half-width + 0.15 m of the path, not by its centre. Found in the first fix runs: a car
+     stopped crooked for a pedestrian at the 2nd St mouth with its tail in the opposing lane, and the car going into
+     the box hit the tail. Aligned oncoming cars keep the 1.0 m centre test (no new nose-to-nose waits).
+- **Measured** (idle at spawn, `?test=1`, key 9 after a 20 s load, ~100 s game time per run; baseline and fix run
+  side by side, two browsers, same machine load; AB = the 11 + 7 interleaved runs):
+  | | baseline 0a3d166 (AB, 11 runs, 18.4 min) | this branch (AB, 7 runs, 11.9 min) |
+  |---|---|---|
+  | traffic-vs-traffic crashes | 10 (**0.54 / min**) | **0 (0 / min)** |
+  | left-turn samples > 0.8 m left of path | 2,663 / 16,443 (16 %) | **0 / 10,904** (max 0.80 m) |
+  | junction passes / min, mean traffic speed | 79.0 / min, 4.12 m/s | **83.9 / min, 4.26 m/s** |
+  | stall5 / stall15 mean, stall15 worst | 2.50 / 1.02, 11 | **1.61 / 0.25, 3** |
+  | backward rolls > 5 cm, longest (HOLD) | 5, 3.37 m (crash shoves) | **0, 0.01 m** |
+  | queue stop P90 / max | 4.9 s / 38.0 s | 4.7 s / 14.2 s |
+  | junction-wait samples standing > 1 m past the line | 244 / 8,719 | 140 / 5,237 |
+  | wrongSide / againstOneway / aiOnPavement / brake-as-reverse | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+  All baseline runs together (19 runs incl. 8 earlier solo ones, 31.4 min): 18 crashes, 0.57 / min. Fix-direction
+  runs including the intermediate build with item 1 only: 1 crash in 30.4 min (the crooked-tail case that item 3
+  covers). Per-run baseline crashes 0-3, so single 60 s runs say little; 0 in 7 fix runs vs 10 in 11 baseline runs.
+  `closeOpp` (opposing cars < 5 m apart, sideways overlap < 2 m: every pass at a junction mouth, not a contact) is
+  2.7 vs 3.1 / min; the fix passes cars on its path instead of 0.6 m inside it.
+- **Chase (key 2 + chase driver, 13 s, base vs fix side by side; heat.js untouched):** J left: cruiser kerb samples
+  3 vs 4 of 183, 0 vs 0 on pavement, gap at 10 s 53 vs 52 m; K right: 0 vs 0, 55 vs 55 m; L straight: 0 vs 2 kerb
+  (deepest -0.28 m, never on the pavement), 8 vs 8 m. Closest approach 14 / 14 / 5 m on both. 0 crashes logged.
+- **Proofs:** `tools/check` ok (1568 junction turns, 46 withheld, as before). GUIDEPROOF legalWrong 0 (2 fallback
+  routes, 429 samples, as before). NAVPROOF 0 off-mesh, 0 in buildings. Self-test fully streamed x5: PASS x4, one
+  `ped_sole` FAIL at (-24.9, -128.0) (the known spawn kerb-corner flake in Known gaps, pedestrians, not traffic).
+- **Budget (spawn view, key 0 after 14 s, self-test `console.log` temporarily switched to `console.error`,
+  reverted):** draws 281 / 278 / 280 / 267, triangles 642 k / 605 k / 645 k / 582 k, asset textures 56. No rendering
+  change (inside main's known 263-299 draws, 617-736 k triangles).
+- **Telemetry (key 9, logging only):** crashLog entries carry `dev`, `bend`, `yaw`, `prio`, `jh` (holds the junction),
+  `tgt`; AUDIT adds `turnDev` (left/right/straight bend samples: n, max left, > 0.8 / 1.2 m left, > 0.8 m right,
+  |yaw| > 15 deg), `closeOpp` + `closeLog`, `jPass` (junction passes), `meanSpd`, `jWait` (where junction waiters stand).
+- Files: src/systems/traffic.js, src/systems/drivepath.js (`maxCurv`), src/systems/telemetry.js.
+- **Gaps:** right turns still swing: the quadratic junction curve's ~3.5 m apex is tighter than a car's lock, so a
+  right-turner passes the car waiting in the street it enters at 1.5-2.0 m sideways, yawed ~30 deg (near-misses, no
+  contact in 30.4 fix minutes). A circular-arc junction curve would fix that, but it has to change in three places
+  together (traffic `buildPath`, `RoadNet.turnClear`, tools/check's throat check) and re-run the withheld-turn audit.
+  Waiters still overshoot the line now and then (140 samples > 1 m past it), from speeds the look-ahead doesn't brake
+  for in time. Measured at spawn only (the three mouths above dominate there).
+
 ## Known gaps
 - Police: the roof bar of a parked or patrolling police car doesn't glow (vertex colour only); the door lettering
   averages into a black band across the white door; responders still wear the cyan/purple lab light bar, not red/blue.
