@@ -592,7 +592,9 @@ async function loadTemplate(kind) {
     let bodyGeo = buildGeo(S, bodyTris, 0, groundLine, 0);
     if (def.livery) {
       const top = bodyBox.max.y - groundLine, glassMinY = top * 0.45, L = size.z;
-      const tail = { z: bodyBox.min.z + L * 0.08, x: size.x * 0.35 };
+      // tail lamps: red facing backward in the last 8 % of the length, outside the middle (the ambulance's rear door
+      // carries a red "03": its lamps are the outer 30 %; a sedan's lamp clusters reach in to 20 % of the width)
+      const tail = { z: bodyBox.min.z + L * 0.08, x: size.x * (def.livery === 'painted' ? 0.2 : 0.35) };
       // a photo's grey is glass only above the lower 45 % of the body (windows sit on the upper half of every van and
       // car), and its windscreen is a sky reflection: raked forward and up, above the bonnet, in the front third
       // (bonnet: mostly up; nose: upright). A painted atlas's glass is its own blue-grey, so neither rule applies.
