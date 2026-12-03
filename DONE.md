@@ -2099,6 +2099,7 @@ Behaviour-preserving only; every removal was grepped across src/, tools/ and ind
 ## Wave merge (layout + USDCraft Lane A + tree LOD), 2026-12-03
 - **Merged on `main`:** `fix/layout-embarcadero` (`41084a3`) -> `fix/usdc-lane-a` (`955ad4f`) -> `fix/tree-lod-pop`
   (`fbb089d`), merge commits `e9dacaf`, `51b29d5`, `4b27459`. DONE.md conflicts kept all three sections.
+- **Optional tracks, merged after the sections above:** `fix/usdc-hydrant-kit` (`3bd9dd6`, merge `f787366`) — pack hydrant failed the 2 m eye gate, kit hydrant ships; `fix/layout-g4-embarcadero` (`fc0e9f3`, merge `0b95c25`) — wide same-name medians are one divided street (160 dual edges / 8,112 m, 40,705 m2 median asphalt on street Y, 0 inner slabs), navmesh regen 85,478 regions. After both: band-audit junction-edge hex **670 m2**, band hex 9,799 m2; key-0 self-test `ok:true`, no SELFTEST FAIL, 59.9 fps, no page errors (`wave_g4_key0.png`).
 - **Combined verification after the last merge:** `npm run build` OK; `node tools/check` OK (1,101 kerbed corners,
   30,367 sidewalk pieces, 124 dual edges, 1,612/1,614 offered turns); `band-audit` `hexWithin1mOfLaneEdgeAtJunctions`
   **2,440 -> 810 m2**, all band hex **17,655 -> 11,668 m2**, carriageway hex **3,075 -> 3,073 m2**, dual inner slab
