@@ -1336,9 +1336,70 @@ measured by `rowClearance`: the union of round-capped street segments), with no 
   little long on the near side (the photo's uv stretch on that panel is not uniform); the ] rear-quarter shot is
   behind a street tree.
 
+## One bake quality across the fleet: police, cab and robotaxi read like the SUV and the ambulance
+- **Causes (measured):** (1) the police car and the cab (one hand-painted 1024 atlas each) still baked one texel colour
+  per face: the door's "POLICE" lettering, the cab's "TAXI"/checkers/fare sticker and the black background between
+  uv islands came out as black wedges on doors, boot and C-pillar, the window frames as saw teeth; no headlamps at
+  all (0 head triangles on both). The ambulance livery path could not take them: its colour classes are tuned for
+  a photo (the cab's orange passed as red; the police glass, (59, 64, 78), as black). (2) The robotaxi/SUV facets:
+  the paint and glass "sky" reflection was a hard step on the reflected vector; across a low-poly body's
+  interpolated normals its edge cut through the faces, so flanks showed light and dark patches. Raising the normal
+  crease from 50 to 72 deg (136 taxi edges are 50-75 deg) made no visible difference and was dropped. (3) van and
+  vintage paint: the paint shade (ratio) was per face; neighbouring faces differed by 6 % on average (1,555 van and
+  3,110 vintage corners by more than 5 %): a patchwork of panels. SUV, robotaxi, compact, mini and muscle had 0.
+- **Shared bake (src/entities/livery.js, `livery: 'painted'` on police and cab in CAR_MODELS; the ambulance is
+  `livery: 'photo'`, its class map unchanged texel for texel, checked in Node):** a second texel classifier for
+  painted atlases: white, paint (yellow/orange), black, grey trim, glass (blue-tinted), lamp red, roof-bar blue, and
+  the background (near-black) padded with the nearest class first, as texture padding does. 3x3 majority instead of
+  7x7 (the marks are crisp). Any island up to 2,500 texels (at 512) lying >= 85 % inside white or paint merges into
+  it: the "POLICE" door is clean white, the badge and "911" go, the cab's flanks, boot and roof are clean yellow;
+  inside black, islands up to 600 texels merge (the boot's licence plate and the bonnet chevrons were ragged white
+  stars at the 15 cm cut); red and blue inside black stay (tail lamps, roof bar). The thin dark rubber between a
+  window and the paint becomes glass, and glass borders are cut as finely as markings (`glassFine`), so windows are
+  clean outlines. Glass takes aKind 2 like every car. Tail lamps come from the cut (red facing back in the last 8 %,
+  outside 20 % of the width for a sedan, 35 % for the ambulance); headlamps are the patches laid on the nose
+  (`lamp: [height, x]` per model), now a 3 x 2 grid of ray hits: on a sedan's wrapped corner (0.2 m deeper at the
+  outer end) a flat quad between four corner hits sank under the surface.
+- **vehicle.js:** paint ratio averaged per vertex over the paint faces meeting there within 50 deg (area-weighted),
+  then the two-tone height shade, so a panel shades as one surface; the sky reflection is a soft ramp
+  (smoothstep 0.5-0.8) instead of `step(0.62)`. Same carMaterial, same aKinds (1 paint tint, 2 glass, 3/4 lamps,
+  brake only on lamp triangles, 5 puck), no texture kept, no new draw.
+- **Triangles per car (test key ] `CARTRIS`, body + 4 wheels):** police 1,788 -> 3,100 (body 1,412 -> 2,724),
+  cab 1,692 -> 2,900 (body 1,316 -> 2,524), ambulance 8,607 -> 8,611 (headlamp grid 4 -> 8 triangles); unchanged:
+  taxi 3,758, suv 3,774, van 7,851, vintage 7,196, muscle 5,850, compact 13,640, mini 11,586. Lamp triangles
+  [head, tail]: police and cab [0, 12] -> [8, 45]; others unchanged. Wheels and wheel fitting untouched.
+- **Spawn view (self-test key 0, cold load, fully streamed, 3 runs each, temporary console.error, reverted):**
+  03ae7a2: draws 278 / 290 / 284, triangles 646k / 644k / 685k, asset textures 56 / 56 / 56; this branch: draws
+  279 / 268 / 287, triangles 630k / 606k / 666k, textures 56 / 56 / 56. 0 draw calls and 0 textures added; a
+  police car or cab on screen costs ~1.2-1.3k more body triangles (drawn in the main and shadow passes); the rest
+  of the spread is traffic and crowd run to run. Self-test: 3 runs on the final build, no `SELFTEST FAIL`.
+- **Idle traffic audit** (key 9, 52-57 s; crashes / wrongSide / aiOnPavement): this branch 0/0/-, 1/0/0, 0/0/0,
+  1/0/2 (the crash at (-21, -115), the spawn-side kerb); 03ae7a2 the same way: 0/0/0, 0/0/0, 0/3/2. Nothing here
+  touches the collider, wheels or their fitting (size, track, radius and beltY come from the soup before the
+  livery cut), so the spread is traffic run to run, the same on both.
+- **Seen (?test=1, before = 03ae7a2 with the same test keys; sheets in tools/shots/):** `fleet_trio_day.png`
+  (robotaxi, police, cab broadside at 16 m, front quarter at ~12 m, rear quarters at 7 m braking): police before a
+  black wedge across the white door, faceted windscreen and roof, after black body, clean white doors and roof,
+  dark-glass windows, roof bar, a headlamp on each front corner; cab before dark wedges on doors, boot, C-pillar,
+  after a clean yellow body with clean windows and its roof sign; robotaxi flanks no longer patchy. Braking: only
+  the lamp clusters light on all three. `fleet_trio_night.png`: police and cab headlamps lit (none before).
+  `fleet_others_day.png`: van side panels smooth (were diagonal facets), vintage/suv slightly smoother, ambulance
+  unchanged; `cop_ba.png` (key =, 9 m front three-quarter, day and night, before/after).
+- **Test key ]** now has the police car in the row (taxi, police, cab side by side), and presses 7-11 frame them
+  (16 m broadside, 12 m front quarter, 15 m rear quarter) and the other kinds (16 m and 14 m); the row slides along
+  2nd St so the framed slot sits at the junction. `` ` `` adds the police car (order taxi, police, cab, suv, ...).
+- Checks: `npm run build` ok; `node tools/check` ok (76 asset refs).
+- Files: src/entities/livery.js, src/entities/vehicle.js, src/systems/testkeys.js.
+- Gaps: the police "POLICE" lettering is gone rather than drawn (a clean white door); the cab's checker strip and
+  door "TAXI" are gone too (roof sign and yellow read as the cab); the cab's boot keeps the atlas's two black
+  vertical bands at its corners (painted that way in the texture, now clean-edged); wheel-arch lips are a little
+  ragged at 8 m; the 15 m rear-quarter ] shot of the trio is behind a street tree (the 7 m brake views cover it);
+  the vintage car's spare-wheel cover and running boards are still per-face trim colours (not paint, so the paint
+  smoothing doesn't reach them); muscle and vintage still have no tail lamps.
+
 ## Known gaps
 - Police: the roof bar of a parked or patrolling police car doesn't glow (vertex colour only); the door lettering
-  averages into a black band across the white door; responders still wear the cyan/purple lab light bar, not red/blue.
+  is dropped (clean white door, see the fleet bake section); responders still wear the cyan/purple lab light bar, not red/blue.
   Key 2 / chase-driver (J/K/L/H/U) runs now have a police sedan as the near pursuer (slightly different size and
   wheel radius from the SUV), so chase-driver numbers are not directly comparable with older runs.
 - Kerbs: walkers still ride a kerb corner 1.4 % of walking time (was 2.9 %), mostly at 0.2-0.3 m kerbs near spawn
