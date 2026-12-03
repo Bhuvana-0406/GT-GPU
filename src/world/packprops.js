@@ -22,6 +22,10 @@ const MODELS = {
   // Lane A. The vending cabinet is thin 1-2 cm panels: any cell past ~1 cm folds front and back sheets into dark
   // flipped triangles (still at 282 tris), so it bakes at a 4 mm cell, which is the whole cabinet (bottles skipped).
   ev: ['ev-charging-station', 240, 0.008, 1.05], vending: ['vending-machine', 900, 0.004, 1.05],
+  // Chunky ATM cabinet and controls. The signpost stays kit: its first fine-cell bake (4,970 -> 151 tris) twists the
+  // thin pole and tears the footing at 2 m, so no second/coarser pack pass. No tower light: it is a 0.4 m industrial
+  // stack and buildProps receives no construction/event sites where it could be placed honestly.
+  atm: ['atm-machine', 420, 0.004, 1.05],
 };
 // Parts left out of the bake, by material name: the vending machine's twelve bottles (33k of its 48.6k triangles)
 // stand behind glass that bakes opaque, so clustering them only spends budget on blobs nobody sees.

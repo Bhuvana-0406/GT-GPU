@@ -139,6 +139,10 @@ export function buildKit() {
   K.ev = merge([part(box(0.24, 0.6, 0.24), 0x8A93A0, 0, 0.3, 0), part(box(0.4, 0.9, 0.3), 0xF4ECDD, 0, 1.05, 0),
     part(box(0.3, 0.16, 0.02), 0x31445B, 0, 1.31, 0.16)]);
   K.vending = merge([part(box(0.8, 1.8, 0.8), 0xB64235, 0, 0.9, 0), part(box(0.52, 0.84, 0.02), 0x31445B, -0.1, 1.32, 0.41)]);
+  K.atm = merge([part(box(0.56, 1.4, 0.62), 0x626B78, 0, 0.7, 0), part(box(0.34, 0.3, 0.025), 0x31445B, 0, 1.05, 0.322),
+    part(box(0.18, 0.2, 0.035), 0x8A93A0, -0.15, 0.75, 0.327), part(box(0.26, 0.055, 0.035), 0x343642, 0.1, 0.68, 0.327)]);
+  K.signpost = merge([part(cyl(0.035, 0.045, 2.4, 6), 0x8A93A0, 0, 1.2, 0), part(cyl(0.11, 0.14, 0.12, 8), POLE, 0, 0.06, 0),
+    part(box(0.62, 0.42, 0.045), 0xF4ECDD, 0, 2.12, 0.035)]);
   K.jersey = merge([part(box(2.0, 0.75, 0.45), 0xC9BFB2, 0, 0.38, 0)]);
   K.barrier = merge([part(box(1.8, 0.18, 0.08), 0xF4ECDD, 0, 0.85, 0), part(box(0.08, 0.9, 0.08), POLE, -0.75, 0.45, 0), part(box(0.08, 0.9, 0.08), POLE, 0.75, 0.45, 0)]);
   // awning: sloped striped canopy (stripes baked as alternating colours). A fixed canopy on a steel frame: no wind

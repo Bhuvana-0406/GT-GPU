@@ -16,12 +16,12 @@ import { makeLooseProps, LIGHT } from './looseprops.js';
 import { bakeStreetFurniture } from './packprops.js';
 
 const RADIUS = 190;
-const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7, busstop: 0.55, mailbox: 0.55, ev: 0.55, vending: 0.55 };
-const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 0, palm: 0, bush: 0, flowers: 0, lawn: 0, busstop: 30, mailbox: 60, ev: 40, vending: 40 };
+const KIND_R = { tree: 0.68, palm: 0.68, lawn: 0.6, bush: 0.45, flowers: 0.4, meter: 0.55, hydrant: 0.55, trash: 0.55, newsA: 0.55, newsB: 0.55, newsC: 0.55, bikerack: 0.5, vent: 0.55, cone: 0.5, planter: 0.55, bench: 0.55, cart: 0.7, busstop: 0.55, mailbox: 0.55, ev: 0.55, vending: 0.55, atm: 0.55, signpost: 0.55, jersey: 0.55, barrier: 0.55 };
+const MAX = { lamp: 260, hydrant: 120, meter: 260, trash: 140, bench: 130, newsA: 60, newsB: 60, newsC: 60, bikerack: 80, shelter: 30, cart: 40, vent: 40, planter: 120, signal: 90, cone: 60, awning: 420, tree: 0, palm: 0, bush: 0, flowers: 0, lawn: 0, busstop: 30, mailbox: 60, ev: 40, vending: 40, atm: 30, signpost: 40, jersey: 40, barrier: 40 };
 // drawn by the one greenery BatchedMesh (all tree species, lawn beds, shrubs, flower beds), not an InstancedMesh each
 const GREEN = new Set(['tree', 'palm', 'lawn', 'bush', 'flowers']);
 // kit pieces with a front / long axis: local x runs along the street, local -z faces the road at yaw = faceRoad
-const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'ev', 'vending']);
+const SQUARE = new Set(['shelter', 'cart', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'ev', 'vending', 'atm', 'signpost', 'jersey', 'barrier']);
 const HEADROOM = 2.3; // m: awnings and wall signs clear a standing person over the paving below them
 const AWNING_COLS = [0xE0524F, 0x3F7FC4, 0x2E9C7A, 0xF2C14E, 0x9B6BFF, 0xE87FA1, 0x3A3A55, 0xFF8A4C];
 
@@ -141,6 +141,31 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         const rx = -p.dz * side, rz = p.dx * side;
         const x = p.x + rx * (e.half + ZONE.kerb), z = p.z + rz * (e.half + ZONE.kerb);
         if (okSpot(x, z, 0.3)) P.signal.push({ x, z, yaw: Math.atan2(rx, rz), s: 1 });
+      }
+      // Sparse Lane A corner dressing, all anchored to RoadNet stations. ATMs stand in the frontage band only where a
+      // real low-rise shop wall is within 2.2 m; wayfinding signs use the opposite kerb. Existing baked jersey/traffic
+      // barriers close a few corner aprons, long axis along the street. No tower lights: mapData has no work/event sites.
+      if (ndeg0 >= 3 && e.len > 30) {
+        const cs = r0 + 1.4, cp = net.sample(e, cs, {});
+        const crx = -cp.dz * side, crz = cp.dx * side, face = Math.atan2(crx, crz);
+        const ch = hash01(e.id * 337 + side * 17);
+        if (!isInner(net, e, side, cs)) {
+          if (side === 1 && ch < 0.075) {
+            const x = cp.x + crx * (e.half + ZONE.frontage), z = cp.z + crz * (e.half + ZONE.frontage);
+            const wall = net.nearestWall(x, z, 2.2);
+            if (wall && wall.f.h < 60 && okSpot(x, z, 0.6)) P.atm.push({ x, z, yaw: face + Math.PI, s: 1 });
+          } else if (side === -1 && ch < 0.06) {
+            const x = cp.x + crx * (e.half + ZONE.furniture), z = cp.z + crz * (e.half + ZONE.furniture);
+            if (okSpot(x, z, 0.35)) P.signpost.push({ x, z, yaw: face + Math.PI, s: 1 });
+          }
+          const bh = hash01(e.id * 587 + side * 29);
+          if (bh < 0.035) {
+            const bs = r0 + 5.4, bp = net.sample(e, bs, {});
+            const brx = -bp.dz * side, brz = bp.dx * side;
+            const x = bp.x + brx * (e.half + ZONE.furniture), z = bp.z + brz * (e.half + ZONE.furniture);
+            if (!isInner(net, e, side, bs) && okSpot(x, z, 0.65)) P[bh < 0.0175 ? 'jersey' : 'barrier'].push({ x, z, yaw: Math.atan2(brx, brz), s: 1 });
+          }
+        }
       }
       // Junction corners are raised and kerbed (corners.js / streetmesh.js);
       // bollard fences were cut: they read as a fence and left the apex open.
@@ -334,7 +359,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   let treesUsed = 0;
   // Street furniture blocks people but not cars: a car that clips a lamp, hydrant or meter knocks it over
   // (sparks + clang + a speed toll) instead of stopping dead on an invisible post.
-  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'bush', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart', 'ev', 'vending'];
+  const KNOCK = ['lamp', 'hydrant', 'tree', 'palm', 'bush', 'signal', 'meter', 'trash', 'newsA', 'newsB', 'newsC', 'mailbox', 'busstop', 'bikerack', 'bench', 'planter', 'cone', 'vent', 'cart', 'ev', 'vending', 'atm', 'signpost', 'jersey', 'barrier'];
   const knockGrid = new Map();
   const cellKey = (x, z) => Math.floor(x / 20) + ':' + Math.floor(z / 20);
   {
@@ -371,7 +396,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       .setTranslation(it.x + cx * c + cz * sn, it.y + b.min.y * s + hy, it.z - cx * sn + cz * c)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCollisionGroups(grp));
   }
-  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, bush: 0.6, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, mailbox: 0.3, busstop: 0.25, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8, ev: 0.25, vending: 0.45 };
+  const KR = { lamp: 0.25, signal: 0.25, tree: 0.3, palm: 0.35, bush: 0.6, hydrant: 0.25, meter: 0.15, trash: 0.3, newsA: 0.3, newsB: 0.3, newsC: 0.3, mailbox: 0.3, busstop: 0.25, bikerack: 0.8, bench: 0.9, planter: 0.5, cone: 0.2, vent: 0.25, cart: 0.8, ev: 0.25, vending: 0.45, atm: 0.4, signpost: 0.2, jersey: 0.8, barrier: 0.7 };
   function knockCheck(vehicles, onKnock) {
     for (const v of vehicles) {
       const sp = Math.abs(v.speed);
