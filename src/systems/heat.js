@@ -113,7 +113,6 @@ export class Heat {
     v.power = 0.62 + this.heat * 0.075; // heat 2: 0.77, heat 4: 0.92, heat 5: 1.0
     if (!this.g.vehicles.includes(v)) this.g.vehicles.push(v);
     this.pursuers.push(v);
-    this.g.events.emit('pursuerSpawn', v);
   }
 
   async spawnDrone() {
