@@ -1573,6 +1573,92 @@ each layer against the band: `surface` (asphalt / raised slab / bare hex by zone
   Waiters still overshoot the line now and then (140 samples > 1 m past it), from speeds the look-ahead doesn't brake
   for in time. Measured at spawn only (the three mouths above dominate there).
 
+## Right turns stop swinging wide (one shared junction arc)
+
+- **Mechanism (found):** the junction join in `LaneAI.buildPath` was meant to be a quadratic Bezier, but its corner
+  test had the exit parameter's sign flipped, so 988 of 1,009 turning lane pairs fell back to the **straight chord**
+  from the entry point to the exit point: a kink of half the turn angle at each end. A right-turner cut inside the
+  chord (median 0.5 m) and slewed round the far kink, reaching the box edge yawed 35 deg (p95) past the car waiting
+  in the street it entered. `RoadNet.turnClear` and tools/check had the same flipped test, so they **skipped every
+  one of those turns**; the 46 withheld turns were odd geometry the broken test let through.
+- **Fix:**
+  1. `RoadNet.turnCurve` is the one junction curve (traffic `buildPath` drives it, `turnClear` withholds on it,
+     tools/check re-samples it against the built slab/corner polygons). It is a circular arc tangent to both lane
+     lines, radius >= `TURN_R` 7 m (a car's lock is ~5 m) or 0.85 of the largest arc that fits on wide (left) turns,
+     starting/ending up to 3.5 m past the entry/exit points when it needs the room. It shrinks (down to 0.7 of the
+     fitting arc) until the wheel track (+-0.95 m) stays on asphalt. `RoadNet.onAsphalt` is the carriageway plus
+     the corner-fill crescent; open paving where a corner slab was dropped counts as off it. Straight joins get the
+     same test.
+  2. A right turn ends up to 1 m toward the kerb (keeping 0.7 m to it) and eases back into its lane over 8 m. The
+     reason: on a 7 m arc a car is not straight yet when it passes the waiting car's nose (~8 m in). With the arc
+     ending on the lane centre, body gaps of 0-0.2 m were measured at Anthony/Mission and Mission/2nd.
+  3. Right bends get the left-bend steering (short look-ahead by curvature, cross-track back from the inside). On
+     the arc, the long look had cut 0.7 m toward the kerb corner.
+  4. `RoadNet.exitLane`: a right turn keeps its place from the right and ends in the kerbside lane. It used to keep
+     its place from the left, sweeping across a 3-lane one-way.
+  5. Two cars merging onto one street: in `junction()`, same-direction cars from different lanes or streets now
+     conflict when their exits are > 45 deg apart or end in the same exit lane, so one waits. Seen in a fix run at
+     2nd/Howard: a car halfway round its left turn onto Howard and a Howard car turning off it both held the box and
+     touched. A car re-attached to the nearest street keeps the lane it is in instead of lane 0. Seen: a
+     re-attached car steered 7 m across Howard into the car beside it.
+  WALK_W/CURB moved to `src/world/dims.js` (re-exported by roadnet.js) so roadnet.js can use corners.js without a
+  load cycle. Left-turn fixes kept (short look on left bends, cross-track, earlier junction check, crooked
+  oncoming corners).
+- **Measured** (idle at spawn, `?test=1`, key 9 after 20 s, ~92 s per run, two browsers side by side). Baseline =
+  main 54077ac + this branch's telemetry, 13 runs, 20.0 min. Fix = final build, 5 runs (7.6 min), each paired with a
+  baseline run at the same load. The 5 paired baseline runs alone: same picture.
+  | | baseline (13 runs) | fix (5 runs) |
+  |---|---|---|
+  | traffic crashes | 0 | 0 |
+  | right turn, box edge to 8 m in: max left of own lane (p50 / p95 / max) | +0.06 / +0.20 / +0.29 m | **-0.22 / +0.15 / +0.63 m** |
+  | right turn, \|yaw\| to lane there (p50 / p95 / max), passes >= 25 deg | 12 / 35 / 42 deg, 81 of 342 | **8 / 13 / 18 deg, 0 of 117** |
+  | left turn, same window: left of lane p50 / max, \|yaw\| p95 | +0.84 / 1.32 m, 38 deg | **-0.16 / 0.88 m, 21 deg** |
+  | right-bend samples off own path p50 / p95 | -0.50 / +0.03 m (path = chord) | -0.07 / +0.33 m (path = arc) |
+  | opposing passes: closest body gap p05, passes < 0.6 m, < 0.3 m | 0.55 m, 50, 1 | **0.82 m, 0, 0** |
+  | closeOpp (centres < 5 m, < 2 m sideways) | 2.35 / min | **0.00 / min** |
+  | junction passes / min, mean speed | 77.7, 4.09 m/s | 71.6, 3.88 m/s (4 runs without the ped jam: 78.8, 4.07) |
+  | stall5 / stall15 mean (worst) | 2.14 / 0.81 (8) | 3.37 / 1.54 (10) |
+  | wrongSide / againstOneway / aiOnPavement / maxRev / sameLane | 0 / 0 / 0 / 0.01 m / 0 | 0 / 0 / 0 / 0.01 m / 0 |
+  The fix's stall numbers come from one run with a pedestrian-rooted jam ('p' at the head of a 10-car queue, as in
+  baseline runs D5/D11: stall15 4.99/2.21). The other 4 fix runs: stall15 0.24-1.07. Intermediate builds: 3
+  crashes in ~21 fix-direction minutes, each driving a change above. 6 m radius: a right-turner's corner hit the
+  Mission waiter at Anthony/Mission (change 2, 7 m radius). Re-attached lane-0 car (change 5). 2nd/Howard
+  same-direction crossing holds (change 5). Final build: 0 in 7.6 min. Remaining close passes are 'cross'
+  kind at New Montgomery/Natoma (3-lane one-way, a right turn from the left lane sweeping across). The baseline has
+  them there too ('same' kind, 0.2 m).
+- **tools/check:** before, 1568 turns offered, 46 withheld, with the chord turns never actually sampled. Now 1612
+  offered, 2 withheld, every offered curve sampled densely, 0 ride a slab, and 2242 of 3339 lane-pair arcs are at
+  >= 7 m. The check fails on > 20 withheld or < 60 % of arcs at TURN_R. `RoadNet.traps()` (every turnClear) takes
+  190 ms in node, was 10 ms; it runs once.
+- **Chase (key 2 + J/K/L, base vs fix side by side, heat.js / routepath.js untouched).** Gap at 10 s and pursuer
+  pavement / kerb samples are noisy run to run:
+  - J (3 pairs): pavement 0/0/3 vs 6/0/0, kerb 0/18/21 vs 13/22/13, gap 4/42/55 vs 26/43/41 m.
+  - K: kerb 0 vs 3, pavement 0/0, gap 37 vs 40 m.
+  - L: kerb 28 vs 0, pavement 0/0.
+  No systematic change.
+- **Proofs:** self-test fully streamed x3: PASS x3, no ped_sole flake seen. GUIDEPROOF legalWrong 0 (2 fallback, 429
+  samples, as before). NAVPROOF 0 off-mesh, 0 in buildings. RIDE: escooter 22.3 m in 5.5 s, max 7.2 m/s, all on the
+  carriageway.
+- **Budget** (self-test, `console.log` -> `console.error` temporarily, reverted): draws 281 / 278 / 277, triangles
+  652 k / 667 k / 616 k, asset textures 56. No rendering change.
+- **Test key Alt+9** (plain 9 is still telemetry): a fixed camera over the junction of the nearest traffic car about
+  to turn right, render only, logs `TURNCAM`. Contact sheets, `--wait 30000 --hold alt+9:100 --burst NAME:12x300`
+  (frames ~1.5-2 s apart under load):
+  - Base, Anthony/Mission: the turner comes round crosswise.
+  - Fix, Mission/2nd: the cab stays on its side through the box.
+- **Telemetry (logging only):** AUDIT `rTurn`, `exit` (lane-referenced swing per junction pass by turn), `bodyGap`
+  (closest footprint gap per pass by kind), `sameLane`.
+- Files: src/world/roadnet.js, src/world/dims.js, src/world/band.js, src/world/corners.js (import only),
+  src/systems/traffic.js, src/systems/telemetry.js, src/systems/testkeys.js, tools/check.
+- **Gaps:**
+  - About 150 of 1,614 lane-0 turn curves (65 right, 88 left) are under 4.7 m (short or skewed boxes) and still
+    tighter than the lock.
+  - A right turn from the left lane of a multi-lane one-way still sweeps across the other lanes (no lane changes
+    before turns).
+  - The ped cone (14 m ahead, 1.9 m sideways, along the heading) still stops cars mid-turn for people on the
+    corner. That roots the occasional 10-car jam, in baseline and fix alike.
+  - Measured at spawn only.
+
 ## Known gaps
 - Police: the roof bar of a parked or patrolling police car doesn't glow (vertex colour only); the door lettering
   is dropped (clean white door, see the fleet bake section); responders still wear the cyan/purple lab light bar, not red/blue.
