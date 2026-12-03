@@ -40,7 +40,8 @@ const TREE_GLB = {
   lady: 'trees-google-poly/objects/lady-palm-tree-e0abya90ux5/lady-palm-tree-e0abya90ux5.glb',
 };
 const DECIDUOUS = new Set(['oak', 'sycamore', 'elm']);
-const LOD_D = 60; // past this a broadleaf tree is drawn as the kit's 3-clump tree (~120 tris instead of 470-2250)
+// Broadleaf LOD uses separate thresholds so crossing one ring cannot flap the species/shape on successive restreams.
+const LOD_NEAR = 55, LOD_FAR = 70; // m: return to full geometry inside 55, switch to the kit's 3-clump tree past 70
 const TREE_CAP = 460; // BatchedMesh instances: street trees + palms + park trees, shrubs and flower beds near the player
 const _src = new THREE.Color(), _leaf = new THREE.Color(0x6E9A58), _bark = new THREE.Color(0x7A6150), _sun = new THREE.Color(0xB8CC6A), _cool = new THREE.Color(0x2F5A4A);
 
@@ -501,7 +502,11 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       let n = 0, tris = 0;
       for (const it of items) {
         if (n >= TREE_CAP) break;
-        const far = it._d > LOD_D && DECIDUOUS.has(it.g);
+        if (DECIDUOUS.has(it.g)) {
+          if (it._d > LOD_FAR) it._far = true;
+          else if (it._d < LOD_NEAR || it._far === undefined) it._far = false;
+        }
+        const far = it._far === true;
         const g = far ? 'lod' : it.g;
         if (n < treesUsed) trees.setGeometryIdAt(n, geoId[g]); else { trees.addInstance(geoId[g]); treesUsed++; }
         _q.setFromAxisAngle(UP, it.yaw);
