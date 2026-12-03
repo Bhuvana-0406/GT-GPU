@@ -138,7 +138,6 @@ class Ped {
       // Cars hitting people go through Peds.hitCheck (launch / dive) instead. People still avoid cars: their own
       // controller's query mask includes CAR.
       this.collider = phys.world.createCollider(R.ColliderDesc.capsule(HALF, RADIUS).setCollisionGroups(groups(G.PED, ALL & ~G.PED & ~G.CAR)), this.body);
-      phys.owner.set(this.collider.handle, this);
       this.kcc = phys.world.createCharacterController(OFF);
       this.kcc.enableSnapToGround(0.4);
       this.kcc.enableAutostep(0.35, 0.2, false);
@@ -456,7 +455,6 @@ class Ped {
     // visual feet: on the surface under the body centre when grounded (a capsule resting on a kerb edge), climbing
     // and stepping down kerbs at walking-step speed rather than in one frame (kerbVisY)
     this.group.position.y = kerbVisY(this, this.group.position.y, dt, groundY);
-    this.group.rotation.y = this.yaw;
     // stagger lean: in over 0.1 s, springs back over ~0.5 s
     if (this.lean) {
       const L = this.lean, e = L.t < 0.1 ? L.t / 0.1 : Math.exp(-(L.t - 0.1) / 0.18);

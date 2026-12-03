@@ -305,7 +305,7 @@ function classDistance(m, c) {
  *     windscreen is a white sky reflection with a black wiper band), glassFine: window outlines cut as finely as the
  *     markings (a painted atlas: its windows are crisp, and at minEdge their frames came out as saw teeth) }.
  * Returns:
- *   { P, N, C, K } (Float32Arrays), `counts` (triangles per LIV class) and `perTri` (output triangles per input).
+ *   { P, N, C, K } (Float32Arrays) and `counts` (triangles per LIV class).
  */
 export function liveryDetail(src, maps, opts = {}) {
   const leafArea = opts.leafArea ?? 0.0016, cutArea = opts.cutArea ?? 0.0025, markCut = opts.markCut ?? 0.0005, markLeaf = opts.markLeaf ?? 0.0002, minEdge = opts.minEdge ?? 0.15, markEdge = opts.markEdge ?? 0.05;
@@ -410,7 +410,7 @@ export function liveryDetail(src, maps, opts = {}) {
     split(m, [A, ab, D], k, depth + 1);
     split(m, [ab, B, D], k, depth + 1);
   };
-  const tris = src.P.length / 9, perTri = new Int32Array(tris).fill(1);
+  const tris = src.P.length / 9;
   for (let t = 0; t < tris; t++) {
     const k = src.K[t * 3], ti = src.T[t];
     if (ti < 0 || whole.has(k)) {
@@ -421,14 +421,13 @@ export function liveryDetail(src, maps, opts = {}) {
       }
       continue;
     }
-    const before = P.length, vs = [vtx(t * 3), vtx(t * 3 + 1), vtx(t * 3 + 2)];
+    const vs = [vtx(t * 3), vtx(t * 3 + 1), vtx(t * 3 + 2)];
     if (opts.screen) {
       const c = [0, 1, 2].map((q) => (vs[0].p[q] + vs[1].p[q] + vs[2].p[q]) / 3), nn = [0, 1, 2].map((q) => vs[0].n[q] + vs[1].n[q] + vs[2].n[q]), l = Math.hypot(...nn) || 1;
       if (opts.screen(c, nn.map((x) => x / l))) { emit(maps[ti], vs, LIV.GLASS, k); continue; }
     }
     split(maps[ti], vs, k, 0);
-    perTri[t] = (P.length - before) / 9;
   }
-  return { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), counts, perTri };
+  return { P: Float32Array.from(P), N: Float32Array.from(N), C: Float32Array.from(C), K: Float32Array.from(K), counts };
 }
 

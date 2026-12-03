@@ -331,7 +331,7 @@ export class Missions {
         ['Blaze', 'BRO. Demo Day starts in like ninety seconds and my scooter got repo\'d by a robotaxi.'],
         ['Blaze', 'Get me to the Mosc-1 Center and I\'ll post your startup to my 400k followers. Thread incoming. 🧵', 'let\'s ride'],
       ], () => {
-        this.demo = this.pickDemo(); this.demoT = 95; this.setStep('demoDay'); this.npcs.hype.group.visible = false; this.passenger = true;
+        this.demo = this.pickDemo(); this.demoT = 95; this.setStep('demoDay'); this.npcs.hype.group.visible = false;
       });
     }
     if (st === 'demoDay') {
@@ -377,7 +377,7 @@ export class Missions {
     const g = this.g, P = this.poach, res = P.update(dt);
     if (P.van) this.target = P.van.curP;
     if (res === 'won') {
-      const ada = this.npcs.doomer, was = P.adaIn, R = P.rivalDef;
+      const was = P.adaIn, R = P.rivalDef;
       P.release();
       g.audio && g.audio.play('chime', 0.8, 1.1); g.rig.shake(0.2, 0.25);
       this.addCash(150000, `Ada stays · ${R.name} offer void: $150,000`);

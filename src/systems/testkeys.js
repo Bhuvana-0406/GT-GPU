@@ -283,8 +283,9 @@ export function setupTestKeys(game) {
       // Ctrl+B: kerb approach (positions only): on a bike at rest in the kerbside lane of 2nd St, 2.6 m out from the
       // kerb and angled 35 deg toward it, a clear stretch of sidewalk beyond — hold W to ride up onto it
       const kr = game.kerbRide;
-      kr.edge = net.nearestEdge(130, 38, 40).e;
-      const p0 = net.sample(kr.edge, net.nearestEdge(130, 38, 40).s, {});
+      const ne = net.nearestEdge(130, 38, 40);
+      kr.edge = ne.e;
+      const p0 = net.sample(kr.edge, ne.s, {});
       kr.dirSign = (300 - 130) * p0.dx + (210 - 38) * p0.dz >= 0 ? 1 : -1;
       kr.s = 30;
       const a = (35 * Math.PI) / 180, lead = 2.6 / Math.sin(a);

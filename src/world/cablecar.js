@@ -61,8 +61,7 @@ export function buildCableCar(game, edge, startS, spanBack, spanAhead) {
     let guard = 0;
     while (s > e.len && guard++ < 10) { const nx = (net.adj.get(e.to) || []).find((x) => x !== e && x.name === e.name && x.from === e.to); if (!nx) { s = e.len; break; } s -= e.len; e = nx; }
     while (s < 0 && guard++ < 20) { const pv = (net.adj.get(e.from) || []).find((x) => x !== e && x.name === e.name && x.to === e.from); if (!pv) { s = 0; break; } e = pv; s += e.len; }
-    const sd = dir > 0 ? s : s; // lanePose takes distance along travel; we pass along-edge distance and flip below
-    return net.lanePose(e, dir, 0, dir > 0 ? sd : e.len - sd, pose);
+    return net.lanePose(e, dir, 0, dir > 0 ? s : e.len - s, pose); // lanePose takes distance along travel: flip along-edge s
   }
   const total = spanAhead + spanBack;
   tram.u = spanAhead - 70; // starts ~70 m up the street, clanging toward the hero camera

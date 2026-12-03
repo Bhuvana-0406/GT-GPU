@@ -14,7 +14,7 @@ export function wireFeedback(game) {
   const { hud, audio, fx, events } = game;
   const M = game.missions;
   const lastVel = new Map();
-  game.chatter = new Chatter(game); // rare street lines in speech bubbles (bumps, near-misses, passing by)
+  game.chatter = new Chatter(game); // speech bubbles: bumps/cars always talk; storefront pairs chat each other
   const byCollider = () => { const m = new Map(); for (const v of game.vehicles) m.set(v.collider.handle, v); return m; };
 
   events.on('toast', (a, b) => hud.toast(a, b || ''));
@@ -22,13 +22,12 @@ export function wireFeedback(game) {
   events.on('cash', (n, why) => { audio.play('cash', 0.8); fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 1.5, game.founder.cur.z)); hud.toast('+$' + n.toLocaleString('en-US'), why); });
   events.on('stage', (name) => { setTimeout(() => hud.toast(name === 'IPO' ? 'YOU RANG THE BELL' : 'STAGE: ' + name, name === 'IPO' ? 'Grand Theft GPU — IPO complete' : 'Your startup levelled up', 3.5), 2700); });
   events.on('talkBlip', () => audio.play('blip', 0.4));
-  events.on('enterCar', (car) => { audio.play('start', 0.5); if (audio.ctx && !audio.radioSrc && audio.station !== 4) { const n = audio.setRadio(audio.station); if (n) hud.radio('RADIO · ' + n + '   (Q to switch)'); } });
+  events.on('enterCar', () => { audio.play('start', 0.5); if (audio.ctx && !audio.radioSrc && audio.station !== 4) { const n = audio.setRadio(audio.station); if (n) hud.radio('RADIO · ' + n + '   (Q to switch)'); } });
   events.on('exitCar', () => audio.play('blip', 0.3));
   events.on('reset', () => { audio.play('blip', 0.5); hud.toast('BACK ON THE ROAD', ''); });
   events.on('ram', (n) => { audio.play('metal', 0.9); game.rig.shake(0.25, 0.3); hud.toast(`HIT ${n}/3`, n < 3 ? 'Again!' : ''); });
   events.on('alarm', () => audio.play('alarm', 0.6));
   events.on('heatLost', () => { hud.toast('HEAT LOST', 'They gave up the chase'); audio.play('chime', 0.6, 1.2); });
-  events.on('pursuerSpawn', () => {});
   events.on('captured', () => { game.hitstop = 0.18; audio.play('err', 0.8); game.rig.shake(0.3, 0.3); M.onCaptured(); });
   events.on('ipo', () => { for (let i = 0; i < 4; i++) setTimeout(() => fx.cash(new THREE.Vector3(game.founder.cur.x, game.founder.cur.y + 2, game.founder.cur.z)), i * 250); });
 

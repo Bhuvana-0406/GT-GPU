@@ -18,7 +18,6 @@ const _p = {}, _q = {}, _q2 = {};
 const XTRACK = 1.5; // steering back from left of the lane path: atan(1.5 * dev / (speed + 2)) rad
 let nextPrio = 0; // per-car right-of-way rank for mutual blocks (lower goes first); fixed for the car's lifetime
 
-// Distance of `o` ahead of `v` if it sits in v's obstacle cone (22 m ahead, 2 m either side of its heading), else -1.
 // Distance of `o` ahead of `v` along v's lane path if o sits on it (traffic), else in v's straight cone (anything
 // else: pursuers, the player); -1 when not ahead.
 function onPathAhead(v, o) {
@@ -29,6 +28,7 @@ function onPathAhead(v, o) {
   return pr.d < 1.7 && fwd > 0.5 && fwd < 24 ? fwd : -1;
 }
 
+// Distance of `o` ahead of `v` if it sits in v's straight obstacle cone (22 m ahead, 2 m either side of its heading), else -1.
 function aheadIn(v, o) {
   const h = v.heading(), fx = Math.sin(h), fz = Math.cos(h);
   const dx = o.curP.x - v.curP.x, dz = o.curP.z - v.curP.z;
@@ -274,7 +274,7 @@ export class Traffic {
   }
 
   // a few cars on the spawn street ahead of the hero view, both directions
-  async fillHero(n, spawn) {
+  async fillHero(n) {
     const net = this.g.net;
     let e = n.e, s0 = n.s;
     const spots = [[1, 35], [-1, 90], [1, 70], [-1, 150], [-1, 210], [1, 120], [-1, 260]];

@@ -48,8 +48,7 @@ export class FX {
       this.vel[i * 3 + 1] -= this.grav[i] * dt;
       this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
       const f = Math.max(0, this.life[i] / this.max[i]);
-      if (this.life[i] <= 0) this.size[i] = 0;
-      else this.col[i * 3] *= 1; // keep colour; fade via size
+      if (this.life[i] <= 0) this.size[i] = 0; // colour kept; fade via size
       if (this.life[i] > 0) this.size[i] *= 1 - dt * 0.2 * (1 - f);
     }
     const g = this.points.geometry;

@@ -18,12 +18,11 @@ class OutlinePass extends Pass {
         uRes: { value: new THREE.Vector2(1, 1) },
         uNear: { value: camera.near }, uFar: { value: camera.far },
         uInk: { value: new THREE.Color(0x2A2638) },
-        uNight: { value: 0 },
       },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec2 uRes;
-        uniform float uNear; uniform float uFar; uniform vec3 uInk; uniform float uNight;
+        uniform float uNear; uniform float uFar; uniform vec3 uInk;
         varying vec2 vUv;
         float raw(vec2 uv){ return texture2D(tDepth, uv).x; }
         float lin(float d){ float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }

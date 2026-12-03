@@ -1,6 +1,6 @@
 // Street graph from streets.json: drivable edges, right-hand lanes, intersection radii,
 // spatial queries (nearest lane, Right-of-Way keep-out) and building footprint lookup.
-import { hash01, pointInPoly } from '../utils/math.js';
+import { pointInPoly } from '../utils/math.js';
 import { setbackFootprints } from './setback.js';
 import { CURB, WALK_W } from './dims.js';
 import { cornerKerbs, cornerFills } from './corners.js';
@@ -578,5 +578,3 @@ export class RoadNet {
     return null;
   }
 }
-
-export { hash01 };

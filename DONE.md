@@ -1731,6 +1731,33 @@ each layer against the band: `surface` (asphalt / raised slab / bare hex by zone
   miss still places the dual-carriageway median asphalt at its fallback y = 0 rather than on the street, and makes
   `buildCrossings` skip every zebra stripe (its ray has no fallback; not checked on screen): neither touched here.
 
+## Code cleanup (two passes)
+Behaviour-preserving only; every removal was grepped across src/, tools/ and index.html first.
+- **Unused code:** dead locals/params (`ada` on the poach win, `f` in `nearestCar`, `spawn` in `Traffic.fillHero`,
+  `dt` in `Ride.frame`, `car` in the enterCar handler); write-only fields (camera `twoShot`, heat `lastSeen`,
+  missions `passenger`, vehicle `lastImpact`/`lat`/`lon`, `phys.staticHandles`/`onContactBoundary`/`owner`, retarget
+  `cycles`, livery `perTri`, Loot `label`); unused TUNE keys (`physicsDt`, `walkClipSpeed`, `runClipSpeed`), minimap
+  `shore` colour, the outline pass's unused `uNight` uniform, roadnet's unused `hash01` import and re-export, the
+  empty `pursuerSpawn` handler and (pass 2) its now listener-less emit; tools: band-audit's never-queried corner grid
+  and an empty block, navmesh's unread `nWalk`.
+- **Dead paths:** the bounds shore-cell skip that could never fire, a `dir > 0 ? s : s` ternary in the cable car, a
+  `*= 1` colour branch in fx, a second identical ped yaw write in `Ped.render`.
+- **Duplication:** heat's `bendWithin` replaced by the existing `DrivePath.maxCurv`; tools/check uses the shared
+  `pointInPoly` instead of its own copy; the Ctrl+B test key looks the nearest edge up once, not twice.
+- **Comments:** heat's stale "~8 s" alarm line removed (the code is 20 s, as the next line says); the obstacle-cone
+  line moved from `onPathAhead` to `aheadIn`, which it describes; retarget's docstring now lists what it returns.
+- **Verified unchanged:** `npm run build` ok; `node tools/check` output identical to before (bar the timing);
+  band-audit output identical; self-test PASS before 275 draws / 630,735 tris / 56 textures, after 286 / 657,222 / 56
+  and 274 / 623,575 / 56 (traffic spawns vary run to run).
+- **Skipped as risky (left for a decision):** console-reachable via `window.__game` and unread in code: `Heat.level`,
+  `PlayerControl.driving`, `Founder.feetPos()`, `input.locked`, `founder.visible`, `avatar.id`, `city.buildings`,
+  `city.facadeMats`, the `bounds`/`props` stats returns; props `stream()` still rebuilds its unread `visible` counts
+  each call; retarget still computes `meshMin` (its `computeBoundingBox()` side effect may matter); vehicle's
+  `-pitch * kp * 0.0` term reads as a tuned-off gain, and `0 * NaN` would differ; events `dialogue`, `enterStart`,
+  `heat`, `objective` are emitted with no listener (string hooks); the three near-identical `pct`/`r2` diagnostics
+  helpers round differently; tools/check vs band-audit polygon grids; unused exports `MEDIAN_MIN`, `frontageAudit`,
+  `RULES` (used locally); unused PAL colours.
+
 ## Known gaps
 - Police: the roof bar of a parked or patrolling police car doesn't glow (vertex colour only); the door lettering
   is dropped (clean white door, see the fleet bake section); responders still wear the cyan/purple lab light bar, not red/blue.
