@@ -356,9 +356,9 @@ export function setupTestKeys(game) {
       console.error(`KERBVIEW ${game.kerbSpot} ${name}: car ${p.x.toFixed(1)},${p.z.toFixed(1)} rc ${net.rowClearance(p.x, p.z).toFixed(2)}, founder ${fx.toFixed(1)},${fz.toFixed(1)} on ${n.e.name || 'edge ' + n.e.id}`);
     }
     if (code === 'BracketRight') { // ] : car close-ups (V is the loose-props walker test)
-      // car close-ups (positions and a fixed test camera only): one of each car kind parked nose to tail along 2nd St
-      // through the 2nd/Folsom junction, the ambulance in the middle. Each press moves the camera to the next view
-      // of the ambulance, standing in Folsom St at eye height: 15 m and 25 m broadside, 15 m (35 deg) and 25 m (15 deg)
+      // car close-ups (positions and a fixed test camera only): one of each car kind (police included) parked nose to
+      // tail along 2nd St through the 2nd/Folsom junction. The first six presses frame the ambulance from Folsom St at
+      // eye height: 15 m and 25 m broadside, 15 m (35 deg) and 25 m (15 deg)
       // toward the front, 15 m from the rear quarter (50 deg), 8 m front three-quarter. Shift+] drops the camera back
       // to the player's.
       if (input.down('ShiftLeft') || input.down('ShiftRight')) { game.testCam = null; return; }
@@ -366,7 +366,7 @@ export function setupTestKeys(game) {
       const ax = n.dx, az = n.dz, yaw = Math.atan2(ax, az);
       if (game.carRowBusy) return; // still loading the row
       if (!game.carRow) {
-        const kinds = ['vintage', 'muscle', 'compact', 'suv', 'ambulance', 'taxi', 'van', 'cab', 'mini'];
+        const kinds = ['vintage', 'muscle', 'compact', 'suv', 'ambulance', 'taxi', 'police', 'cab', 'van', 'mini'];
         game.carRowBusy = true;
         const row = [];
         for (let i = 0; i < kinds.length; i++) {
@@ -375,15 +375,23 @@ export function setupTestKeys(game) {
           game.vehicles.push(v); row.push(v);
         }
         game.carRow = row; game.carRowBusy = false; game.carRowShot = -1;
-        // logging only: triangles drawn per car (body + 4 wheels), and the livery cut of a livery body
+        // logging only: triangles drawn per car (body + 4 wheels), the livery cut of a livery body, and lamp
+        // triangles per car ([head, tail], aKind 3 and 4)
         const tris = Object.fromEntries(game.carRow.map((v) => [v.kind, v.tpl.bodyGeo.attributes.position.count / 3 + 4 * (v.tpl.wheelGeo.attributes.position.count / 3)]));
-        console.error('CARTRIS ' + JSON.stringify({ tris, livery: game.carRow[4].tpl.bodyGeo.userData.livery || null }));
+        const livery = Object.fromEntries(game.carRow.filter((v) => v.tpl.bodyGeo.userData.livery).map((v) => [v.kind, v.tpl.bodyGeo.userData.livery]));
+        const lamps = Object.fromEntries(game.carRow.map((v) => { const k = v.tpl.bodyGeo.attributes.aKind.array, n = [0, 0]; for (let i = 0; i < k.length; i += 3) if (k[i] === 3 || k[i] === 4) n[k[i] - 3]++; return [v.kind, n]; }));
+        console.error('CARTRIS ' + JSON.stringify({ tris, livery, lamps }));
       }
+      // [m, deg toward the front, row slot framed]; 25 m at 35 deg is inside a corner block. Presses 1-6: the
+      // ambulance (slot 4); 7-9: robotaxi, police and cab side by side (slot 6, the police car), broadside 16 m,
+      // front quarter 12 m, rear quarter 15 m; 10-11: the other kinds (vintage..suv, then van and mini) at 16 m.
+      // The camera stands in Folsom St, so the row slides along 2nd St to put the framed slot at the junction.
+      const shots = [[15, 0, 4], [25, 0, 4], [15, 35, 4], [25, 15, 4], [15, -50, 4], [8, 35, 4],
+        [16, 0, 6], [12, 35, 6], [15, -50, 6], [16, 0, 1.5], [14, 0, 8.5]];
+      const [D, deg, slot] = shots[(game.carRowShot = (game.carRowShot + 1) % shots.length)];
       // the whole row back in its slots (traffic shunts it between presses)
-      game.carRow.forEach((v, i) => v.teleport(J.x + ax * (i - 4) * 6.8, J.z + az * (i - 4) * 6.8, yaw));
-      const amb = game.carRow[4];
-      const shots = [[15, 0], [25, 0], [15, 35], [25, 15], [15, -50], [8, 35]]; // [m, deg toward the front]; 25 m at 35 deg is inside a corner block
-      const [D, deg] = shots[(game.carRowShot = (game.carRowShot + 1) % shots.length)];
+      game.carRow.forEach((v, i) => v.teleport(J.x + ax * (i - slot) * 6.8, J.z + az * (i - slot) * 6.8, yaw));
+      const amb = { curP: { x: J.x, y: game.carRow[Math.round(slot)].curP.y, z: J.z } }; // aim point: the framed slot
       // the side of the row that looks down Folsom (carriageway, not a facade)
       let sx = -az, sz = ax;
       if (net.rowClearance(J.x + sx * 20, J.z + sz * 20) > net.rowClearance(J.x - sx * 20, J.z - sz * 20)) { sx = -sx; sz = -sz; }
@@ -392,14 +400,14 @@ export function setupTestKeys(game) {
       if (game.player.car) game.player.exitCar();
       game.founder.teleport(cx + dx * 3, groundY(cx + dx * 3, cz + dz * 3) ?? cy - 1.7, cz + dz * 3, 0); // streams the area, out of shot
       game.testCam = (cam) => { cam.position.set(cx, cy, cz); cam.lookAt(amb.curP.x, amb.curP.y + 1.1, amb.curP.z); cam.updateMatrixWorld(); };
-      log(`] car row: ambulance from ${D} m, ${deg} deg off broadside (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
+      log(`] car row: ${slot === 4 ? 'ambulance' : slot === 6 ? 'taxi/police/cab' : 'row slot ' + slot} from ${D} m, ${deg} deg off broadside (camera ${cx.toFixed(1)},${cz.toFixed(1)})`);
     }
     if (code === 'Backquote' && game.carRow) { // ` : brake-light views of the ] car row (state and camera only)
       // each press: the next car of the row from its rear quarter (7 m, 40 deg off its tail, street side), every car
       // of the row with its brake lamps on (the brake uniform set after the cars' own render, as a braking car has)
       const J = { x: 197.96, z: 103.34 }, n = net.nearestEdge(166, 72, 40), ax = n.dx, az = n.dz, yaw = Math.atan2(ax, az);
       game.carRow.forEach((v, i) => v.teleport(J.x + ax * (i - 4) * 6.8, J.z + az * (i - 4) * 6.8, yaw));
-      const order = [5, 7, 3, 6, 2, 0, 1, 8, 4]; // taxi, cab first, then suv, van, compact, vintage, muscle, mini, ambulance
+      const order = [5, 6, 7, 3, 8, 2, 0, 1, 9, 4]; // taxi, police, cab first, then suv, van, compact, vintage, muscle, mini, ambulance
       const car = game.carRow[order[(game.brakeShot = ((game.brakeShot ?? -1) + 1) % order.length)]];
       let sx = -az, sz = ax;
       if (net.rowClearance(J.x + sx * 20, J.z + sz * 20) > net.rowClearance(J.x - sx * 20, J.z - sz * 20)) { sx = -sx; sz = -sz; }
