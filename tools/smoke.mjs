@@ -5,7 +5,7 @@
 //   1. the production build bootstraps without an uncaught exception,
 //   2. the world, founder and crowd become live (window.__game is populated),
 //   3. the in-browser self-test passes (draw calls <= 300, triangles <= 750k,
-//      asset textures <= 60, plus the gameplay invariants in systems/selftest.js).
+//      asset textures <= 60, plus the gameplay invariants in harness/selftest.js).
 //
 // The self-test samples a live scene (moving traffic, streaming pedestrians), so a single
 // transient measurement can fail. It is attempted up to three times; a pass on any attempt

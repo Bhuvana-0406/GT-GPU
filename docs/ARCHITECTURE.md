@@ -38,14 +38,17 @@ is today; the target structure is in [REFACTOR_PLAN.md](REFACTOR_PLAN.md).
 
 ## Module layout
 
-| Directory   | Responsibility                                                         | May import               |
-| ----------- | ---------------------------------------------------------------------- | ------------------------ |
-| `core/`     | renderer, physics adapter, input, assets, config, shared toon uniforms | three, rapier            |
-| `world/`    | deterministic map and prop builders, road/band geometry, landmarks     | `core`, `utils`          |
-| `entities/` | founder, vehicles, avatars, rigs, liveries, shadows                    | `core`, `world`, `utils` |
-| `systems/`  | traffic, peds, missions, heat, riding, audio, camera, feedback, guide  | everything               |
-| `ui/`       | HUD, minimap, pause menu                                               | `systems` read-only      |
-| `utils/`    | math, heap, event bus                                                  | nothing                  |
+| Directory   | Responsibility                                                          | May import                  |
+| ----------- | ----------------------------------------------------------------------- | --------------------------- |
+| `core/`     | frame loop, renderer, physics adapter, input, assets, config, toon      | three, rapier               |
+| `content/`  | palette and tuning constants; no imports, no side effects               | nothing                     |
+| `world/`    | deterministic map and prop builders, road/band geometry, landmarks      | `core`, `content`, `utils`  |
+| `entities/` | founder, vehicle simulation, avatars, rigs, shadows                     | `core`, `world`, `utils`    |
+| `render/`   | vehicle model pipeline: geometry, liveries, wheels, syncWheels          | `core`, `entities`, `utils` |
+| `systems/`  | traffic, peds, missions, heat, riding, audio, camera, feedback, guide   | everything                  |
+| `harness/`  | self-test, test keys, telemetry, chase bot, kerb-ride probes (dev-only) | everything                  |
+| `ui/`       | HUD, minimap, pause menu                                                | `systems` read-only         |
+| `utils/`    | math, heap, event bus                                                   | nothing                     |
 
 `world/` is supposed to be content-only. A few builders currently reach into runtime state
 (`world/cablecar.js` drives a tram, `world/looseprops.js` and `world/frontage.js` install test
@@ -57,8 +60,8 @@ keys); the refactor moves those into `systems/` and `harness/`.
   `lanesFor`, `laneOffset` are the placement primitives everything else uses.
 - **Band** (`world/band.js`) — the cross-section of a street: carriageway, kerb, sidewalk,
   furniture line, frontage. `ZONE` and `acrossStreet` encode the distances.
-- **FootGraph** (`systems/peds.js`) — walking graph over the same street data; pedestrians
-  default to it, with the Yuka navmesh as an optional layer.
+- **FootGraph** (`world/footgraph.js`, re-exported by `systems/peds.js`) — walking graph over
+  the same street data; pedestrians default to it, with the Yuka navmesh as an optional layer.
 - **`game`** (`main.js`) — the mutable context every system receives. It holds `net`, `phys`,
   `groundY`, `events`, and the live subsystems (`player`, `founder`, `peds`, `vehicles`,
   `missions`, `heat`, `ride`, `hud`…). It is a façade today and is documented in the refactor
@@ -90,21 +93,21 @@ keys); the refactor moves those into `systems/` and `harness/`.
 - `tools/check` — fast static invariants over the geometry and content.
 - `test/unit/` — `node:test` units for pure modules.
 - `tools/smoke.mjs` — headless boot plus the in-browser self-test.
-- `src/systems/selftest.js` — live-scene invariant probes (sole gaps, tyre gaps, traffic side,
+- `src/harness/selftest.js` — live-scene invariant probes (sole gaps, tyre gaps, traffic side,
   rig height, budgets). It measures; it never changes state.
-- `src/systems/testkeys.js`, `telemetry.js`, `chasebot.js`, `kerbride.js` — developer harness,
+- `src/harness/testkeys.js`, `telemetry.js`, `chasebot.js`, `kerbride.js` — developer harness,
   test mode only.
 
 ## Where to add things
 
-| Change                       | Location                                                         |
-| ---------------------------- | ---------------------------------------------------------------- |
-| New prop or street furniture | `world/props.js`, `world/kit.js`; place through `RoadNet`/band   |
-| New vehicle                  | `entities/vehicle.js` (model + physics) and `entities/livery.js` |
-| New mission                  | `systems/missions.js`, content in the `CAST` table               |
-| New HUD element              | `ui/hud.js` + `ui/hud.css`                                       |
-| New input action             | `core/input.js` and `systems/player.js`                          |
-| New test                     | `test/unit/` for pure logic; self-test probe for live scene      |
+| Change                       | Location                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| New prop or street furniture | `world/props.js`, `world/kit.js`; place through `RoadNet`/band                              |
+| New vehicle                  | `render/vehicleModel.js` (model) + `entities/vehicle.js` (physics) and `entities/livery.js` |
+| New mission                  | `systems/missions.js`, content in the `CAST` table                                          |
+| New HUD element              | `ui/hud.js` + `ui/hud.css`                                                                  |
+| New input action             | `core/input.js` and `systems/player.js`                                                     |
+| New test                     | `test/unit/` for pure logic; self-test probe for live scene                                 |
 
 When in doubt, prefer adding to `systems/` and passing explicit dependencies over reaching
 through `game`.
