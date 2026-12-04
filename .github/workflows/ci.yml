@@ -19,18 +19,14 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  HF_DATASET: harpreetsahota/grand-theft-gpu-assets
-  HF_REVISION: 2cb6388a5b9cf99e7e8297f5f96536a33076ca85
-
 jobs:
   static:
     name: Unit tests + build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -48,8 +44,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -60,13 +56,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: public/assets/gt-gpu
-          key: gtgpu-assets-${{ env.HF_REVISION }}-${{ hashFiles('tools/catalog.json') }}
+          key: gtgpu-assets-${{ hashFiles('tools/catalog.json') }}
 
       - name: Fetch game assets (cache miss only)
         if: steps.assets.outputs.cache-hit != 'true'
         run: |
           python3 -m pip install --quiet --upgrade "huggingface_hub[cli]"
-          hf download "$HF_DATASET" --repo-type dataset --revision "$HF_REVISION" --local-dir public/assets/gt-gpu
+          DATASET=$(python3 -c "import json;print(json.load(open('tools/catalog.json'))['dataset'])")
+          REVISION=$(python3 -c "import json;print(json.load(open('tools/catalog.json'))['revision'])")
+          hf download "$DATASET" --repo-type dataset --revision "$REVISION" --local-dir public/assets/gt-gpu
 
       - run: npm run check
 
@@ -75,11 +73,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: [static, invariants]
-    env:
-      SMOKE_NO_BUILD: '0'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -90,13 +86,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: public/assets/gt-gpu
-          key: gtgpu-assets-${{ env.HF_REVISION }}-${{ hashFiles('tools/catalog.json') }}
+          key: gtgpu-assets-${{ hashFiles('tools/catalog.json') }}
 
       - name: Fetch game assets (cache miss only)
         if: steps.assets.outputs.cache-hit != 'true'
         run: |
           python3 -m pip install --quiet --upgrade "huggingface_hub[cli]"
-          hf download "$HF_DATASET" --repo-type dataset --revision "$HF_REVISION" --local-dir public/assets/gt-gpu
+          DATASET=$(python3 -c "import json;print(json.load(open('tools/catalog.json'))['dataset'])")
+          REVISION=$(python3 -c "import json;print(json.load(open('tools/catalog.json'))['revision'])")
+          hf download "$DATASET" --repo-type dataset --revision "$REVISION" --local-dir public/assets/gt-gpu
 
       # playwright-core drives the runner's preinstalled Google Chrome, so no browser download.
       - name: Check Chrome
