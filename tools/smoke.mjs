@@ -121,6 +121,7 @@ async function main() {
   });
   page.on('console', (msg) => {
     const text = msg.text();
+    if (!text.trim()) return; // some Chrome builds emit empty console entries
     if (msg.type() === 'error') {
       // Resource errors are tracked with their URLs through the response handler.
       if (/^SELFTEST FAIL/.test(text)) selftestFailures.push(text);
