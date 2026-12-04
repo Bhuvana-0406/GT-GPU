@@ -47,13 +47,16 @@ function isElevatedStreetEdge(e) {
 const ELEVATED_PAD_M = 8;
 const ELEVATED_CELL_M = 40;
 
+// Hash of an integer xz cell, so the coarse street and terrain grids key their cells the same way.
+const cellKey = (ix, iz) => ix * 73856093 ^ iz * 19349663;
+
 // Segments of the streets.json edges `keep` accepts, each `halfOf(e)` wide either side, in a coarse xz grid for
 // point tests. Each segment keeps its end heights (ay, by) for the street's y along it.
 function segmentGrid(streets, keep, halfOf) {
   const cell = ELEVATED_CELL_M;
   const map = new Map();
   const put = (ix, iz, seg) => {
-    const k = ix * 73856093 ^ iz * 19349663;
+    const k = cellKey(ix, iz);
     let b = map.get(k);
     if (!b) map.set(k, (b = []));
     b.push(seg);
@@ -86,7 +89,7 @@ const surfaceStreetGrid = (streets) => segmentGrid(streets, (e) => DRIVABLE.has(
 // (x, z), the highest at or below y (+5 cm), or null. Streets at other levels overlap near the freeway ramps (Essex:
 // three edges within 2 m of height); the lowest of them flattened a ramp a metre under its own street.
 function surfaceStreetY(grid, x, z, y) {
-  const bucket = grid.map.get(Math.floor(x / grid.cell) * 73856093 ^ Math.floor(z / grid.cell) * 19349663);
+  const bucket = grid.map.get(cellKey(Math.floor(x / grid.cell), Math.floor(z / grid.cell)));
   if (!bucket) return null;
   let best = null;
   for (const seg of bucket) {
@@ -127,7 +130,7 @@ const OVER_STREET_M = 0.1;
 const TERRAIN_CELL_M = 10;
 function terrainSampler(terrain) {
   const { pos, idx } = worldArrays(terrain);
-  const cell = TERRAIN_CELL_M, map = new Map(), key = (ix, iz) => ix * 73856093 ^ iz * 19349663;
+  const cell = TERRAIN_CELL_M, map = new Map();
   const nt = idx.length / 3;
   for (let t = 0; t < nt; t++) {
     const a = idx[t * 3] * 3, b = idx[t * 3 + 1] * 3, c = idx[t * 3 + 2] * 3;
@@ -135,12 +138,12 @@ function terrainSampler(terrain) {
     const z0 = Math.min(pos[a + 2], pos[b + 2], pos[c + 2]), z1 = Math.max(pos[a + 2], pos[b + 2], pos[c + 2]);
     for (let ix = Math.floor(x0 / cell); ix <= Math.floor(x1 / cell); ix++)
       for (let iz = Math.floor(z0 / cell); iz <= Math.floor(z1 / cell); iz++) {
-        const k = key(ix, iz); let bk = map.get(k); if (!bk) map.set(k, (bk = [])); bk.push(t);
+        const k = cellKey(ix, iz); let bk = map.get(k); if (!bk) map.set(k, (bk = [])); bk.push(t);
       }
   }
   const hit = { t: 0, w0: 0, w1: 0, w2: 0 };
   const at = (x, z) => {
-    const bk = map.get(key(Math.floor(x / cell), Math.floor(z / cell)));
+    const bk = map.get(cellKey(Math.floor(x / cell), Math.floor(z / cell)));
     if (!bk) return null;
     for (const t of bk) {
       const a = idx[t * 3] * 3, b = idx[t * 3 + 1] * 3, c = idx[t * 3 + 2] * 3;
@@ -179,7 +182,7 @@ function stripElevatedRoadGeometry(roads, streets, ts) {
   const nearElevated = (x, z) => {
     const ix = Math.floor(x / cell), iz = Math.floor(z / cell);
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-      const bucket = map.get((ix + dx) * 73856093 ^ (iz + dz) * 19349663);
+      const bucket = map.get(cellKey(ix + dx, iz + dz));
       if (!bucket) continue;
       for (const seg of bucket) if (distToSeg2(x, z, seg) <= seg.half * seg.half) return true;
     }
@@ -264,8 +267,8 @@ const CONFORM_STEP_M = 1.5;
  * lane had terrain over the road, at 160 spots by more than 10 cm (up to 0.6 m) — invisible kerbs that bottomed the
  * 0.25 m suspension and threw the car. The ribbon is sampled every CONFORM_STEP_M; wherever the terrain face under a
  * sample is above (road - CONFORM_MARGIN_M), that face's three corners go down by the excess (all copies of a corner,
- * by position, so the mesh stays closed), repeated (up to 6 passes) until nothing pokes through. Mutates the terrain geometry before
- * its collider is built, so the drawn and the solid ground agree.
+ * by position, so the mesh stays closed), repeated (up to 6 passes) until nothing pokes through. Mutates the terrain
+ * geometry before its collider is built, so the drawn and the solid ground agree.
  */
 function conformTerrainToRoads(terrain, roads, ts) {
   const t0 = performance.now();
@@ -366,7 +369,7 @@ export async function buildCity(scene) {
   // ground: the terrain / roads colliders (all), the road ribbon's alone (roads) and the terrain's alone (terrain),
   // which streetmesh.js rays one by one while it builds (the world's ground ray sees no collider until the first
   // physics step)
-  const out = { meshes, bounds: null, ground: { all: [], roads: [], terrain: [] }, elevatedRoadStrip: elev };
+  const out = { meshes, bounds: null, ground: { all: [], roads: [], terrain: [] } };
 
   for (const [name, m] of Object.entries(meshes)) {
     if (name === 'water' || name.startsWith('walls_') || name.startsWith('roofs_')) continue;
