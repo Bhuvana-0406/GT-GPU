@@ -28,6 +28,7 @@ import { AudioSys } from '../systems/audio.js';
 import { FX, lampHalos } from '../systems/fx.js';
 import { buildBounds } from '../world/bounds.js';
 import { buildLandmarks } from '../world/landmarks.js';
+import { buildHorizon } from '../world/horizon.js';
 import { wireFeedback } from '../systems/feedback.js';
 import { buildCableCar } from '../systems/tram.js';
 import { buildMicromobility } from '../world/micromobility.js';
@@ -90,6 +91,7 @@ const props = await buildProps(net, scene, avoidZones, { paths: pathsData, stree
 const micro = await buildMicromobility(net, scene, props, { avoid: avoidZones, spawn });
 const bounds = buildBounds(scene, city.bounds);
 buildLandmarks(scene);
+buildHorizon(scene);
 phys.world.step();
 
 const gy = groundY(spawn.x, spawn.z) ?? 8;
