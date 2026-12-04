@@ -1,11 +1,24 @@
 {
   "name": "grand-theft-gpu",
+  "description": "A cel-shaded open-world heist game in the browser, built with Three.js and Rapier.",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check": "node tools/check",
+    "test": "node --test test/unit",
+    "test:watch": "node --test --watch test/unit",
+    "smoke": "node tools/smoke.mjs",
+    "verify": "npm test && npm run check && npm run build",
+    "attribution": "node tools/attribution.mjs",
+    "assets:fetch": "node tools/fetch-assets.mjs",
+    "assets:check": "node tools/fetch-assets.mjs --check"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
@@ -13,6 +26,7 @@
     "yuka": "0.7.8"
   },
   "devDependencies": {
+    "playwright-core": "^1.65.2",
     "vite": "8.0.16"
   }
 }

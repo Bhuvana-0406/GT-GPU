@@ -116,7 +116,7 @@ function wallClearance(net, fp, step = 0.5) {
  * is still inside `need` (a chord cutting a junction arc, a corner that oscillated between two streets), the pass
  * runs again on the trimmed outline at 0.5 m spacing, up to three more times. A footprint that would fold over
  * itself, keep less than a third of its area, still have carriageway running through its interior (it spans the
- * street) or still not clear the band is dropped. Returns counts for DONE.md / tools/check.
+ * street) or still not clear the band is dropped. Returns counts for docs/history/BUILD_LOG.md and tools/check.
  */
 export function setbackFootprints(net, need) {
   const stats = { trimmed: 0, dropped: 0, spanning: 0, folded: 0, shrunk: 0, band: 0, kept: 0 };
