@@ -36,7 +36,9 @@ import { Telemetry } from './harness/telemetry.js';
 import { ChaseBot } from './harness/chasebot.js';
 import { KerbRide } from './harness/kerbride.js';
 import { wireFeedback } from './systems/feedback.js';
-import { buildCableCar } from './world/cablecar.js';
+import { buildCableCar } from './systems/tram.js';
+import { contactProbe } from './harness/tramProbe.js';
+import { installSetupKeys } from './harness/tramKeys.js';
 import { buildMicromobility } from './world/micromobility.js';
 import { Ride } from './systems/ride.js';
 import { Intro } from './systems/intro.js';
@@ -150,6 +152,10 @@ game.traffic = new Traffic(game, 16);
 await game.traffic.fillHero(sEdge);
 await game.traffic.fill(founder.cur, 6);
 game.tram = await buildCableCar(game, sEdge.e, sEdge.s, 45, 175);
+if (TEST_MODE) {
+  game.tram.probe = contactProbe(game, game.tram, game.tram.mesh, game.tram.colliders, game.tram.size);
+  installSetupKeys(game, game.tram, game.tram.poseAt);
+}
 game.missions = new Missions(game, spawn);
 await game.missions.init();
 // The crowd streams in after the loading screen: its 27 bodies (1-5 MB each) and their atlas took seconds the
