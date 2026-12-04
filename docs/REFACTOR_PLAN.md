@@ -245,7 +245,8 @@ asset textures 38).
 
 - [x] CI workflow with the three required gates and asset caching.
 - [x] `docs/DEPLOY.md`: host options, asset origin, release checklist.
-- [ ] GitHub repository + branch protection (require `static`, `invariants`, `smoke`).
+- [x] `docs/GITHUB_SETUP.md`: repository, branch protection, labels, backlog, security.
+- [ ] Create the GitHub repository and enable branch protection (owner action).
 - [ ] Preview/production deploys; tagged release.
 - [ ] `good-first-issue` backlog from the roadmap; discussion/issue templates.
 - [ ] Publish the asset guide (catalog entry + HF upload, license + source URL required).

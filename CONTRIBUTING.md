@@ -86,6 +86,9 @@ block, brake, take a corner, ride a bike, pause and resume. The checklist in
 
 ## Review
 
+Maintainers: the repository, branch-protection and label runbook is
+[docs/GITHUB_SETUP.md](docs/GITHUB_SETUP.md).
+
 A maintainer reviews for correctness, feel and budget. Expect feedback on structure as well as
 behavior. Refactor and feature PRs are reviewed against different bars: a refactor must prove
 it did not change behavior; a feature must bring a test or a reproducible check.
