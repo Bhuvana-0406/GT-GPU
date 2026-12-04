@@ -27,20 +27,20 @@ The assets are not stored in git. `assets:fetch` downloads the exact revision re
 
 ## Controls
 
-| Key | Action |
-|---|---|
-| WASD / arrows | move (camera-relative) · drive |
-| Mouse (click to capture) | look |
-| Shift | sprint on foot · ride faster · boost in a car |
-| Z / CapsLock | toggle walk |
-| E | talk / grab / advance dialogue |
-| F or Enter | get in / out of a car |
-| Space | jump on foot · handbrake drift in a car |
-| C | cycle driving cameras |
-| R | put a stuck car back onto the nearest lane |
-| Q | switch radio station while driving |
-| N | toggle night |
-| Esc | pause |
+| Key                      | Action                                        |
+| ------------------------ | --------------------------------------------- |
+| WASD / arrows            | move (camera-relative) · drive                |
+| Mouse (click to capture) | look                                          |
+| Shift                    | sprint on foot · ride faster · boost in a car |
+| Z / CapsLock             | toggle walk                                   |
+| E                        | talk / grab / advance dialogue                |
+| F or Enter               | get in / out of a car                         |
+| Space                    | jump on foot · handbrake drift in a car       |
+| C                        | cycle driving cameras                         |
+| R                        | put a stuck car back onto the nearest lane    |
+| Q                        | switch radio station while driving            |
+| N                        | toggle night                                  |
+| Esc                      | pause                                         |
 
 `?test=1` enables the developer harness: key `0` runs the in-browser self-test, `1`–`4` set up
 scenarios, `9` records telemetry and `\`, `-`, `Home` run geometry and animation probes. See
@@ -48,15 +48,15 @@ scenarios, `9` records telemetry and `\`, `-`, `Home` run geometry and animation
 
 ## Development
 
-| Command | What it does |
-|---|---|
-| `npm run dev` | Vite dev server with hot reload |
-| `npm run build` | production build into `dist/` |
-| `npm test` | unit tests (`node:test`, pure modules) |
-| `npm run check` | game invariants: asset refs, street graph, sidewalks, lane paint, navmesh |
-| `npm run smoke` | builds, serves `dist`, boots in headless Chrome, requires the self-test to pass |
-| `npm run verify` | `test` + `check` + `build` |
-| `npm run attribution` | regenerate `ATTRIBUTION.md` from `tools/catalog.json` |
+| Command               | What it does                                                                    |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `npm run dev`         | Vite dev server with hot reload                                                 |
+| `npm run build`       | production build into `dist/`                                                   |
+| `npm test`            | unit tests (`node:test`, pure modules)                                          |
+| `npm run check`       | game invariants: asset refs, street graph, sidewalks, lane paint, navmesh       |
+| `npm run smoke`       | builds, serves `dist`, boots in headless Chrome, requires the self-test to pass |
+| `npm run verify`      | `test` + `check` + `build`                                                      |
+| `npm run attribution` | regenerate `ATTRIBUTION.md` from `tools/catalog.json`                           |
 
 A change is ready to review when `npm run verify` and `npm run smoke` pass. The browser smoke
 test uses your installed Google Chrome; no browser download is required.

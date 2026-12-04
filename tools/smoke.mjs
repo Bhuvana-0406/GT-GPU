@@ -36,7 +36,8 @@ const SELFTEST_ATTEMPTS = Number(process.env.SMOKE_SELFTEST_ATTEMPTS || 3);
 
 // Self-test and telemetry deliberately log diagnostics through console.error in test mode.
 // They are evidence, not failures; everything else at error level is treated as a failure.
-const EXPECTED_DIAGNOSTICS = /^(PACKPROPS|MICRO|MICROCOST|PEDVARIETY|PEDATLAS|BANDPROPS|BANDMICRO|RIDE|DRIVE|REDOCK|SELFTEST|TELEMETRY)\b/;
+const EXPECTED_DIAGNOSTICS =
+  /^(PACKPROPS|MICRO|MICROCOST|PEDVARIETY|PEDATLAS|BANDPROPS|BANDMICRO|RIDE|DRIVE|REDOCK|SELFTEST|TELEMETRY)\b/;
 // Browsers request /favicon.ico implicitly; a missing one is not a game failure.
 const IGNORED_FAILED_URL = /\/favicon\.ico$/;
 const FATAL_CONSOLE = /Uncaught|WebGL context|THREE\.WebGLRenderer/i;
@@ -60,7 +61,9 @@ async function waitForServer(url, getExit, timeoutMs = 60_000) {
     try {
       const res = await fetch(url + '/', { method: 'HEAD' });
       if (res.ok) return;
-    } catch { /* server not up yet */ }
+    } catch {
+      /* server not up yet */
+    }
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`server did not answer at ${url} within ${timeoutMs} ms`);
@@ -86,7 +89,9 @@ async function main() {
       [VITE_BIN, 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'],
       { cwd: ROOT, stdio: 'ignore' },
     );
-    server.on('exit', (code, signal) => { serverExit = { code, signal }; });
+    server.on('exit', (code, signal) => {
+      serverExit = { code, signal };
+    });
     await waitForServer(BASE, () => serverExit);
   }
 
@@ -111,7 +116,8 @@ async function main() {
 
   page.on('pageerror', (err) => pageErrors.push(err.stack || String(err)));
   page.on('response', (res) => {
-    if (res.status() >= 400 && !IGNORED_FAILED_URL.test(res.url())) failedResponses.push(`${res.status()} ${res.url()}`);
+    if (res.status() >= 400 && !IGNORED_FAILED_URL.test(res.url()))
+      failedResponses.push(`${res.status()} ${res.url()}`);
   });
   page.on('console', (msg) => {
     const text = msg.text();
@@ -180,10 +186,7 @@ async function main() {
     await browser.close();
     if (server && server.exitCode === null) {
       server.kill('SIGTERM');
-      await Promise.race([
-        new Promise((r) => server.once('exit', r)),
-        new Promise((r) => setTimeout(r, 5000)),
-      ]);
+      await Promise.race([new Promise((r) => server.once('exit', r)), new Promise((r) => setTimeout(r, 5000))]);
     }
   }
 }

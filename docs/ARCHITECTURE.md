@@ -38,14 +38,14 @@ is today; the target structure is in [REFACTOR_PLAN.md](REFACTOR_PLAN.md).
 
 ## Module layout
 
-| Directory | Responsibility | May import |
-|---|---|---|
-| `core/` | renderer, physics adapter, input, assets, config, shared toon uniforms | three, rapier |
-| `world/` | deterministic map and prop builders, road/band geometry, landmarks | `core`, `utils` |
-| `entities/` | founder, vehicles, avatars, rigs, liveries, shadows | `core`, `world`, `utils` |
-| `systems/` | traffic, peds, missions, heat, riding, audio, camera, feedback, guide | everything |
-| `ui/` | HUD, minimap, pause menu | `systems` read-only |
-| `utils/` | math, heap, event bus | nothing |
+| Directory   | Responsibility                                                         | May import               |
+| ----------- | ---------------------------------------------------------------------- | ------------------------ |
+| `core/`     | renderer, physics adapter, input, assets, config, shared toon uniforms | three, rapier            |
+| `world/`    | deterministic map and prop builders, road/band geometry, landmarks     | `core`, `utils`          |
+| `entities/` | founder, vehicles, avatars, rigs, liveries, shadows                    | `core`, `world`, `utils` |
+| `systems/`  | traffic, peds, missions, heat, riding, audio, camera, feedback, guide  | everything               |
+| `ui/`       | HUD, minimap, pause menu                                               | `systems` read-only      |
+| `utils/`    | math, heap, event bus                                                  | nothing                  |
 
 `world/` is supposed to be content-only. A few builders currently reach into runtime state
 (`world/cablecar.js` drives a tram, `world/looseprops.js` and `world/frontage.js` install test
@@ -97,14 +97,14 @@ keys); the refactor moves those into `systems/` and `harness/`.
 
 ## Where to add things
 
-| Change | Location |
-|---|---|
-| New prop or street furniture | `world/props.js`, `world/kit.js`; place through `RoadNet`/band |
-| New vehicle | `entities/vehicle.js` (model + physics) and `entities/livery.js` |
-| New mission | `systems/missions.js`, content in the `CAST` table |
-| New HUD element | `ui/hud.js` + `ui/hud.css` |
-| New input action | `core/input.js` and `systems/player.js` |
-| New test | `test/unit/` for pure logic; self-test probe for live scene |
+| Change                       | Location                                                         |
+| ---------------------------- | ---------------------------------------------------------------- |
+| New prop or street furniture | `world/props.js`, `world/kit.js`; place through `RoadNet`/band   |
+| New vehicle                  | `entities/vehicle.js` (model + physics) and `entities/livery.js` |
+| New mission                  | `systems/missions.js`, content in the `CAST` table               |
+| New HUD element              | `ui/hud.js` + `ui/hud.css`                                       |
+| New input action             | `core/input.js` and `systems/player.js`                          |
+| New test                     | `test/unit/` for pure logic; self-test probe for live scene      |
 
 When in doubt, prefer adding to `systems/` and passing explicit dependencies over reaching
 through `game`.

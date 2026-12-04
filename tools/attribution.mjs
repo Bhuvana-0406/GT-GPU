@@ -18,18 +18,32 @@ const ATTRIBUTION_REQUIRED = ['MIT', 'Apache-2.0', 'CC-BY-4.0', 'CC-BY-3.0', 'OF
 
 const licenseNotes = {
   MIT: 'Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files, to deal in the Software without restriction, provided the copyright and permission notices are included. See the upstream source for the full text.',
-  'Apache-2.0': 'Licensed under the Apache License, Version 2.0. You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0. Retain any NOTICE file and license text shipped with the upstream work.',
-  'CC-BY-4.0': 'Licensed under Creative Commons Attribution 4.0 International. Credit the named artist and link the license: https://creativecommons.org/licenses/by/4.0/',
-  'CC-BY-3.0': 'Licensed under Creative Commons Attribution 3.0. Credit the named creator and link the license: https://creativecommons.org/licenses/by/3.0/',
-  'OFL-1.1': 'SIL Open Font License 1.1. Retain the license text and copyright notice; reserved font names must not be used for modified versions. https://openfontlicense.org/',
-  'ODbL-1.0': 'Open Database License 1.0. The derived map/database is made available under the same license; attribution to OpenStreetMap contributors is required. https://opendatacommons.org/licenses/odbl/1-0/',
+  'Apache-2.0':
+    'Licensed under the Apache License, Version 2.0. You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0. Retain any NOTICE file and license text shipped with the upstream work.',
+  'CC-BY-4.0':
+    'Licensed under Creative Commons Attribution 4.0 International. Credit the named artist and link the license: https://creativecommons.org/licenses/by/4.0/',
+  'CC-BY-3.0':
+    'Licensed under Creative Commons Attribution 3.0. Credit the named creator and link the license: https://creativecommons.org/licenses/by/3.0/',
+  'OFL-1.1':
+    'SIL Open Font License 1.1. Retain the license text and copyright notice; reserved font names must not be used for modified versions. https://openfontlicense.org/',
+  'ODbL-1.0':
+    'Open Database License 1.0. The derived map/database is made available under the same license; attribution to OpenStreetMap contributors is required. https://opendatacommons.org/licenses/odbl/1-0/',
 };
 
-const esc = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const esc = (s) =>
+  String(s ?? '')
+    .replace(/\|/g, '\\|')
+    .replace(/\n/g, ' ');
 const byGroup = new Map();
 for (const a of assets) {
   const key = `${a.license || 'UNKNOWN'}\u0000${a.source || 'Unknown source'}`;
-  if (!byGroup.has(key)) byGroup.set(key, { license: a.license || 'UNKNOWN', source: a.source || 'Unknown source', url: a.source_url || '', items: [] });
+  if (!byGroup.has(key))
+    byGroup.set(key, {
+      license: a.license || 'UNKNOWN',
+      source: a.source || 'Unknown source',
+      url: a.source_url || '',
+      items: [],
+    });
   byGroup.get(key).items.push(a);
 }
 const groups = [...byGroup.values()].sort((a, b) => {
@@ -111,4 +125,6 @@ out.push('');
 
 const text = out.join('\n');
 writeFileSync(path.join(ROOT, 'ATTRIBUTION.md'), text);
-console.log(`wrote ATTRIBUTION.md (${assets.length} assets, ${groups.length} license/source groups, ${text.length} bytes)`);
+console.log(
+  `wrote ATTRIBUTION.md (${assets.length} assets, ${groups.length} license/source groups, ${text.length} bytes)`,
+);
