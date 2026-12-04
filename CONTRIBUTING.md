@@ -37,7 +37,7 @@ You do not need the full asset set for unit tests or the production build. You d
 Run the gates locally:
 
 ```bash
-npm run verify   # unit tests + game invariants + production build
+npm run verify   # tests + lint + typecheck + format + invariants + build
 npm run smoke    # headless boot + in-browser self-test (src changes)
 ```
 

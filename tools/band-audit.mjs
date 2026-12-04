@@ -23,7 +23,7 @@ const { footprintsFrom } = await import(path.join(ROOT, 'src/world/setback.js'))
 const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
 const { FootGraph } = await import(path.join(ROOT, 'src/world/footgraph.js'));
 const band = await import(path.join(ROOT, 'src/world/band.js')).catch(() => null);
-const { ZONE, dualInner, isInner, medianStrips, laneLines } = band || {};
+const { dualInner, isInner, medianStrips } = band || {};
 const OLD = process.argv.includes('--old') || !band;
 const NO_MEDIAN = process.argv.includes('--no-median');
 // sections to run (default all): node tools/band-audit.mjs paint walk
@@ -197,9 +197,9 @@ if (want('paint')) {
 // ---------- dual carriageways ----------
 if (want('dual')) {
   const inner = dualInner(net);
-  let edges = 0, innerM = 0;
+  let innerM = 0;
   for (const m of inner.values()) for (const side of [1, -1]) for (const [a, b] of m[side]) { innerM += b - a; }
-  edges = inner.size;
+  const edges = inner.size;
   // slab pieces the sidewalk builder keeps on a facing (median) side, and the white edge line it paints there
   let pieces = 0, m2 = 0, paintM = 0;
   const area4 = (q) => Math.abs((q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1])) / 2 + Math.abs((q[2][0] - q[0][0]) * (q[3][1] - q[0][1]) - (q[3][0] - q[0][0]) * (q[2][1] - q[0][1])) / 2;

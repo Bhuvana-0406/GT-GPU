@@ -60,13 +60,27 @@ test('seeded produces a repeatable stream in [0, 1)', () => {
 });
 
 test('pointInPoly handles inside, outside and concave shapes', () => {
-  const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  const square = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+  ];
   assert.equal(pointInPoly(5, 5, square), true);
   assert.equal(pointInPoly(15, 5, square), false);
   assert.equal(pointInPoly(-1, 5, square), false);
 
   // U-shape: the notch between the arms is outside.
-  const u = [[0, 0], [3, 0], [3, 2], [7, 2], [7, 0], [10, 0], [10, 10], [0, 10]];
+  const u = [
+    [0, 0],
+    [3, 0],
+    [3, 2],
+    [7, 2],
+    [7, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+  ];
   assert.equal(pointInPoly(5, 5, u), true, 'base of the U');
   assert.equal(pointInPoly(5, 1, u), false, 'notch is outside');
 });

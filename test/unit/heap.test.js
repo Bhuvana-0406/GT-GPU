@@ -5,7 +5,14 @@ import { MinHeap } from '../../src/utils/heap.js';
 
 test('pops pairs in ascending key order', () => {
   const heap = new MinHeap();
-  for (const [k, v] of [[5, 'e'], [1, 'a'], [3, 'c'], [2, 'b'], [4, 'd']]) heap.push(k, v);
+  for (const [k, v] of [
+    [5, 'e'],
+    [1, 'a'],
+    [3, 'c'],
+    [2, 'b'],
+    [4, 'd'],
+  ])
+    heap.push(k, v);
   assert.equal(heap.size, 5);
   assert.deepEqual(heap.pop(), [1, 'a']);
   assert.deepEqual(heap.pop(), [2, 'b']);

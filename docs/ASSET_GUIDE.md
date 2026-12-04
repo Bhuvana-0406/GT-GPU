@@ -6,13 +6,13 @@ committed to git.**
 
 ## Where assets live
 
-| Thing | Location |
-|---|---|
-| Catalog metadata | `tools/catalog.json` (committed) |
-| Downloaded files | `public/assets/gt-gpu/` (gitignored) |
-| Map data | `public/assets/gt-gpu/sf-city/` (part of the dataset) |
-| Generated navmesh | `public/assets/nav/ped-navmesh.json` (committed) |
-| Attribution | `ATTRIBUTION.md` (generated) |
+| Thing             | Location                                              |
+| ----------------- | ----------------------------------------------------- |
+| Catalog metadata  | `tools/catalog.json` (committed)                      |
+| Downloaded files  | `public/assets/gt-gpu/` (gitignored)                  |
+| Map data          | `public/assets/gt-gpu/sf-city/` (part of the dataset) |
+| Generated navmesh | `public/assets/nav/ped-navmesh.json` (committed)      |
+| Attribution       | `ATTRIBUTION.md` (generated)                          |
 
 The catalog records the dataset and revision:
 
@@ -31,16 +31,16 @@ The catalog records the dataset and revision:
 
 ## Catalog entry fields
 
-| Field | Meaning |
-|---|---|
-| `id` | Stable identifier; used by code and attribution |
-| `name` | Human name shown in tooling |
-| `category`, `kind`, `tags` | Search/classification (`model`, `audio`, `texture`, `pbr`, …) |
-| `license` | SPDX-style license (required) |
-| `source`, `source_url` | Creator and upstream page (required, for credit) |
-| `url`, `maps` | Runtime paths under `/assets/gt-gpu/` |
-| `bytes`, `triangles`, `animations`, `joints`, `parts` | Metadata used by tooling and audits |
-| `seeded` | Present in the original seed bundle; informational |
+| Field                                                 | Meaning                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------- |
+| `id`                                                  | Stable identifier; used by code and attribution               |
+| `name`                                                | Human name shown in tooling                                   |
+| `category`, `kind`, `tags`                            | Search/classification (`model`, `audio`, `texture`, `pbr`, …) |
+| `license`                                             | SPDX-style license (required)                                 |
+| `source`, `source_url`                                | Creator and upstream page (required, for credit)              |
+| `url`, `maps`                                         | Runtime paths under `/assets/gt-gpu/`                         |
+| `bytes`, `triangles`, `animations`, `joints`, `parts` | Metadata used by tooling and audits                           |
+| `seeded`                                              | Present in the original seed bundle; informational            |
 
 ## Accepted licenses
 

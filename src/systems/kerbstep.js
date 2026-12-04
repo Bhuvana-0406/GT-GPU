@@ -204,7 +204,7 @@ export function kerbWatch(p, dt, groundY, S) {
     if (!p.grounded || gc === null || ga === null) return;
     const h = ga - gc;
     if (Math.abs(h) < 0.08 || Math.abs(h) > 0.35) return;
-    e = p._ke = { kind: h > 0 ? 'up' : 'down', base: gc, top: ga, t: 0, last: feet, maxDy: 0, hi: feet, lo: feet, dir: 0, turns: 0, air: 0, press: 0, reachT: null, awayT: 0, drop: false, x, z };
+    p._ke = { kind: h > 0 ? 'up' : 'down', base: gc, top: ga, t: 0, last: feet, maxDy: 0, hi: feet, lo: feet, dir: 0, turns: 0, air: 0, press: 0, reachT: null, awayT: 0, drop: false, x, z };
     return;
   }
   e.t += dt;

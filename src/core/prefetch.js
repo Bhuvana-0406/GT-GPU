@@ -9,7 +9,7 @@ import { loadGLTF, loadJSON } from './assets.js';
 import { TREE_GLB } from '../world/props.js';
 import { MODELS as PACK } from '../world/packprops.js';
 import { MODELS as MICRO } from '../world/micromobility.js';
-import { CAR_MODELS } from '../entities/vehicle.js';
+import { CAR_MODELS } from '../render/vehicleModel.js';
 import { CAST } from '../systems/missions.js';
 
 const quiet = (p) => { p.catch(() => {}); };

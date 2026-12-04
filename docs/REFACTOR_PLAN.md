@@ -10,20 +10,20 @@ executed in small, independently verifiable increments.
 
 ## 1. What we are working with
 
-| Fact | Value | Source |
-|---|---|---|
-| Runtime code | ~17.4k LOC, 60 ES modules | `src/**` |
-| Largest modules | `entities/vehicle.js` 1296 ln, `systems/peds.js` 1001 ln | `wc -l` |
-| Build | Vite 8 + Three 0.184 + Rapier + Yuka, ~3 s | `npm run build` |
-| Existing checks | `node tools/check` — 5.5 s, green | repo |
-| Browser self-test | `?test=1` then key `0`; checks draw calls ≤300, tris ≤750k, textures ≤60 | `systems/selftest.js` |
-| Tests / lint / CI | **none** | repo |
-| Docs | no README, LICENSE, CONTRIBUTING, ARCHITECTURE | repo |
-| Assets | 732 MB, gitignored; pinned HF dataset `harpreetsahota/grand-theft-gpu-assets@2cb6388` | `tools/catalog.json` |
-| Licensing | CC0 814, MIT 431, Apache-2.0 52, CC-BY 24, OFL 4, ODbL 1; no non-commercial | `tools/catalog.json` |
-| Architectural smell | mutable `game` aggregate grows to ~50 fields in `main.js:95-193`; 11 files read it, several write it | audit |
-| Layering violations | `core/prefetch.js` imports `world/*`, `entities/*`, `systems/missions`; `world/cablecar.js`, `looseprops.js`, `frontage.js` drive gameplay | audit |
-| Platform singletons | `core/input.js` listens to `window` at import; `core/physics.js` exposes a module `phys`; `config.js` reads `location` at import | audit |
+| Fact                | Value                                                                                                                                      | Source                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| Runtime code        | ~17.4k LOC, 60 ES modules                                                                                                                  | `src/**`              |
+| Largest modules     | `entities/vehicle.js` 1296 ln, `systems/peds.js` 1001 ln                                                                                   | `wc -l`               |
+| Build               | Vite 8 + Three 0.184 + Rapier + Yuka, ~3 s                                                                                                 | `npm run build`       |
+| Existing checks     | `node tools/check` — 5.5 s, green                                                                                                          | repo                  |
+| Browser self-test   | `?test=1` then key `0`; checks draw calls ≤300, tris ≤750k, textures ≤60                                                                   | `systems/selftest.js` |
+| Tests / lint / CI   | **none**                                                                                                                                   | repo                  |
+| Docs                | no README, LICENSE, CONTRIBUTING, ARCHITECTURE                                                                                             | repo                  |
+| Assets              | 732 MB, gitignored; pinned HF dataset `harpreetsahota/grand-theft-gpu-assets@2cb6388`                                                      | `tools/catalog.json`  |
+| Licensing           | CC0 814, MIT 431, Apache-2.0 52, CC-BY 24, OFL 4, ODbL 1; no non-commercial                                                                | `tools/catalog.json`  |
+| Architectural smell | mutable `game` aggregate grows to ~50 fields in `main.js:95-193`; 11 files read it, several write it                                       | audit                 |
+| Layering violations | `core/prefetch.js` imports `world/*`, `entities/*`, `systems/missions`; `world/cablecar.js`, `looseprops.js`, `frontage.js` drive gameplay | audit                 |
+| Platform singletons | `core/input.js` listens to `window` at import; `core/physics.js` exposes a module `phys`; `config.js` reads `location` at import           | audit                 |
 
 The existing `tools/check` is unusually strong for a hobby repo: it is already a geometry and
 content integration suite. We build on it rather than replacing it.
@@ -51,13 +51,13 @@ content integration suite. We build on it rather than replacing it.
 These are the gates a refactor PR must pass, in order. Tiers 1–3 run on every PR; tier 4 runs on
 PRs touching `src/` and nightly on `main`; tier 5 is the human sign-off before a phase cutover.
 
-| Tier | Gate | Command | Runtime |
-|---|---|---|---|
-| 1 | Unit tests (pure modules) | `npm test` | < 5 s |
-| 2 | Static game invariants | `npm run check` | ~6 s |
-| 3 | Production build | `npm run build` | ~3 s |
-| 4 | Headless boot smoke + in-browser self-test + budgets | `npm run smoke` | 60–120 s |
-| 5 | Human playtest checklist | see §3.1 | ~10 min |
+| Tier | Gate                                                 | Command         | Runtime  |
+| ---- | ---------------------------------------------------- | --------------- | -------- |
+| 1    | Unit tests (pure modules)                            | `npm test`      | < 5 s    |
+| 2    | Static game invariants                               | `npm run check` | ~6 s     |
+| 3    | Production build                                     | `npm run build` | ~3 s     |
+| 4    | Headless boot smoke + in-browser self-test + budgets | `npm run smoke` | 60–120 s |
+| 5    | Human playtest checklist                             | see §3.1        | ~10 min  |
 
 `npm run verify` runs tiers 1–3 locally; CI adds 4.
 
@@ -99,12 +99,12 @@ If a phase cutover feels risky, it is too large. Split it.
 
 ### 5.1 PR pipeline (GitHub Actions)
 
-| Job | Steps | Assets | Target |
-|---|---|---|---|
-| `static` | `npm ci` · `npm test` · `npm run build` · lint (phase 1) | no | ~45 s |
-| `invariants` | restore asset cache · `npm run check` | yes | ~60 s |
-| `smoke` | restore asset cache · `npm run smoke` (Playwright + system Chrome, SwiftShader WebGL) | yes | ~2 min |
-| `deploy-preview` | on PR, deploy `dist` to preview URL | yes | ~1 min |
+| Job              | Steps                                                                                 | Assets | Target |
+| ---------------- | ------------------------------------------------------------------------------------- | ------ | ------ |
+| `static`         | `npm ci` · `npm test` · `npm run build` · lint (phase 1)                              | no     | ~45 s  |
+| `invariants`     | restore asset cache · `npm run check`                                                 | yes    | ~60 s  |
+| `smoke`          | restore asset cache · `npm run smoke` (Playwright + system Chrome, SwiftShader WebGL) | yes    | ~2 min |
+| `deploy-preview` | on PR, deploy `dist` to preview URL                                                   | yes    | ~1 min |
 
 Asset cache key: hash of `tools/catalog.json` (`dataset@revision`). First run downloads the
 pinned HF revision; later runs restore. Do not store binaries in git or LFS.
@@ -246,16 +246,16 @@ asset textures 38).
 Agents work in isolated worktrees and own disjoint files. The orchestrator (this session)
 integrates and runs the gates.
 
-| Role | Scope | Writes |
-|---|---|---|
-| `verifier` | independent review + run tiers 1–4 on every wave | none |
-| `test-infra` | CI, smoke, unit-test harness | `.github/`, `test/`, `package.json` |
-| `docs-oss` | README/CONTRIBUTING/ARCHITECTURE/ATTRIBUTION | `docs/`, root markdown, `LICENSE` |
-| `platform` | config, input, physics, renderer adapters | `src/core/`, `src/platform/` |
-| `boot-loop` | composition root, loop stages, context type | `src/boot/`, `src/main.js` |
-| `sim-vehicle` | vehicle split + tests | `src/entities/vehicle.js`, `src/sim/vehicle*`, `src/render/vehicle*` |
-| `sim-peds` | peds split + tram/looseprops eviction | `src/systems/peds.js`, `src/sim/ped*`, `src/render/ped*` |
-| `content` | TUNE/PAL/cast/strings extraction | `src/content/`, `src/core/config.js` |
+| Role          | Scope                                            | Writes                                                               |
+| ------------- | ------------------------------------------------ | -------------------------------------------------------------------- |
+| `verifier`    | independent review + run tiers 1–4 on every wave | none                                                                 |
+| `test-infra`  | CI, smoke, unit-test harness                     | `.github/`, `test/`, `package.json`                                  |
+| `docs-oss`    | README/CONTRIBUTING/ARCHITECTURE/ATTRIBUTION     | `docs/`, root markdown, `LICENSE`                                    |
+| `platform`    | config, input, physics, renderer adapters        | `src/core/`, `src/platform/`                                         |
+| `boot-loop`   | composition root, loop stages, context type      | `src/boot/`, `src/main.js`                                           |
+| `sim-vehicle` | vehicle split + tests                            | `src/entities/vehicle.js`, `src/sim/vehicle*`, `src/render/vehicle*` |
+| `sim-peds`    | peds split + tram/looseprops eviction            | `src/systems/peds.js`, `src/sim/ped*`, `src/render/ped*`             |
+| `content`     | TUNE/PAL/cast/strings extraction                 | `src/content/`, `src/core/config.js`                                 |
 
 Rules: one agent per file set; no agent edits `main`; every agent runs `npm run verify` before
 handing back; verifier signs off with a report of commands + results.
@@ -264,16 +264,16 @@ handing back; verifier signs off with a report of commands + results.
 
 ## 9. Risk register
 
-| Risk | Likelihood | Mitigation |
-|---|---|---|
-| Refactor silently changes feel | High | fixed-pose screenshots, self-test, human checklist per phase |
-| `main` drifts from foundation | Medium | weekly `main → foundation` merge; phase cutovers |
-| Assets make CI slow/unreliable | High | pinned HF revision + Actions cache; boot-subset tier |
-| Headless WebGL flaky | Medium | SwiftShader flags; retry once; smoke is advisory until stable |
-| License/attribution omission on launch | Medium | generated `ATTRIBUTION.md`; catalog lint requires license + source |
-| Trademark/name challenge | Medium | decide rename policy before public launch (§10) |
-| Contributor cannot run game | High | one-command asset fetch + README quickstart |
-| Large diffs hide bugs | High | one seam/PR; verifier reviews; no format churn mid-refactor |
+| Risk                                   | Likelihood | Mitigation                                                         |
+| -------------------------------------- | ---------- | ------------------------------------------------------------------ |
+| Refactor silently changes feel         | High       | fixed-pose screenshots, self-test, human checklist per phase       |
+| `main` drifts from foundation          | Medium     | weekly `main → foundation` merge; phase cutovers                   |
+| Assets make CI slow/unreliable         | High       | pinned HF revision + Actions cache; boot-subset tier               |
+| Headless WebGL flaky                   | Medium     | SwiftShader flags; retry once; smoke is advisory until stable      |
+| License/attribution omission on launch | Medium     | generated `ATTRIBUTION.md`; catalog lint requires license + source |
+| Trademark/name challenge               | Medium     | decide rename policy before public launch (§10)                    |
+| Contributor cannot run game            | High       | one-command asset fetch + README quickstart                        |
+| Large diffs hide bugs                  | High       | one seam/PR; verifier reviews; no format churn mid-refactor        |
 
 ---
 
@@ -293,4 +293,4 @@ handing back; verifier signs off with a report of commands + results.
 `npm ci && npm run verify` green; `npm run smoke` green for `src/` changes; no new real-world
 names in player-visible text; new assets carry `license` + `source_url`; no binaries in git;
 no file grows past ~600 lines; public interfaces have JSDoc; PR description states what was
-moved and what was intentionally *not* changed.
+moved and what was intentionally _not_ changed.

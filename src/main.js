@@ -1,10 +1,9 @@
-// Grand Theft GPU — entry point: builds San Silicon, then runs the fixed-step game loop.
-import * as THREE from 'three';
+// Grand Theft GPU — entry point: builds San Silicon, then starts the fixed-step game loop.
 import { createRenderer } from './core/renderer.js';
-import { initPhysics, groundY, stepPhysics, phys } from './core/physics.js';
+import { initPhysics, groundY, phys } from './core/physics.js';
 import { buildCity, finishCity } from './world/city.js';
 import { createSky } from './world/sky.js';
-import { TOON } from './core/toon.js';
+import { startGameLoop } from './core/loop.js';
 import { TEST_MODE } from './core/config.js';
 import { input, initInput } from './core/input.js';
 import { Founder } from './entities/founder.js';
@@ -16,9 +15,8 @@ import { loadJSON } from './core/assets.js';
 import { Events } from './utils/events.js';
 import { PlayerControl } from './systems/player.js';
 import { Traffic } from './systems/traffic.js';
-import { Vehicle, SUN_VIEW, syncWheels } from './entities/vehicle.js';
-import { syncContactShadows } from './entities/shadowblob.js';
-import { setupTestKeys } from './systems/testkeys.js';
+import { Vehicle } from './entities/vehicle.js';
+import { setupTestKeys } from './harness/testkeys.js';
 import { buildProps } from './world/props.js';
 import { installLooseTestKeys } from './world/looseprops.js';
 import { installFrontageKeys } from './world/frontage.js';
@@ -33,10 +31,10 @@ import { AudioSys } from './systems/audio.js';
 import { FX, lampHalos } from './systems/fx.js';
 import { buildBounds } from './world/bounds.js';
 import { buildLandmarks } from './world/landmarks.js';
-import { installSelfTest } from './systems/selftest.js';
-import { Telemetry } from './systems/telemetry.js';
-import { ChaseBot } from './systems/chasebot.js';
-import { KerbRide } from './systems/kerbride.js';
+import { installSelfTest } from './harness/selftest.js';
+import { Telemetry } from './harness/telemetry.js';
+import { ChaseBot } from './harness/chasebot.js';
+import { KerbRide } from './harness/kerbride.js';
 import { wireFeedback } from './systems/feedback.js';
 import { buildCableCar } from './world/cablecar.js';
 import { buildMicromobility } from './world/micromobility.js';
@@ -90,12 +88,9 @@ const founder = await Founder.create(scene, spawn.x, gy, spawn.z, sYaw);
 Founder.net = net; // hit reactions: splat against walls
 const rig = new CameraRig(camera);
 rig.yaw = sYaw;
-const focus = new THREE.Vector3();
-const frustum = new THREE.Frustum(), projM = new THREE.Matrix4(), _vp = new THREE.Vector3();
 const game = {
-  net, scene, camera, renderer, city, founder, rig, sky, mode: 'foot', vehicles: [], events: new Events(), pathsData, streetsData, props, bounds,
+  net, scene, camera, renderer, composer, city, founder, rig, sky, mode: 'foot', vehicles: [], events: new Events(), pathsData, streetsData, props, bounds,
   phys, groundY, spawn, hitstop: 0,
-  isVisible(x, z) { _vp.set(x, (groundY(x, z) ?? 5) + 1, z); return frustum.containsPoint(_vp); },
 };
 window.__game = game;
 founder.events = game.events; // landing thud / camera settle (feedback.js)
@@ -200,103 +195,7 @@ input.onKey((code) => {
 });
 window.addEventListener('pointerdown', () => { game.audio.unlock(); game.hud.hideTitle(); });
 
-// people on foot (and the founder riding) push light street furniture about (world/looseprops.js). The founder's
-// intended velocity counts while walking, so a can the capsule is pressed against still gets shoved.
-const pushers = [];
-function pushProps(h) {
-  pushers.length = 0;
-  const f = founder;
-  if (!game.player.car && f.enabled && !f.reacting && game.mode !== 'talk') {
-    const walk = !f.ride && f.wantSpd > 0.1;
-    pushers.push({ p: f.cur, vx: walk ? f.vel.x : (f.cur.x - f.prev.x) / h, vz: walk ? f.vel.y : (f.cur.z - f.prev.z) / h, who: 'founder' });
-  }
-  for (const q of game.peds.list) {
-    if (!q.group.visible || q.reacting) continue;
-    pushers.push({ p: q.cur, vx: (q.cur.x - q.prev.x) / h, vz: (q.cur.z - q.prev.z) / h, who: 'ped' });
-  }
-  props.pushCheck(h, pushers);
-}
-
-const sunV = new THREE.Vector3();
-const ld = document.getElementById('loading'); if (ld) { ld.style.opacity = '0'; setTimeout(() => ld.remove(), 700); }
-let last = performance.now();
-const lastSafe = new THREE.Vector3().copy(founder.cur);
-renderer.setAnimationLoop(() => {
-  const now = performance.now();
-  // Paused (Esc, mouse released, tab/window left): the city and chase stay exactly where they were. The still
-  // frame keeps rendering so the pause card sits over the scene instead of a blank canvas.
-  if (game.pause.update()) {
-    last = now; // discard paused time so physics doesn't jump on resume
-    renderer.info.reset();
-    composer.render();
-    input.endFrame();
-    return;
-  }
-  const dt = Math.min((now - last) / 1000, 0.1);
-  last = now;
-  let gdt = dt;
-  if (game.hitstop > 0) { game.hitstop -= dt; gdt = 0; }
-  TOON.uTime.value += dt;
-  if (!intro?.active) game.player.frame();
-  // on-foot jump only: not in a car (Space = handbrake), entering one, talking, riding up to a bike, or in the intro
-  founder.jumpLock = game.mode !== 'foot' || !!game.player.entering || !!game.ride.approach || !!intro?.active;
-  stepPhysics(gdt, (h) => {
-    const ov = intro?.active ? { x: 0, y: 0 } : game.player.fixedUpdate(h);
-    founder.fixedUpdate(h, rig.yaw, game.mode === 'talk' ? { x: 0, y: 0 } : ov);
-    game.peds.fixedUpdate(h);
-    // soft contact between people on foot: nobody is an immovable post (see Peds.crowd)
-    game.peds.crowd(h, game.mode === 'foot' && !game.player.car ? founder : null, Object.values(game.missions.npcs).filter((n) => n.group.visible));
-    game.tram.update(h, game.vehicles);
-    const fp = game.mode !== 'drive' ? founder.cur : null;
-    for (const v of game.vehicles) {
-      if (v.chase) game.heat.drive(v, h); else if (v.ai) game.traffic.drive(v, h, game.vehicles, fp);
-      v.fixedUpdate(h);
-    }
-  }, (h) => { for (const v of game.vehicles) v.postStep(); game.feedback.step(); micro.knockCheck(game.vehicles); pushProps(h); });
-  props.flush();
-  founder.render(phys.alpha, dt);
-  game.ride.render(dt);
-  game.peds.render(phys.alpha, dt, focus);
-  const night = sky.state.night;
-  for (const v of game.vehicles) v.render(phys.alpha, night);
-  const car = game.player.car;
-  if (car) focus.copy(car.group.position); else focus.copy(founder.group.position);
-  // dry-land safety: never below the Bay surface
-  const fy = car ? car.curP.y : founder.cur.y;
-  if (fy < 0.05) {
-    if (car) car.teleport(lastSafe.x, lastSafe.z, car.heading()); else founder.teleport(lastSafe.x, groundY(lastSafe.x, lastSafe.z) ?? lastSafe.y, lastSafe.z);
-  } else if (fy > 0.6) lastSafe.copy(car ? car.curP : founder.cur);
-  if (bounds.check(focus, dt) && (car ? Math.abs(car.speed) > 1 : founder.speed > 0.5)) game.hud.barrierFlash();
-  game.missions.update(dt);
-  game.ride.frame();
-  game.heat.update(gdt);
-  game.telemetry?.update(dt);
-  game.chaseBot?.update(dt);
-  game.kerbRide?.update(dt); // test only: the Alt+B rider kerb sweep
-  const talkNpc = game.missions.dialog ? game.missions.dialog.npc.pos : null;
-  rig.exclude = car ? car.collider : null;
-  // riding a bike/scooter: the chase cam settles behind it as it does behind a car
-  const ride = game.ride.item && game.mode !== 'talk' ? game.ride : null;
-  rig.update(dt, focus, { mode: ride ? 'drive' : game.mode, heading: car ? car.heading() : ride ? ride.yaw : 0, speed: car ? Math.abs(car.speed) : ride ? Math.abs(ride.speed) : 0, other: talkNpc });
-  intro?.update(dt);
-  game.chaseBot?.watchCam(camera); // test only: a fixed camera over the junction (keys H / U)
-  game.testCam?.(camera); // test only: car close-up camera (key ])
-  camera.updateMatrixWorld();
-  projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-  frustum.setFromProjectionMatrix(projM);
-  game.traffic.manage(dt, focus);
-  props.stream(focus);
-  micro.stream(focus);
-  game.halos.update(focus);
-  game.fx.update(dt);
-  TOON.uCamPos.value.copy(camera.position); TOON.uFocus.value.copy(focus);
-  sky.update(dt, focus);
-  sunV.copy(sky.sunDir).transformDirection(camera.matrixWorldInverse);
-  SUN_VIEW.value.copy(sunV);
-  game.feedback.frame(dt);
-  syncWheels(scene, game.vehicles, frustum, camera.position);
-  syncContactShadows(scene, focus);
-  renderer.info.reset();
-  composer.render();
-  input.endFrame();
-});
+// Show the game: fade the loading card, then start the frame loop.
+const ld = document.getElementById('loading');
+if (ld) { ld.style.opacity = '0'; setTimeout(() => ld.remove(), 700); }
+startGameLoop(game);
