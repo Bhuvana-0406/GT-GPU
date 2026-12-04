@@ -51,8 +51,8 @@ class TiledStrip {
 
 // Ground height at (x, z) from the physics ground ray, or `fallback` where the ray misses. While the streets are
 // built no physics step has run yet, so the world's ray sees no collider and this is always the fallback: the street
-// data's y. Slabs, kerbs, corners and the junction fill are levelled on streets.json, which the road ribbon follows
-// (street centreline ground - street y: p10-p90 -0.003..+0.005 m, measured in game).
+// data's y. Slabs, kerbs, corners and the junction fill are levelled on the road ribbon where it is present (rayed
+// directly through `realGround`, see buildStreets), with streets.json y only as the fallback where it is not.
 const groundAt = (x, z, fallback) => groundY(x, z, 200) ?? fallback;
 
 // The surface actually there within `win` m (default 1) of y, or null: ground = a list of the city's colliders (city.js
@@ -79,6 +79,24 @@ function realGround(ground, x, z, y, win = 1, nearest = false) {
   return best;
 }
 
+// The ribbon height nearest (x, z) within maxD, or null: the kerb line and corner crescent sit just off the
+// carriageway edge where the ribbon can stop short, so the direct ray is retried in rings (nearest plan radius
+// first, the height closest to y in that ring); the junction fill uses the same idea with a 1.5 m search.
+function ribbonNear(ribbon, x, z, y, maxD = 1.5) {
+  for (let d = 0.25; d <= maxD + 1e-9; d += 0.25) {
+    let best = null, bestDY = Infinity;
+    for (let b = 0; b < 12; b++) {
+      const a = (b * Math.PI) / 6;
+      const r = realGround(ribbon, x + Math.cos(a) * d, z + Math.sin(a) * d, y, 0.75, true);
+      if (r === null) continue;
+      const dy = Math.abs(r - y);
+      if (dy < bestDY) { bestDY = dy; best = r; }
+    }
+    if (best !== null) return best;
+  }
+  return null;
+}
+
 // Resample an edge between s0..s1 every `step` m, returning points with tangent, the street polyline's y and `s`.
 function resample(net, e, s0, s1, step) {
   const out = [];
@@ -94,6 +112,7 @@ function resample(net, e, s0, s1, step) {
 
 export function buildStreets(net, scene, cityGround = null) {
   const ground = cityGround && cityGround.all; // city.js ground: terrain and roads colliders
+  const ribbon = cityGround && cityGround.roads; // city.js ground: the road ribbon's collider
   const white = new THREE.Color(PAL.lane), yellow = new THREE.Color(PAL.laneYellow);
   const mk = new TiledStrip();
   const walk = new TiledStrip();
@@ -126,10 +145,21 @@ export function buildStreets(net, scene, cityGround = null) {
   // the inside, and every piece of slab or ramp is trimmed to the parts that lie off all carriageways (other
   // streets' lanes at merges, dual carriageways, skewed crossings, short connectors) — exactly, no allowance.
   const { sides, stats: swStats } = sidewalkPieces(net);
+  let kerbN = 0, kerbOn = 0, cN = 0, cOn = 0;
+  const kerbDeltas = [];
   for (const S of sides) {
     const { e, side } = S, inner = e.half, outer = e.half + WALK_W;
-    // ground under a station's centreline point, as the slab has always been levelled
-    const gy = (st) => (st.gy ??= groundAt(st.x, st.z, st.y));
+    // ground under a station: the road ribbon at the kerb line (0.15 m inside it, for reliable coverage), else the
+    // street data's y where there is no ribbon there
+    const gy = (st) => {
+      if (st.gy !== undefined) return st.gy;
+      const p = offPt(st, inner - 0.15);
+      const r = ribbon ? (realGround(ribbon, p[0], p[1], st.y, 0.75, true) ?? ribbonNear(ribbon, p[0], p[1], st.y, 5)) : null;
+      st.gy = r !== null ? r : groundAt(st.x, st.z, st.y);
+      kerbN++;
+      if (r !== null) { kerbOn++; kerbDeltas.push(Math.abs(r - st.y)); }
+      return st.gy;
+    };
     const P = (st, L, y) => { const p = offPt(st, L); return [p[0], y, p[1]]; };
     // white edge line just inside the kerb (ZONE.edgeLine), on the same stations so it stays parallel to the kerb round bends
     const st = S.stations, el = inner + ZONE.edgeLine;
@@ -176,9 +206,19 @@ export function buildStreets(net, scene, cityGround = null) {
   // Raised corner slabs: the sidewalk continues round each kerbed junction corner at kerb height, with a visible
   // kerb face along the curve, instead of flat paving at road level.
   for (const c of corners) {
-    const at = (p, lift) => [p.x, groundAt(p.x, p.z, p.y) + lift, p.z];
+    // ground under a corner point: the road ribbon there, else the street data's y (the same surface the kerb rides on)
+    const cornerY = (p) => {
+      if (p._ry !== undefined) return p._ry;
+      cN++;
+      const r = ribbon ? (realGround(ribbon, p.x, p.z, p.y, 0.75, true) ?? ribbonNear(ribbon, p.x, p.z, p.y, 5)) : null;
+      p._ry = r !== null ? r : groundAt(p.x, p.z, p.y);
+      if (r !== null) cOn++;
+      return p._ry;
+    };
+    const at = (p, y, lift) => [p.x, y + lift, p.z];
     for (let k = 0; k < c.kerb.length - 1; k++) {
-      const ki = at(c.kerb[k], CURB), kj = at(c.kerb[k + 1], CURB), oi = at(c.outer[k], CURB), oj = at(c.outer[k + 1], CURB);
+      const yk = cornerY(c.kerb[k]), yk1 = cornerY(c.kerb[k + 1]);
+      const ki = at(c.kerb[k], yk, CURB), kj = at(c.kerb[k + 1], yk1, CURB), oi = at(c.outer[k], yk, CURB), oj = at(c.outer[k + 1], yk1, CURB);
       walk.quad(ki, kj, oj, oi, walkCol);
       walk.quad([ki[0], ki[1] - CURB - 0.1, ki[2]], [kj[0], kj[1] - CURB - 0.1, kj[2]], kj, ki, curbCol, false);
       // the corner's ramp meets the ground actually there, as the street ramps do
@@ -187,6 +227,9 @@ export function buildStreets(net, scene, cityGround = null) {
       if ((Math.abs(ri[1] - oi[1]) > 0.03 || Math.abs(rj[1] - oj[1]) > 0.03) && !quadOnRoad(net, oi, oj, rj, ri)) walk.quad(oi, oj, rj, ri, walkCol);
     }
   }
+  kerbDeltas.sort((a, b) => a - b);
+  const dq = (f) => (kerbDeltas.length ? Number(kerbDeltas[Math.min(kerbDeltas.length - 1, Math.floor(kerbDeltas.length * f))].toFixed(3)) : 0);
+  const kerbStats = { stations: kerbN, onRibbon: kerbOn, fallbacks: kerbN - kerbOn, deltaP50: dq(0.5), deltaP99: dq(0.99), deltaMax: dq(1), cornerSamples: cN, cornerOnRibbon: cOn, cornerFallbacks: cN - cOn };
   // Kerb faces keep their geometric winding (Strip.quad with up=false), so they may face either way: the sidewalk
   // material is double-sided rather than fixing each face (cheap: single material, DoubleSide).
   const mkMeshes = mk.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { key: 'marks' }));
@@ -214,7 +257,8 @@ export function buildStreets(net, scene, cityGround = null) {
     );
   }
   console.info(`[streets] ${corners.length} raised corners (${cornersSkipped} skipped); sidewalks on WALK, ${Math.round(swStats.slabM2)} m2 of slab kept, ${Math.round(swStats.cutM2)} m2 trimmed off carriageways`);
-  return { markings: mkMeshes, sidewalks: walkMeshes, corners: corners.length };
+  console.info(`[streets] kerb level: ${kerbN} stations, ${kerbOn} on the road ribbon (|ribbon - street y| p50 ${kerbStats.deltaP50.toFixed(3)} p99 ${kerbStats.deltaP99.toFixed(3)} max ${kerbStats.deltaMax.toFixed(3)} m), ${kerbN - kerbOn} street-y fallbacks; ${cN} corner samples, ${cN - cOn} fallbacks`);
+  return { markings: mkMeshes, sidewalks: walkMeshes, corners: corners.length, kerbStats };
 }
 
 /**

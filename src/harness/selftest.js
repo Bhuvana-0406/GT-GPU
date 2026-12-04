@@ -163,6 +163,16 @@ export function installSelfTest(game) {
       if (game.tram && game.tram.speed > 1 && onScreen(game.tram.curP.x, game.tram.curP.y + 1.5, game.tram.curP.z, 100)) cars++;
       vals.screenPeds = peds; vals.screenMovingCars = cars;
     }
+    // street ribbons sit level on the road surface (kerb heights come from the ribbon, not a fallback)
+    const ks = game.city?.streetStats?.kerbStats;
+    vals.kerbStations = ks ? ks.stations : 'n/a';
+    vals.kerbFallbacks = ks ? ks.fallbacks : 'n/a';
+    vals.kerbDeltaMax = ks ? ks.deltaMax : 'n/a';
+    vals.kerbCornerSamples = ks ? ks.cornerSamples : 'n/a';
+    if (!ks) fail('kerb_stats', 'missing', 'kerbStats exposed by buildStreets');
+    else if (!ks.stations || !ks.cornerSamples) fail('kerb_stats', `${ks.stations}/${ks.cornerSamples}`, 'stations and corner samples measured');
+    if (ks && ks.fallbacks > 0) fail('kerb_fallback', `${ks.fallbacks}/${ks.stations} street-y fallbacks`, '0 (level on the road ribbon)');
+    if (ks && ks.cornerFallbacks > 0) fail('kerb_corner_fallback', `${ks.cornerFallbacks}/${ks.cornerSamples}`, '0 (level on the road ribbon)');
     // render budget snapshot
     const info = game.renderer.info;
     vals.drawCalls = info.render.calls; vals.triangles = info.render.triangles; vals.textures = info.memory.textures;
