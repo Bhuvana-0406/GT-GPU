@@ -85,6 +85,13 @@ const elevatedRoadGrid = (streets) => segmentGrid(streets, isElevatedStreetEdge,
 // Carriageway segments of the streets cars drive (RoadNet's DRIVABLE, minus elevated edges), 1 m past the kerb.
 const surfaceStreetGrid = (streets) => segmentGrid(streets, (e) => DRIVABLE.has(e.class) && !isElevatedStreetEdge(e), (e) => (e.width_m || 12) * 0.5 + 1);
 
+// Exactly the edges RoadNet keeps for driving (it skips tunnels, layered underpasses, bridges and private access).
+// Terrain over one of these is a reachable poke-through; terrain over a tunnel/overpass ribbon is the hill that is
+// supposed to be above it.
+const playableStreetPredicate = (e) =>
+  DRIVABLE.has(e.class) && !e.tunnel && !e.layer && !e.bridge && e.access !== false && e.access !== 'private';
+const playableStreetGrid = (streets) => segmentGrid(streets, playableStreetPredicate, (e) => (e.width_m || 8) * 0.5 + 1);
+
 // The y of the surface street directly under a point at height y: of the drivable streets whose carriageway covers
 // (x, z), the highest at or below y (+5 cm), or null. Streets at other levels overlap near the freeway ramps (Essex:
 // three edges within 2 m of height); the lowest of them flattened a ramp a metre under its own street.
@@ -100,6 +107,21 @@ function surfaceStreetY(grid, x, z, y) {
     if (sy <= y + 0.05 && (best === null || sy > best)) best = sy;
   }
   return best;
+}
+
+// True when a playable street's carriageway covers (x, z) at a level within `band` metres of y. Unlike
+// surfaceStreetY this ignores the ordering, so a junction whose ribbon sits 0.2 m below the street data still
+// counts, while a tunnel ribbon 19 m under the surface street does not.
+function playableStreetAt(grid, x, z, y, band = 2) {
+  const bucket = grid.map.get(cellKey(Math.floor(x / grid.cell), Math.floor(z / grid.cell)));
+  if (!bucket) return false;
+  for (const seg of bucket) {
+    if (distToSeg2(x, z, seg) > seg.half * seg.half) continue;
+    const abx = seg.bx - seg.ax, abz = seg.bz - seg.az, ab2 = abx * abx + abz * abz;
+    const t = ab2 > 1e-8 ? Math.max(0, Math.min(1, ((x - seg.ax) * abx + (z - seg.az) * abz) / ab2)) : 0;
+    if (Math.abs(seg.ay + (seg.by - seg.ay) * t - y) <= band) return true;
+  }
+  return false;
 }
 
 function distToSeg2(px, pz, seg) {
@@ -168,7 +190,7 @@ function terrainSampler(terrain) {
 // neither drawn nor solid and ramps lie at grade. Mutates `roads` geometry in place; returns counts for the load log.
 function stripElevatedRoadGeometry(roads, streets, ts) {
   const { map, cell, nSeg } = elevatedRoadGrid(streets);
-  if (!nSeg) return { kept: 0, dropped: 0, overStreet: 0, atGrade: 0, flattened: 0, nSeg: 0 };
+  if (!nSeg) return { kept: 0, dropped: 0, overStreet: 0, atGrade: 0, flattened: 0, nSeg: 0, seamCount: 0, seamMax: 0 };
   const surf = surfaceStreetGrid(streets);
   roads.updateWorldMatrix(true, false);
   const g = roads.geometry;
@@ -243,21 +265,54 @@ function stripElevatedRoadGeometry(roads, streets, ts) {
     v.y = gy; v.applyMatrix4(inv); pos.setXYZ(i, v.x, v.y, v.z); flattened++;
   }
   pos.needsUpdate = true;
+  // Seam audit (measurement only): a kept-triangle edge with a short horizontal run but a vertical step is a residual
+  // tear left by flattening. Vertices are keyed by world x/z so coincident-but-distinct indices share an edge key (and
+  // both indexed and non-indexed sources go through keptIdx the same way); degenerate edges are skipped. This catches
+  // vertical lips, not graded slopes on long edges or T-junction vertices sitting on another triangle's edge.
+  let seamCount = 0, seamMax = 0;
+  const seenEdge = new Set(), worldAt = new Map();
+  const worldPos = (i) => {
+    let w = worldAt.get(i);
+    if (!w) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      w = [v.x, v.y, v.z];
+      worldAt.set(i, w);
+    }
+    return w;
+  };
+  for (let t = 0; t < keptIdx.length; t += 3) {
+    const tri = [keptIdx[t], keptIdx[t + 1], keptIdx[t + 2]];
+    const W = tri.map(worldPos), K = W.map(([x, , z]) => vkey(x, z));
+    for (let e = 0; e < 3; e++) {
+      const n = (e + 1) % 3;
+      const ek = K[e] < K[n] ? `${K[e]}|${K[n]}` : `${K[n]}|${K[e]}`;
+      if (seenEdge.has(ek)) continue;
+      seenEdge.add(ek);
+      const [ax, ay, az] = W[e], [bx, by, bz] = W[n];
+      const hlen = Math.hypot(bx - ax, bz - az);
+      if (hlen < 1e-6 || hlen >= 0.5) continue;
+      const dy = Math.abs(by - ay);
+      if (dy <= 0.05) continue;
+      seamCount++;
+      seamMax = Math.max(seamMax, dy);
+    }
+  }
+  seamMax = Math.round(seamMax * 100) / 100;
   // New index only — positions stay; unused verts are harmless for a static ribbon.
   g.setIndex(keptIdx);
   g.computeVertexNormals();
   g.computeBoundingSphere();
   g.computeBoundingBox();
-  return { kept: keptIdx.length / 3, dropped, overStreet, atGrade, flattened, nSeg };
+  return { kept: keptIdx.length / 3, dropped, overStreet, atGrade, flattened, nSeg, seamCount, seamMax };
 }
 
 // Terrain corners under the road are lowered to this far below it, so no terrain face reaches the asphalt.
 const CONFORM_MARGIN_M = 0.05;
-// ...but never by more than this: terrain standing higher over a road is a hill over a tunnel (metres of it), not a
-// poke-through. The worst poke-through on the old ribbon was 0.6 m; the freeway corridors' restored asphalt crosses
-// embankment mounds up to ~1.1 m (Beale under the bridge approach: capped at 0.7 m it still stood 0.4 m through the
-// road and threw the car).
-const CONFORM_MAX_M = 2.0;
+// ...but never by more than this from any one corner in total: a guard against a pathological dig, not the tunnel
+// case. Terrain over a tunnel/overpass ribbon is not lowered at all now (see `playableStreetGrid` below), so the only
+// samples this applies to are reachable pavement. The deepest reachable case on this map is Beale Street under the
+// elevated Harrison approach, 3.2 m of embankment; 2.0 m left it poking through the road.
+const CONFORM_MAX_M = 6.0;
 // road ribbon sample spacing (the terrain grid is 10 m, the ribbon's triangles up to ~27 m long)
 const CONFORM_STEP_M = 1.5;
 
@@ -270,7 +325,7 @@ const CONFORM_STEP_M = 1.5;
  * by position, so the mesh stays closed), repeated (up to 6 passes) until nothing pokes through. Mutates the terrain
  * geometry before its collider is built, so the drawn and the solid ground agree.
  */
-function conformTerrainToRoads(terrain, roads, ts) {
+function conformTerrainToRoads(terrain, roads, ts, streets) {
   const t0 = performance.now();
   const { pos, idx } = ts;
   const rib = worldArrays(roads);
@@ -286,11 +341,18 @@ function conformTerrainToRoads(terrain, roads, ts) {
       S.push(r * rp[a] + u * rp[b] + w * rp[c], r * rp[a + 1] + u * rp[b + 1] + w * rp[c + 1], r * rp[a + 2] + u * rp[b + 2] + w * rp[c + 2]);
     }
   }
+  // Samples over a playable street are the ones conformance lowers terrain for. Terrain over a tunnel, an overpass
+  // underside or off-network ribbon is the hill/bridge the ribbon is meant to sit under: lowering it would carve a
+  // trench through scenery. Classified once; the pass loop then only visits reachable pavement.
+  const surf = playableStreetGrid(streets);
+  const over = new Uint8Array(S.length / 3);
+  for (let q = 0; q < over.length; q++) over[q] = playableStreetAt(surf, S[q * 3], S[q * 3 + 2], S[q * 3 + 1]) ? 1 : 0;
   // every copy of a terrain corner, by position
   const copies = new Map(), vkey = (i) => `${Math.round(pos[i * 3] * 100)},${Math.round(pos[i * 3 + 2] * 100)}`;
   for (let i = 0; i < pos.length / 3; i++) { const k = vkey(i); let l = copies.get(k); if (!l) copies.set(k, (l = [])); l.push(i); }
   const lowered = new Map(); // corner key -> total metres lowered
   let pass = 0, worst = 0, poking = 0;
+  const cappedSamples = new Map(); // sample offset -> worst excess seen over the cap (dedupe: one entry per sample)
   // lowering only ever drops the terrain, so a sample clear of it stays clear: after the first pass only the samples
   // that were still under it are re-checked (the full set is ~2.3 M)
   let live = null;
@@ -301,6 +363,7 @@ function conformTerrainToRoads(terrain, roads, ts) {
     const n = live ? live.length : S.length / 3;
     for (let q = 0; q < n; q++) {
       const k = live ? live[q] : q * 3;
+      if (!over[k / 3]) continue;
       const h = ts.at(S[k], S[k + 2]);
       if (!h) continue;
       const t = h.t, ia = idx[t * 3], ib = idx[t * 3 + 1], ic = idx[t * 3 + 2];
@@ -308,7 +371,11 @@ function conformTerrainToRoads(terrain, roads, ts) {
       const excess = ty - (S[k + 1] - CONFORM_MARGIN_M);
       if (excess <= 1e-4) continue;
       next.push(k);
-      if (excess > CONFORM_MAX_M) continue;
+      if (excess > CONFORM_MAX_M) {
+        // the cap leaves these samples where they stand: record them so the report is not blind to them
+        if (!(cappedSamples.get(k) >= excess)) cappedSamples.set(k, excess);
+        continue;
+      }
       poking++;
       if (pass === 0) worst = Math.max(worst, excess);
       for (const i of [ia, ib, ic]) { const vk = vkey(i); if ((need.get(vk) || 0) < excess) need.set(vk, excess); }
@@ -322,6 +389,28 @@ function conformTerrainToRoads(terrain, roads, ts) {
       lowered.set(vk, done + dd);
     }
   }
+  // One final sweep over every ribbon sample against the terrain as it now stands: unlike `poking` (samples left that
+  // were within the cap), this also counts the capped samples the pass loop skipped. Samples over a playable street
+  // (`playableStreetGrid`, RoadNet's exact edge filter) are the ones a player can reach: `surfaceLeft` is the
+  // acceptance count. Everything else is ribbon the terrain is meant to cover — the Stockton Tunnel under Nob Hill,
+  // overpass undersides, elevated decks — where lowering terrain would dig a trench through the hill or bridge.
+  let verifyLeft = 0, verifyWorst = 0, verifyAt = null;
+  let surfaceLeft = 0, surfaceWorst = 0, surfaceAt = null, covered = 0;
+  for (let k = 0; k < S.length; k += 3) {
+    const h = ts.at(S[k], S[k + 2]);
+    if (!h) continue;
+    const t = h.t, ia = idx[t * 3], ib = idx[t * 3 + 1], ic = idx[t * 3 + 2];
+    const ty = h.w0 * pos[ia * 3 + 1] + h.w1 * pos[ib * 3 + 1] + h.w2 * pos[ic * 3 + 1];
+    const excess = ty - (S[k + 1] - CONFORM_MARGIN_M);
+    if (excess <= 0.05) continue;
+    verifyLeft++;
+    if (excess > CONFORM_MAX_M) covered++;
+    if (excess > verifyWorst) { verifyWorst = excess; verifyAt = { x: +S[k].toFixed(2), z: +S[k + 2].toFixed(2) }; }
+    if (playableStreetAt(surf, S[k], S[k + 2], S[k + 1])) {
+      surfaceLeft++;
+      if (excess > surfaceWorst) { surfaceWorst = excess; surfaceAt = { x: +S[k].toFixed(2), z: +S[k + 2].toFixed(2) }; }
+    }
+  }
   // write the lowered heights back into the terrain geometry (its local frame)
   terrain.updateWorldMatrix(true, false);
   const inv = terrain.matrixWorld.clone().invert(), p = terrain.geometry.attributes.position, v = new THREE.Vector3();
@@ -330,7 +419,9 @@ function conformTerrainToRoads(terrain, roads, ts) {
   terrain.geometry.computeVertexNormals();
   terrain.geometry.computeBoundingBox(); terrain.geometry.computeBoundingSphere();
   const d = [...lowered.values()].sort((a, b) => a - b), q = (f) => (d.length ? d[Math.min(d.length - 1, Math.floor(d.length * f))].toFixed(2) : '0');
-  return { corners: d.length, p50: q(0.5), max: q(1), worst: worst.toFixed(2), samples: S.length / 3, passes: pass, left: poking, ms: Math.round(performance.now() - t0) };
+  const cappedAt = [...cappedSamples.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+    .map(([k, e]) => ({ x: +S[k].toFixed(2), z: +S[k + 2].toFixed(2), excess: +e.toFixed(2) }));
+  return { corners: d.length, p50: q(0.5), max: q(1), worst: worst.toFixed(2), samples: S.length / 3, passes: pass, left: poking, capped: cappedSamples.size, cappedAt, verifyLeft, verifyWorst: verifyWorst.toFixed(2), verifyAt, surfaceLeft, surfaceWorst: surfaceWorst.toFixed(2), surfaceAt, covered, offNetworkLeft: verifyLeft - surfaceLeft, ms: Math.round(performance.now() - t0) };
 }
 
 function lumDetailHook(texName, size, keep = 0.25, gain = 0.5, extra = '') {
@@ -362,14 +453,16 @@ export async function buildCity(scene) {
   // Drop freeway / overpass tris before colliders are built so draw and physics match (Bay landmark bridge is separate).
   const ts = terrainSampler(meshes.terrain);
   const elev = stripElevatedRoadGeometry(meshes.roads, streets, ts);
-  console.info(`[city] elevated roads stripped: ${elev.dropped} deck tris and ${elev.overStreet} spanning a street removed, ${elev.atGrade} corridor tris kept at grade (${elev.flattened} vertices flattened onto the street or ground), ${elev.kept} kept (${elev.nSeg} corridor segs)`);
+  console.info(`[city] elevated roads stripped: ${elev.dropped} deck tris and ${elev.overStreet} spanning a street removed, ${elev.atGrade} corridor tris kept at grade (${elev.flattened} vertices flattened onto the street or ground), ${elev.kept} kept (${elev.nSeg} corridor segs), seams ${elev.seamCount} (max ${elev.seamMax} m)`);
   // then sink the terrain under what's left of the road, before either becomes a collider
-  const conf = conformTerrainToRoads(meshes.terrain, meshes.roads, ts);
-  console.info(`[city] terrain under roads: ${conf.corners} corners lowered (p50 ${conf.p50} max ${conf.max} m; worst poke-through ${conf.worst} m) in ${conf.passes} passes, ${conf.left} of ${conf.samples} road samples still under terrain, ${conf.ms} ms`);
+  const conf = conformTerrainToRoads(meshes.terrain, meshes.roads, ts, streets);
+  console.info(`[city] terrain under roads: ${conf.corners} corners lowered (p50 ${conf.p50} max ${conf.max} m; worst poke-through ${conf.worst} m) in ${conf.passes} passes, ${conf.left} of ${conf.samples} road samples still under terrain, capped ${conf.capped} (top: ${conf.cappedAt.map((c) => `${c.x},${c.z} +${c.excess} m`).join('; ') || 'none'}), verifyLeft ${conf.verifyLeft} (surface ${conf.surfaceLeft}, off-network ${conf.offNetworkLeft}; surface worst ${conf.surfaceWorst} m at ${conf.surfaceAt ? `${conf.surfaceAt.x},${conf.surfaceAt.z}` : 'none'}), covered ${conf.covered}, ${conf.ms} ms`);
   // ground: the terrain / roads colliders (all), the road ribbon's alone (roads) and the terrain's alone (terrain),
   // which streetmesh.js rays one by one while it builds (the world's ground ray sees no collider until the first
   // physics step)
   const out = { meshes, bounds: null, ground: { all: [], roads: [], terrain: [] } };
+  out.terrainStats = conf; // conformance report, read by the self-test (game.city.terrainStats)
+  out.roadStats = elev; // elevated-road strip + seam audit, read by the self-test (game.city.roadStats)
 
   for (const [name, m] of Object.entries(meshes)) {
     if (name === 'water' || name.startsWith('walls_') || name.startsWith('roofs_')) continue;

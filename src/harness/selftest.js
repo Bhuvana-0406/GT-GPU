@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Founder } from '../entities/founder.js';
 import { CameraRig } from '../systems/camera.js';
 import { groundY, rayToi, G } from '../core/physics.js';
+import { realGround } from '../world/streetmesh.js';
 
 const _v = new THREE.Vector3();
 
@@ -162,6 +163,66 @@ export function installSelfTest(game) {
       for (const v of game.vehicles) if (Math.abs(v.speed) > 1 && onScreen(v.curP.x, v.curP.y + 0.9, v.curP.z, 100)) cars++;
       if (game.tram && game.tram.speed > 1 && onScreen(game.tram.curP.x, game.tram.curP.y + 1.5, game.tram.curP.z, 100)) cars++;
       vals.screenPeds = peds; vals.screenMovingCars = cars;
+    }
+    // street ribbons sit level on the road surface (kerb heights come from the ribbon, not a fallback)
+    const ks = game.city?.streetStats?.kerbStats;
+    vals.kerbStations = ks ? ks.stations : 'n/a';
+    vals.kerbFallbacks = ks ? ks.fallbacks : 'n/a';
+    vals.kerbDeltaMax = ks ? ks.deltaMax : 'n/a';
+    vals.kerbCornerSamples = ks ? ks.cornerSamples : 'n/a';
+    if (!ks) fail('kerb_stats', 'missing', 'kerbStats exposed by buildStreets');
+    else if (!ks.stations || !ks.cornerSamples) fail('kerb_stats', `${ks.stations}/${ks.cornerSamples}`, 'stations and corner samples measured');
+    if (ks && ks.fallbacks > 0) fail('kerb_fallback', `${ks.fallbacks}/${ks.stations} street-y fallbacks`, '0 (level on the road ribbon)');
+    if (ks && ks.cornerFallbacks > 0) fail('kerb_corner_fallback', `${ks.cornerFallbacks}/${ks.cornerSamples}`, '0 (level on the road ribbon)');
+    // the top physics surface over the road matches the road ribbon (terrain conforms to the streets)
+    {
+      const roads = game.city && game.city.ground && game.city.ground.roads;
+      const edges = game.net.edges;
+      const total = edges.reduce((a, e) => a + e.len, 0);
+      const step = Math.max(10, total / 4000);
+      let n = 0, worst = 0, at = '';
+      for (const e of edges) {
+        for (let s = 0; s <= e.len; s += step) {
+          const p = game.net.sample(e, s, {});
+          const top = game.groundY(p.x, p.z, p.y + 6, 10);
+          const rib = roads && realGround(roads, p.x, p.z, p.y, 2);
+          if (top === null || rib === null) continue;
+          const d = top - rib;
+          n++;
+          if (d > worst) { worst = d; at = `${p.x.toFixed(0)},${p.z.toFixed(0)}`; }
+        }
+      }
+      vals.terrainSamples = n;
+      vals.terrainOverRoad = +worst.toFixed(3);
+      if (n < 1000) fail('terrain_samples', n, '>= 1000 lane samples');
+      if (worst > 0.03) fail('terrain_over_road', `${worst.toFixed(3)} m at ${at}`, '<= 0.03 m');
+      const tc = game.city && game.city.terrainStats;
+      vals.terrainSurfaceLeft = tc ? tc.surfaceLeft : 'n/a';
+      vals.terrainUnderRibbon = tc ? tc.verifyLeft : 'n/a'; // tunnels/overpasses/off-network: terrain is meant to be above
+      vals.terrainConformCapped = tc ? tc.capped : 'n/a';
+      if (!tc) fail('terrain_stats', 'missing', 'terrainStats exposed by buildCity');
+      else if (tc.surfaceLeft > 0) fail('terrain_surface_left', `${tc.surfaceLeft} samples, worst ${tc.surfaceWorst} m at ${tc.surfaceAt ? `${tc.surfaceAt.x},${tc.surfaceAt.z}` : '?'}`, '0 over the 0.05 m margin');
+      else if (tc.capped > 0) fail('terrain_capped', `${tc.capped} samples`, '0 (playable roads)');
+    }
+    // junctions fill onto the ribbon, and elevated flattening leaves no vertical steps
+    {
+      const fs = game.city && game.city.fillStats;
+      const rs = game.city && game.city.roadStats;
+      vals.fillVertices = fs ? fs.vertices : 'n/a';
+      vals.fillUnresolved = fs ? fs.unresolved : 'n/a';
+      vals.fillMaxShift = fs ? fs.maxShift : 'n/a';
+      vals.roadSeams = rs ? rs.seamCount : 'n/a';
+      vals.roadSeamMax = rs ? rs.seamMax : 'n/a';
+      if (!fs) fail('fill_stats', 'missing', 'fillStats exposed by fillRoadJoins');
+      else {
+        // A handful of isolated fill tips have no ribbon or same-grade neighbour within reach; they keep the street y.
+        if (fs.unresolved > Math.max(2, fs.vertices * 0.001)) fail('fill_unresolved', `${fs.unresolved}/${fs.vertices}`, '<= 0.1% (isolated tips keep street y)');
+        if (fs.maxShift > 0.6) fail('fill_shift', `${fs.maxShift} m`, '<= 0.6 m from street data');
+      }
+      if (!rs) fail('road_stats', 'missing', 'roadStats exposed by buildCity');
+      else {
+        if (rs.seamCount > 0) fail('road_seams', `${rs.seamCount} edges (max ${rs.seamMax} m)`, '0 over 0.05 m');
+      }
     }
     // render budget snapshot
     const info = game.renderer.info;

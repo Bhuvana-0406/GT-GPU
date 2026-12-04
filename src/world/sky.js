@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { PAL } from '../core/config.js';
 import { TOON } from '../core/toon.js';
+// Fog range and haze colours live with the distant horizon band so the two always agree.
+import { FOG, HAZE } from './horizon.js';
 
 const c = (h) => new THREE.Color(h);
 
@@ -54,7 +56,7 @@ export function createSky(scene) {
   scene.add(sun, sun.target);
   const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   scene.add(hemi);
-  scene.fog = new THREE.Fog(PAL.fog, 80, 900);
+  scene.fog = new THREE.Fog(HAZE.day, FOG.dayNear, FOG.dayFar);
 
   // Sun 30 deg above horizon, from the west-south-west.
   const elev = (30 * Math.PI) / 180, azim = (-160 * Math.PI) / 180;
@@ -65,11 +67,11 @@ export function createSky(scene) {
     TOON.uNight.value = n;
     const day = {
       sun: c(0xffffff).lerp(c(PAL.sun), 0.5).multiplyScalar(0.85), skyAmb: c(0x8A82C0), gndAmb: c(0x8C6F7E), ambI: 0.85 * Math.PI,
-      fog: c(0xD7C2C9), near: 90, far: 1100,
+      fog: c(HAZE.day), near: FOG.dayNear, far: FOG.dayFar,
     };
     const night = {
       sun: c(0x8E9BD6).multiplyScalar(0.22), skyAmb: c(0x4A4680), gndAmb: c(0x2A2638), ambI: 0.9 * Math.PI,
-      fog: c(0x4A4466), near: 30, far: 420,
+      fog: c(HAZE.night), near: FOG.nightNear, far: FOG.nightFar,
     };
     const L = (a, b) => a.clone().lerp(b, n);
     sun.color.copy(L(day.sun, night.sun)); sun.intensity = Math.PI;
@@ -82,7 +84,7 @@ export function createSky(scene) {
     u.uTop.value.copy(L(c(PAL.skyDusk), c(PAL.nightSky)));
     u.uMid.value.copy(L(c(PAL.skyRose), c(0x2B2850)));
     u.uLow.value.copy(L(c(PAL.skyPeach), c(0x4A4466)));
-    u.uHaze.value.copy(L(c(0xE2C4C4), c(0x4A4466)));
+    u.uHaze.value.copy(L(c(HAZE.day), c(HAZE.night)));
     TOON.uToonRim.value = n * 0.45;
     TOON.uToonRimCol.value.copy(L(c(0xFFD0A0), c(0x9FB4FF)));
   }

@@ -23,8 +23,12 @@ export class Vehicle {
     const body = new THREE.Mesh(tpl.bodyGeo, mat);
     body.castShadow = true; body.receiveShadow = true;
     v.group.add(body);
+    // The blob is world-space, not a child of the tilting chassis group: render() drops it on the street under the
+    // car each frame with a yaw-only rotation, so it never rolls, pitches or rises with the body.
     v.blob = makeContactShadow(tpl.size.x * 1.25, tpl.size.z * 1.12);
-    v.group.add(v.blob);
+    v.blob.visible = false; // placed on the first render
+    scene.add(v.blob);
+    v.blobFade = 1; v.airT = 0;
     v.wheels = [];
     const pos = [[tpl.halfTrack, tpl.frontZ], [-tpl.halfTrack, tpl.frontZ], [tpl.halfTrack, tpl.rearZ], [-tpl.halfTrack, tpl.rearZ]];
     for (let i = 0; i < 4; i++) {
@@ -52,6 +56,7 @@ export class Vehicle {
     v.steer = 0; v.sideK = TUNE.sideStiff; v.speed = 0; v.slip = 0;
     v.prevP = new THREE.Vector3(); v.curP = new THREE.Vector3(); v.prevQ = new THREE.Quaternion(); v.curQ = new THREE.Quaternion();
     v.snapshot(); v.prevP.copy(v.curP); v.prevQ.copy(v.curQ);
+    v.blobY = v.curP.y;
     return v;
   }
 
@@ -200,6 +205,13 @@ export class Vehicle {
     const lat = lv.x * rt.x + lv.z * rt.z, lon = lv.x * fw.x + lv.z * fw.z;
     this.slip = Math.abs(lon) > 2 ? Math.atan2(Math.abs(lat), Math.abs(lon)) : 0;
     this.slipSigned = Math.abs(lon) > 2 ? Math.atan2(lat, Math.abs(lon)) : 0;
+    // Contact shadow stays only while the car is genuinely on its wheels and upright. A short air timer (hysteresis)
+    // stops a wheel briefly unloading over a bump from flickering it; the fade is rate-limited so it never pops.
+    const upright = 1 - 2 * (rot.x * rot.x + rot.z * rot.z) > 0.5;
+    if (inContact > 0 && upright) this.airT = 0; else this.airT += dt;
+    this.blobFade = this.airT > 0.12
+      ? Math.max(0, this.blobFade - 8 * dt)
+      : Math.min(1, this.blobFade + 6 * dt);
   }
 
   wheelsInContact() { let n = 0; for (let i = 0; i < 4; i++) if (this.vc.wheelIsInContact(i)) n++; return n; }
@@ -231,6 +243,20 @@ export class Vehicle {
     }
     if (this.puck) this.puck.rotation.y += 0.25;
     this.beam.visible = night > 0.15;
+    // flat contact shadow on the street under the car: world position from the interpolated chassis, y from the
+    // ground ray (frozen while airborne and fading, so it never flies up with the body), yaw only, no pitch/roll.
+    const b = this.blob;
+    if (this.group.visible && this.blobFade > 0.002) {
+      const px = this.group.position.x, pz = this.group.position.z;
+      const gy = groundY(px, pz, this.curP.y + 2, 8);
+      if (gy !== null) this.blobY = gy;
+      const q = this.group.quaternion;
+      const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+      b.position.set(px, this.blobY + 0.03, pz);
+      b.rotation.set(0, yaw, 0);
+      b.scale.set(this.tpl.size.x * 1.25 * this.blobFade, 1, this.tpl.size.z * 1.12 * this.blobFade);
+      b.visible = true;
+    } else b.visible = false;
     this.mat.userData.uBrake.value = this.ctrl.brake > 0 && (this.speed > 0.5 || this.held) ? 1 : 0;
   }
 
@@ -257,6 +283,7 @@ export class Vehicle {
 
   dispose(scene) {
     scene.remove(this.group);
+    scene.remove(this.blob);
     releaseContactShadow(this.blob);
     phys.world.removeVehicleController(this.vc);
     phys.world.removeRigidBody(this.body);

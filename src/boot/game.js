@@ -28,6 +28,7 @@ import { AudioSys } from '../systems/audio.js';
 import { FX, lampHalos } from '../systems/fx.js';
 import { buildBounds } from '../world/bounds.js';
 import { buildLandmarks } from '../world/landmarks.js';
+import { buildHorizon } from '../world/horizon.js';
 import { wireFeedback } from '../systems/feedback.js';
 import { buildCableCar } from '../systems/tram.js';
 import { buildMicromobility } from '../world/micromobility.js';
@@ -59,8 +60,8 @@ const sky = createSky(scene);
 const city = await buildCity(scene);
 const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.json'), loadJSON('sf-city/paths.json')]);
 const net = new RoadNet(streetsData, city.footprints);
-buildStreets(net, scene, city.ground);
-fillRoadJoins(net, city.meshes.roads, city.ground); // asphalt round the outside of bends, in the city's own roads mesh
+city.streetStats = buildStreets(net, scene, city.ground);
+city.fillStats = fillRoadJoins(net, city.meshes.roads, city.ground).fillStats; // asphalt round the outside of bends, in the city's own roads mesh
 buildCrossings(pathsData, net, scene);
 await document.fonts.load('64px "Bebas Neue"').catch(() => {});
 phys.world.step(); // refresh the query BVH so ground rays see every static collider
@@ -90,6 +91,7 @@ const props = await buildProps(net, scene, avoidZones, { paths: pathsData, stree
 const micro = await buildMicromobility(net, scene, props, { avoid: avoidZones, spawn });
 const bounds = buildBounds(scene, city.bounds);
 buildLandmarks(scene);
+buildHorizon(scene);
 phys.world.step();
 
 const gy = groundY(spawn.x, spawn.z) ?? 8;
