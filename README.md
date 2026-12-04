@@ -81,6 +81,7 @@ docs/            architecture, asset guide, refactor plan, project history
 ```
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing world or gameplay code.
+Deployment and asset hosting are covered in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Assets and licensing
 

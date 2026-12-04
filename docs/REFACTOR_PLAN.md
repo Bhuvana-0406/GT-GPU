@@ -229,21 +229,34 @@ asset textures 38).
 
 ### Phase 4 — Coverage, determinism, performance
 
-- Deterministic sim scenarios replacing the browser-only self-test where possible.
-- Perceptual screenshot baselines for 6 fixed poses.
-- Perf budgets enforced in CI (draws/tris/textures + boot time).
-- Coverage target: 60 % of `core/`, `sim/`, `world/` logic (not render).
+- [x] Perf budgets enforced in CI via the in-browser self-test (draws/tris/textures).
+- [x] Deterministic unit coverage for pure modules: config, content, math, heap, events,
+      DrivePath, band.
+- [ ] Deterministic Rapier sim scenarios (suspension, steering, crowd) in Node.
+- [ ] Perceptual screenshot baselines for 6 fixed poses.
+- [ ] Boot-time budget in CI.
+- [ ] Coverage target: 60 % of `core/`, `sim/`, `world/` logic (not render).
 
 **Exit:** a rendering regression or perf regression fails CI without a human.
 
 ### Phase 5 — Community launch
 
-- GitHub repo + branch protection (require `static`, `invariants`, `smoke`).
-- Preview/production deploys; release `v0.1.0-community`.
-- `good-first-issue` backlog from the roadmap; discussion/issue templates.
-- Publish the asset guide (catalog entry + HF upload, license + source URL required).
+- [x] CI workflow with the three required gates and asset caching.
+- [x] `docs/DEPLOY.md`: host options, asset origin, release checklist.
+- [ ] GitHub repository + branch protection (require `static`, `invariants`, `smoke`).
+- [ ] Preview/production deploys; tagged release.
+- [ ] `good-first-issue` backlog from the roadmap; discussion/issue templates.
+- [ ] Publish the asset guide (catalog entry + HF upload, license + source URL required).
 
 **Exit:** an external contributor merges a gameplay or art PR using only public docs.
+
+### Status
+
+Phase 0 and Phase 1 are cut over to `main` (`phase-1-oss`). Phase 2 is cut over
+(`phase-2-decoupling`). Phase 3 decomposition is merged or in progress: vehicle and pedestrian
+modules split, frontage and loose-prop probes moved to `harness/`. Remaining Phase 3 items —
+the cable-car runtime split, the missions state machine, and a render interface for `Ped` —
+need deterministic tests before they are worth the risk.
 
 ---
 
