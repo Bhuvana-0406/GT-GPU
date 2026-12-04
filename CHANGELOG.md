@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows
 - Deterministic tests for `DrivePath` geometry and the street band cross-section.
 - Boot-time budget in the smoke test (`SMOKE_BOOT_BUDGET_MS`).
 - Structural screenshot baseline for the spawn city view, compared on every smoke run.
+- Production bundles no longer include the developer harness: it is dynamically imported
+  under `?test=1`, which also splits Three.js and Rapier into cacheable chunks.
+- Mission crew members are placed along the HQ sidewalk instead of world-axis offsets;
+  `hype` was standing 1.9 m inside the carriageway.
+- `SMOKE_POSES=1 npm run smoke` captures the four fixed scenarios and reports mission actors
+  standing on the carriageway.
 - `docs/GOOD_FIRST_ISSUES.md` with scoped contributor tasks.
 - Headless boot smoke test (`npm run smoke`): production build, Chrome, in-browser self-test
   and performance budgets.

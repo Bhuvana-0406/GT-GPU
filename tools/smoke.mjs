@@ -104,6 +104,42 @@ async function captureStaticView(page, outPath) {
   return page.screenshot({ path: outPath });
 }
 
+/**
+ * Optional visual audit: press each test-mode scenario key, let it settle, freeze the fixed
+ * step and capture a screenshot. Used by SMOKE_POSES=1; not part of the pass/fail gate.
+ * @param {import('playwright-core').Page} page
+ */
+async function capturePoses(page) {
+  for (const key of ['1', '2', '3', '4']) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(6000);
+    await page.evaluate(() => {
+      window.__game.hitstop = 1e9;
+    });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(ARTIFACTS, `pose-${key}.png`) });
+    const offenders = await page.evaluate(() => {
+      const g = window.__game;
+      const rows = [];
+      const add = (who, x, z) => {
+        const clear = g.net.rowClearance(x, z);
+        if (clear < -0.02) rows.push({ who, x: +x.toFixed(1), z: +z.toFixed(1), clear: +clear.toFixed(2) });
+      };
+      for (const [k, n] of Object.entries(g.missions.npcs)) {
+        const p = n.pos || n.group.position;
+        add(`npc:${k}`, p.x, p.z);
+      }
+      add('founder', g.founder.cur.x, g.founder.cur.z);
+      return rows;
+    });
+    await page.evaluate(() => {
+      window.__game.hitstop = 0;
+    });
+    log(`pose ${key}: ${path.relative(ROOT, path.join(ARTIFACTS, `pose-${key}.png`))}`);
+    if (offenders.length) log(`pose ${key} on carriageway: ${JSON.stringify(offenders)}`);
+  }
+}
+
 /** Average RGB per coarse block; stable across GPU/driver differences. */
 function blockSignature(png) {
   const sig = new Float64Array(SIG_COLS * SIG_ROWS * 3);
@@ -279,32 +315,38 @@ async function main() {
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'smoke.png') });
 
-    // Structural screenshot baseline: a fixed, actor-free city view.
-    const staticPath = path.join(ARTIFACTS, 'baseline.png');
-    const shot = await captureStaticView(page, staticPath);
-    const actualPng = PNG.sync.read(shot);
-    if (UPDATE_BASELINE) {
-      mkdirSync(BASELINE_DIR, { recursive: true });
-      copyFileSync(staticPath, BASELINE);
-      log(`baseline updated: ${path.relative(ROOT, BASELINE)}`);
-    } else if (!existsSync(BASELINE)) {
-      throw new Error(`no screenshot baseline; run SMOKE_UPDATE_BASELINE=1 npm run smoke`);
+    if (process.env.SMOKE_POSES === '1') await capturePoses(page);
+
+    if (process.env.SMOKE_POSES === '1') {
+      log('poses mode: skipping the static baseline comparison');
     } else {
-      const basePng = PNG.sync.read(readFileSync(BASELINE));
-      if (basePng.width !== actualPng.width || basePng.height !== actualPng.height) {
-        throw new Error(
-          `screenshot size changed: ${basePng.width}x${basePng.height} -> ${actualPng.width}x${actualPng.height}`,
+      // Structural screenshot baseline: a fixed, actor-free city view.
+      const staticPath = path.join(ARTIFACTS, 'baseline.png');
+      const shot = await captureStaticView(page, staticPath);
+      const actualPng = PNG.sync.read(shot);
+      if (UPDATE_BASELINE) {
+        mkdirSync(BASELINE_DIR, { recursive: true });
+        copyFileSync(staticPath, BASELINE);
+        log(`baseline updated: ${path.relative(ROOT, BASELINE)}`);
+      } else if (!existsSync(BASELINE)) {
+        throw new Error(`no screenshot baseline; run SMOKE_UPDATE_BASELINE=1 npm run smoke`);
+      } else {
+        const basePng = PNG.sync.read(readFileSync(BASELINE));
+        if (basePng.width !== actualPng.width || basePng.height !== actualPng.height) {
+          throw new Error(
+            `screenshot size changed: ${basePng.width}x${basePng.height} -> ${actualPng.width}x${actualPng.height}`,
+          );
+        }
+        const delta = signatureDelta(blockSignature(basePng), blockSignature(actualPng));
+        log(
+          `static view delta: mean ${delta.mean.toFixed(2)} (max ${SIG_MEAN_MAX}), worst block ${delta.max.toFixed(1)} (max ${SIG_BLOCK_MAX})`,
         );
-      }
-      const delta = signatureDelta(blockSignature(basePng), blockSignature(actualPng));
-      log(
-        `static view delta: mean ${delta.mean.toFixed(2)} (max ${SIG_MEAN_MAX}), worst block ${delta.max.toFixed(1)} (max ${SIG_BLOCK_MAX})`,
-      );
-      if (delta.mean > SIG_MEAN_MAX || delta.max > SIG_BLOCK_MAX) {
-        throw new Error(
-          `static city view drifted beyond tolerance (artifacts/baseline.png); ` +
-            `if intended, run SMOKE_UPDATE_BASELINE=1 npm run smoke and review the image`,
-        );
+        if (delta.mean > SIG_MEAN_MAX || delta.max > SIG_BLOCK_MAX) {
+          throw new Error(
+            `static city view drifted beyond tolerance (artifacts/baseline.png); ` +
+              `if intended, run SMOKE_UPDATE_BASELINE=1 npm run smoke and review the image`,
+          );
+        }
       }
     }
 

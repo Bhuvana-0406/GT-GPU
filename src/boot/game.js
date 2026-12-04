@@ -16,10 +16,7 @@ import { Events } from '../utils/events.js';
 import { PlayerControl } from '../systems/player.js';
 import { Traffic } from '../systems/traffic.js';
 import { Vehicle } from '../entities/vehicle.js';
-import { setupTestKeys } from '../harness/testkeys.js';
 import { buildProps } from '../world/props.js';
-import { installLooseTestKeys } from '../harness/looseKeys.js';
-import { installFrontageKeys } from '../harness/frontage.js';
 import { FootGraph, Peds } from '../systems/peds.js';
 import { buildPedNavMesh } from '../world/pednav.js';
 import { HUD } from '../ui/hud.js';
@@ -31,18 +28,28 @@ import { AudioSys } from '../systems/audio.js';
 import { FX, lampHalos } from '../systems/fx.js';
 import { buildBounds } from '../world/bounds.js';
 import { buildLandmarks } from '../world/landmarks.js';
-import { installSelfTest } from '../harness/selftest.js';
-import { Telemetry } from '../harness/telemetry.js';
-import { ChaseBot } from '../harness/chasebot.js';
-import { KerbRide } from '../harness/kerbride.js';
 import { wireFeedback } from '../systems/feedback.js';
 import { buildCableCar } from '../systems/tram.js';
-import { contactProbe } from '../harness/tramProbe.js';
-import { installSetupKeys } from '../harness/tramKeys.js';
 import { buildMicromobility } from '../world/micromobility.js';
 import { Ride } from '../systems/ride.js';
 import { Intro } from '../systems/intro.js';
 import { prefetchBoot } from '../core/prefetch.js';
+
+// Test-only modules are loaded on demand. A normal production boot neither downloads nor
+// parses the harness; ?test=1 pulls these chunks in parallel before the world is built.
+const [testkeys, selftest, telemetry, chasebot, kerbride, tramProbe, tramKeys, looseKeys, frontage] = TEST_MODE
+  ? await Promise.all([
+      import('../harness/testkeys.js'),
+      import('../harness/selftest.js'),
+      import('../harness/telemetry.js'),
+      import('../harness/chasebot.js'),
+      import('../harness/kerbride.js'),
+      import('../harness/tramProbe.js'),
+      import('../harness/tramKeys.js'),
+      import('../harness/looseKeys.js'),
+      import('../harness/frontage.js'),
+    ])
+  : [];
 
 const { renderer, camera, scene, composer } = createRenderer();
 initInput(renderer.domElement);
@@ -153,8 +160,8 @@ await game.traffic.fillHero(sEdge);
 await game.traffic.fill(founder.cur, 6);
 game.tram = await buildCableCar(game, sEdge.e, sEdge.s, 45, 175);
 if (TEST_MODE) {
-  game.tram.probe = contactProbe(game, game.tram, game.tram.mesh, game.tram.colliders, game.tram.size);
-  installSetupKeys(game, game.tram, game.tram.poseAt);
+  game.tram.probe = tramProbe.contactProbe(game, game.tram, game.tram.mesh, game.tram.colliders, game.tram.size);
+  tramKeys.installSetupKeys(game, game.tram, game.tram.poseAt);
 }
 game.missions = new Missions(game, spawn);
 await game.missions.init();
@@ -189,9 +196,16 @@ setTimeout(() => loadJSON('/assets/nav/ped-navmesh.json').then((d) => {
 }).catch((err) => console.warn('ped navmesh unavailable, walk graph only', err)), 1500);
 wireFeedback(game);
 game.pause = new PauseMenu(game);
-if (TEST_MODE) { setupTestKeys(game); installLooseTestKeys(game, props, input, groundY); installFrontageKeys(game, input); }
-installSelfTest(game);
-if (TEST_MODE) { game.telemetry = new Telemetry(game); game.chaseBot = new ChaseBot(game); game.kerbRide = new KerbRide(game); game.events.on('rideCrash', (sp) => game.kerbRide.onCrash(sp)); }
+if (TEST_MODE) {
+  testkeys.setupTestKeys(game);
+  looseKeys.installLooseTestKeys(game, props, input, groundY);
+  frontage.installFrontageKeys(game, input);
+  selftest.installSelfTest(game);
+  game.telemetry = new telemetry.Telemetry(game);
+  game.chaseBot = new chasebot.ChaseBot(game);
+  game.kerbRide = new kerbride.KerbRide(game);
+  game.events.on('rideCrash', (sp) => game.kerbRide.onCrash(sp));
+}
 
 input.onKey((code) => {
   game.audio.unlock();
