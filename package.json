@@ -1,7 +1,12 @@
 {
   "name": "grand-theft-gpu",
+  "description": "A cel-shaded open-world heist game in the browser, built with Three.js and Rapier.",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

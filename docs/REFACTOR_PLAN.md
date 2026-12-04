@@ -192,13 +192,15 @@ asset textures 38).
 
 ### Phase 1 — Open-source baseline
 
-- LICENSE (code only; assets separately licensed), README, CONTRIBUTING, ARCHITECTURE,
-  ASSET_GUIDE, CODE_OF_CONDUCT, SECURITY, CHANGELOG, ROADMAP.
-- Archive agent logs to `docs/history/`; move `mocks/` to `docs/mocks/`; add `.editorconfig`.
-- Add ESLint flat config + Prettier; **ratchet** only changed files at first (`--since`).
-- Add `tsc --noEmit --allowJs --checkJs --skipLibCheck` on a growing include list.
-- Add PR/issue templates, CODEOWNERS, labels.
-- Decide the name/trademark and ODbL policy (see §10).
+- [x] LICENSE (MIT, code only; assets separately licensed), README, CONTRIBUTING, ARCHITECTURE,
+      ASSET_GUIDE, CODE_OF_CONDUCT, SECURITY, CHANGELOG, ROADMAP.
+- [x] Archive agent logs to `docs/history/`; move `mocks/` to `docs/mocks/`; add `.editorconfig`.
+- [x] PR/issue templates, CODEOWNERS placeholder.
+- [x] Name/trademark and ODbL policy decided and documented (keep the parody; ODbL noted in
+      `ATTRIBUTION.md`).
+- [ ] Add ESLint flat config + Prettier; **ratchet** only changed files at first (`--since`).
+- [ ] Add `tsc --noEmit --allowJs --checkJs --skipLibCheck` on a growing include list.
+- [ ] Configure GitHub labels and branch protection once the remote exists.
 
 **Exit:** a stranger can find, run, and correctly license the project from the README alone.
 
