@@ -69,6 +69,9 @@ lighting), regenerate the baseline and review the image before committing it:
 SMOKE_UPDATE_BASELINE=1 npm run smoke
 ```
 
+For a visual audit, `SMOKE_POSES=1 npm run smoke` captures the four test-mode scenarios into
+`test/artifacts/pose-*.png` and reports any mission actor standing on the carriageway.
+
 Also check by hand when your change affects feel: walk, sprint, jump, enter a car, drive a
 block, brake, take a corner, ride a bike, pause and resume. The checklist in
 `docs/REFACTOR_PLAN.md` §3.1 is the full version.

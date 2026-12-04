@@ -46,10 +46,13 @@ export class Missions {
     // HQ garage: down the spawn street, then a few blocks (≈260 m)
     this.hq = this.pickHQ();
     this.hqMarker = this.makeZone(this.hq, 0xB6F03C);
-    const an = { x: this.hq.x + 4, z: this.hq.z + 3 };
+    // Keep the crew on the HQ's own sidewalk: move along the street tangent, never across it.
+    // World-axis offsets put hype 1.9 m out in the carriageway (found by the pose audit).
+    const near = (along) => ({ x: this.hq.x + this.hq.dx * along, z: this.hq.z + this.hq.dz * along });
+    const an = near(4), hy = near(-3), re = near(1.5);
     this.npcs.anon = await NPC.create(g.scene, CAST.anon, an.x, an.z, 0);
-    this.npcs.hype = await NPC.create(g.scene, CAST.hype, this.hq.x - 3, this.hq.z + 4, 1.2);
-    this.npcs.recruiter = await NPC.create(g.scene, CAST.recruiter, this.hq.x + 1, this.hq.z - 5, 2.5);
+    this.npcs.hype = await NPC.create(g.scene, CAST.hype, hy.x, hy.z, 1.2);
+    this.npcs.recruiter = await NPC.create(g.scene, CAST.recruiter, re.x, re.z, 2.5);
     for (const k of ['anon', 'hype', 'recruiter']) this.npcs[k].group.visible = false;
     this.setStep('talkVC');
   }
@@ -64,7 +67,8 @@ export class Missions {
     const off = n.e.half + ZONE.frontage;
     let x = p.x - p.dz * off, z = p.z + p.dx * off;
     if (net.insideBuilding(x, z, 0.5)) { x = p.x + p.dz * off; z = p.z - p.dx * off; }
-    return { x, z, y: groundY(x, z) ?? p.y };
+    // dx/dz: the street tangent, so callers can offset actors along the sidewalk band.
+    return { x, z, y: groundY(x, z) ?? p.y, dx: p.dx, dz: p.dz };
   }
 
   makeZone(p, color) {
