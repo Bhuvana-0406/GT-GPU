@@ -291,7 +291,7 @@ export function fillRoadJoins(net, roads, cityGround = null) {
       tris.push({ c: [a0[0], a0[2], a0[1]], a: b0, b: b1 }, { c: [a0[0], a0[2], a0[1]], a: b1, b: a1 });
     }
   }
-  if (!tris.length || !roads) return 0;
+  if (!tris.length || !roads) return { fillStats: { vertices: 0, lowered: 0, maxShift: 0, bridged: 0, unresolved: 0 } };
   const g = roads.geometry;
   roads.updateWorldMatrix(true, false);
   const inv = roads.matrixWorld.clone().invert(), v = new THREE.Vector3();
@@ -299,6 +299,11 @@ export function fillRoadJoins(net, roads, cityGround = null) {
   const add = new Float32Array(nv * 3), solid = new Float32Array(nSolid * 9);
   let o = 0;
   const gap = []; // fill height (street data) - the road ribbon it now lies on, per vertex (console line below)
+  // Junction-fill stats and the bridge for vertices with no ribbon within 5 m: the resolved vertices' final heights
+  // on a 2 m grid, so a stranded vertex can take the median of its neighbours' heights (never from over 3 m away).
+  const cells = new Map(), pending = []; // pending: { i (vertex index), x, z } with no ribbon found
+  let vertices = 0, maxShift = 0, bridged = 0;
+  const cellKey = (x, z) => `${Math.floor(x / 2)},${Math.floor(z / 2)}`;
   const medGap = []; let medNoGround = 0; // median vertices: ground - street Y (within 2.5 m of it); no ground there
   // Median vertex heights first: the city ground (city.js ground.all, rayed one collider at a time as realGround does:
   // that needs no query pipeline) within 2.5 m of the street's Y; the fill lies on whichever is higher, so it does not
@@ -334,23 +339,58 @@ export function fillRoadJoins(net, roads, cityGround = null) {
       let y = k >= nSolid ? medY.get(k)[vi] + lifts.get(vk(x, z)) : groundAt(x, z, t.c[1]);
       vi++;
       if (k < nSolid) {
-        // On the road ribbon: its height under the vertex, or at the nearest point of it within 1.5 m (rings 0.25 m
+        // On the road ribbon: its height under the vertex, or at the nearest point of it within 5 m (rings 0.25 m
         // apart, 12 bearings): the ribbon stops 0.25-0.75 m short of the corner kerb, and there the fill bridges the
         // gap at the ribbon's edge height. Levelled on the street data's y it lay up to 0.1 m over the ribbon in places
         // (a ledge in front of the kerb) and, where the junction slopes, 0.3 m over the road toward the kerb.
-        let r = realGround(ribbon, x, z, y);
-        for (let d = 0.25; r === null && d <= 1.5; d += 0.25) {
-          for (let b = 0; b < 12 && r === null; b++) r = realGround(ribbon, x + Math.cos((b * Math.PI) / 6) * d, z + Math.sin((b * Math.PI) / 6) * d, y);
+        vertices++;
+        let r = realGround(ribbon, x, z, y, 0.5);
+        for (let d = 0.25; r === null && d <= 5; d += 0.25) {
+          for (let b = 0; b < 12 && r === null; b++) r = realGround(ribbon, x + Math.cos((b * Math.PI) / 6) * d, z + Math.sin((b * Math.PI) / 6) * d, y, 0.5);
         }
         // (2 cm under it: where fill and ribbon overlap the ribbon stays the surface, as the fill's flat triangles
         // would otherwise poke out over a crowned or curving ribbon)
-        if (r !== null) { gap.push(y - r); y = r - 0.02; }
+        const y0 = y; // street-data height before the ribbon snap
+        if (r !== null) {
+          gap.push(y - r);
+          y = r - 0.02;
+          const key = cellKey(x, z);
+          const cell = cells.get(key);
+          if (cell) cell.push({ x, z, y }); else cells.set(key, [{ x, z, y }]);
+        } else {
+          // no ribbon within 5 m: keep the street y for now, bridge it from neighbours' resolved heights below
+          pending.push({ i: o / 3, x, z, y: y0 });
+        }
+        if (Math.abs(y - y0) > maxShift) maxShift = Math.abs(y - y0);
         solid[o] = x; solid[o + 1] = y; solid[o + 2] = z;
       }
       v.set(x, y, z).applyMatrix4(inv);
       add[o++] = v.x; add[o++] = v.y; add[o++] = v.z;
     }
   }
+  // No ribbon within 5 m: bridge each such vertex from the median final height of resolved vertices within 6 m and
+  // 0.5 m vertically (via the 2 m grid), so a neighbouring street's grade cannot be inherited. The resolved heights already carry the fill's -0.02 m offset, so the bridged vertex does too. A vertex
+  // with no resolved neighbour inside 6 m keeps the street y and stays unresolved (and therefore unmeasurable).
+  for (const p of pending) {
+    const hs = [], cx = Math.floor(p.x / 2), cz = Math.floor(p.z / 2);
+    for (let ax = cx - 3; ax <= cx + 3; ax++) {
+      for (let az = cz - 3; az <= cz + 3; az++) {
+        const cell = cells.get(`${ax},${az}`);
+        if (!cell) continue;
+        for (const c of cell) if (Math.hypot(c.x - p.x, c.z - p.z) <= 6 && Math.abs(c.y - p.y) <= 0.75) hs.push(c.y);
+      }
+    }
+    if (!hs.length) continue;
+    hs.sort((a, b) => a - b);
+    const y = hs.length % 2 ? hs[(hs.length - 1) / 2] : (hs[hs.length / 2 - 1] + hs[hs.length / 2]) / 2;
+    const vi = p.i * 3;
+    solid[vi + 1] = y;
+    v.set(p.x, y, p.z).applyMatrix4(inv); // add[] is in the roads mesh's local space
+    add[vi] = v.x; add[vi + 1] = v.y; add[vi + 2] = v.z;
+    if (Math.abs(y - p.y) > maxShift) maxShift = Math.abs(y - p.y);
+    bridged++;
+  }
+  const fillStats = { vertices, lowered: gap.filter((d) => d > 0.05).length, maxShift: Math.round(maxShift * 1000) / 1000, bridged, unresolved: pending.length - bridged };
   // The asphalt drawn round bends and into each junction corner up to the corner kerb is also a collider (STATIC, as
   // the roads). It was drawing only: under it lay whatever the city mesh has there, and where the road ribbon stops
   // short of the corner kerb and the terrain lies below the street (by spawn, 0.23-0.26 m) that left a trench along the
@@ -360,7 +400,7 @@ export function fillRoadJoins(net, roads, cityGround = null) {
   if (gap.length) {
     gap.sort((a, b) => a - b);
     const q = (f) => gap[Math.min(gap.length - 1, Math.floor(gap.length * f))].toFixed(3);
-    console.info(`[streets] junction fill: ${nSolid} triangles solid, on the road ribbon (street y - ribbon p01 ${q(0.01)} p50 ${q(0.5)} p99 ${q(0.99)} m, ${gap.filter((d) => d > 0.05).length} of ${gap.length} vertices lowered > 5 cm, ${nSolid * 3 - gap.length} with no ribbon within 1.5 m)`);
+    console.info(`[streets] junction fill: ${nSolid} triangles solid, on the road ribbon (street y - ribbon p01 ${q(0.01)} p50 ${q(0.5)} p99 ${q(0.99)} m, ${fillStats.lowered} of ${gap.length} vertices lowered > 5 cm, ${fillStats.vertices - gap.length} with no ribbon within 5 m, maxShift ${fillStats.maxShift.toFixed(3)} m, bridged ${bridged}, unresolved ${fillStats.unresolved})`);
   }
   if (medGap.length || medNoGround) {
     medGap.sort((a, b) => a - b);
@@ -387,7 +427,7 @@ export function fillRoadJoins(net, roads, cityGround = null) {
   grown.computeBoundingSphere(); grown.computeBoundingBox();
   g.dispose();
   roads.geometry = grown;
-  return tris.length;
+  return { fillStats };
 }
 
 // Zebra crossings from paths.json footway=crossing edges.

@@ -190,7 +190,7 @@ function terrainSampler(terrain) {
 // neither drawn nor solid and ramps lie at grade. Mutates `roads` geometry in place; returns counts for the load log.
 function stripElevatedRoadGeometry(roads, streets, ts) {
   const { map, cell, nSeg } = elevatedRoadGrid(streets);
-  if (!nSeg) return { kept: 0, dropped: 0, overStreet: 0, atGrade: 0, flattened: 0, nSeg: 0 };
+  if (!nSeg) return { kept: 0, dropped: 0, overStreet: 0, atGrade: 0, flattened: 0, nSeg: 0, seamCount: 0, seamMax: 0 };
   const surf = surfaceStreetGrid(streets);
   roads.updateWorldMatrix(true, false);
   const g = roads.geometry;
@@ -265,12 +265,45 @@ function stripElevatedRoadGeometry(roads, streets, ts) {
     v.y = gy; v.applyMatrix4(inv); pos.setXYZ(i, v.x, v.y, v.z); flattened++;
   }
   pos.needsUpdate = true;
+  // Seam audit (measurement only): a kept-triangle edge with a short horizontal run but a vertical step is a residual
+  // tear left by flattening. Vertices are keyed by world x/z so coincident-but-distinct indices share an edge key (and
+  // both indexed and non-indexed sources go through keptIdx the same way); degenerate edges are skipped. This catches
+  // vertical lips, not graded slopes on long edges or T-junction vertices sitting on another triangle's edge.
+  let seamCount = 0, seamMax = 0;
+  const seenEdge = new Set(), worldAt = new Map();
+  const worldPos = (i) => {
+    let w = worldAt.get(i);
+    if (!w) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      w = [v.x, v.y, v.z];
+      worldAt.set(i, w);
+    }
+    return w;
+  };
+  for (let t = 0; t < keptIdx.length; t += 3) {
+    const tri = [keptIdx[t], keptIdx[t + 1], keptIdx[t + 2]];
+    const W = tri.map(worldPos), K = W.map(([x, , z]) => vkey(x, z));
+    for (let e = 0; e < 3; e++) {
+      const n = (e + 1) % 3;
+      const ek = K[e] < K[n] ? `${K[e]}|${K[n]}` : `${K[n]}|${K[e]}`;
+      if (seenEdge.has(ek)) continue;
+      seenEdge.add(ek);
+      const [ax, ay, az] = W[e], [bx, by, bz] = W[n];
+      const hlen = Math.hypot(bx - ax, bz - az);
+      if (hlen < 1e-6 || hlen >= 0.5) continue;
+      const dy = Math.abs(by - ay);
+      if (dy <= 0.05) continue;
+      seamCount++;
+      seamMax = Math.max(seamMax, dy);
+    }
+  }
+  seamMax = Math.round(seamMax * 100) / 100;
   // New index only — positions stay; unused verts are harmless for a static ribbon.
   g.setIndex(keptIdx);
   g.computeVertexNormals();
   g.computeBoundingSphere();
   g.computeBoundingBox();
-  return { kept: keptIdx.length / 3, dropped, overStreet, atGrade, flattened, nSeg };
+  return { kept: keptIdx.length / 3, dropped, overStreet, atGrade, flattened, nSeg, seamCount, seamMax };
 }
 
 // Terrain corners under the road are lowered to this far below it, so no terrain face reaches the asphalt.
@@ -420,7 +453,7 @@ export async function buildCity(scene) {
   // Drop freeway / overpass tris before colliders are built so draw and physics match (Bay landmark bridge is separate).
   const ts = terrainSampler(meshes.terrain);
   const elev = stripElevatedRoadGeometry(meshes.roads, streets, ts);
-  console.info(`[city] elevated roads stripped: ${elev.dropped} deck tris and ${elev.overStreet} spanning a street removed, ${elev.atGrade} corridor tris kept at grade (${elev.flattened} vertices flattened onto the street or ground), ${elev.kept} kept (${elev.nSeg} corridor segs)`);
+  console.info(`[city] elevated roads stripped: ${elev.dropped} deck tris and ${elev.overStreet} spanning a street removed, ${elev.atGrade} corridor tris kept at grade (${elev.flattened} vertices flattened onto the street or ground), ${elev.kept} kept (${elev.nSeg} corridor segs), seams ${elev.seamCount} (max ${elev.seamMax} m)`);
   // then sink the terrain under what's left of the road, before either becomes a collider
   const conf = conformTerrainToRoads(meshes.terrain, meshes.roads, ts, streets);
   console.info(`[city] terrain under roads: ${conf.corners} corners lowered (p50 ${conf.p50} max ${conf.max} m; worst poke-through ${conf.worst} m) in ${conf.passes} passes, ${conf.left} of ${conf.samples} road samples still under terrain, capped ${conf.capped} (top: ${conf.cappedAt.map((c) => `${c.x},${c.z} +${c.excess} m`).join('; ') || 'none'}), verifyLeft ${conf.verifyLeft} (surface ${conf.surfaceLeft}, off-network ${conf.offNetworkLeft}; surface worst ${conf.surfaceWorst} m at ${conf.surfaceAt ? `${conf.surfaceAt.x},${conf.surfaceAt.z}` : 'none'}), covered ${conf.covered}, ${conf.ms} ms`);
@@ -429,6 +462,7 @@ export async function buildCity(scene) {
   // physics step)
   const out = { meshes, bounds: null, ground: { all: [], roads: [], terrain: [] } };
   out.terrainStats = conf; // conformance report, read by the self-test (game.city.terrainStats)
+  out.roadStats = elev; // elevated-road strip + seam audit, read by the self-test (game.city.roadStats)
 
   for (const [name, m] of Object.entries(meshes)) {
     if (name === 'water' || name.startsWith('walls_') || name.startsWith('roofs_')) continue;

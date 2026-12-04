@@ -204,6 +204,26 @@ export function installSelfTest(game) {
       else if (tc.surfaceLeft > 0) fail('terrain_surface_left', `${tc.surfaceLeft} samples, worst ${tc.surfaceWorst} m at ${tc.surfaceAt ? `${tc.surfaceAt.x},${tc.surfaceAt.z}` : '?'}`, '0 over the 0.05 m margin');
       else if (tc.capped > 0) fail('terrain_capped', `${tc.capped} samples`, '0 (playable roads)');
     }
+    // junctions fill onto the ribbon, and elevated flattening leaves no vertical steps
+    {
+      const fs = game.city && game.city.fillStats;
+      const rs = game.city && game.city.roadStats;
+      vals.fillVertices = fs ? fs.vertices : 'n/a';
+      vals.fillUnresolved = fs ? fs.unresolved : 'n/a';
+      vals.fillMaxShift = fs ? fs.maxShift : 'n/a';
+      vals.roadSeams = rs ? rs.seamCount : 'n/a';
+      vals.roadSeamMax = rs ? rs.seamMax : 'n/a';
+      if (!fs) fail('fill_stats', 'missing', 'fillStats exposed by fillRoadJoins');
+      else {
+        // A handful of isolated fill tips have no ribbon or same-grade neighbour within reach; they keep the street y.
+        if (fs.unresolved > Math.max(2, fs.vertices * 0.001)) fail('fill_unresolved', `${fs.unresolved}/${fs.vertices}`, '<= 0.1% (isolated tips keep street y)');
+        if (fs.maxShift > 0.6) fail('fill_shift', `${fs.maxShift} m`, '<= 0.6 m from street data');
+      }
+      if (!rs) fail('road_stats', 'missing', 'roadStats exposed by buildCity');
+      else {
+        if (rs.seamCount > 0) fail('road_seams', `${rs.seamCount} edges (max ${rs.seamMax} m)`, '0 over 0.05 m');
+      }
+    }
     // render budget snapshot
     const info = game.renderer.info;
     vals.drawCalls = info.render.calls; vals.triangles = info.render.triangles; vals.textures = info.memory.textures;

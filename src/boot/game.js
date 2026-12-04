@@ -61,7 +61,7 @@ const city = await buildCity(scene);
 const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.json'), loadJSON('sf-city/paths.json')]);
 const net = new RoadNet(streetsData, city.footprints);
 city.streetStats = buildStreets(net, scene, city.ground);
-fillRoadJoins(net, city.meshes.roads, city.ground); // asphalt round the outside of bends, in the city's own roads mesh
+city.fillStats = fillRoadJoins(net, city.meshes.roads, city.ground).fillStats; // asphalt round the outside of bends, in the city's own roads mesh
 buildCrossings(pathsData, net, scene);
 await document.fonts.load('64px "Bebas Neue"').catch(() => {});
 phys.world.step(); // refresh the query BVH so ground rays see every static collider
