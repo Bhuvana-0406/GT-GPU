@@ -75,7 +75,7 @@ export function installSelfTest(game) {
     for (const v of game.vehicles) {
       if (v.wheelsInContact() < 4) continue;
       const lv = v.body.linvel();
-      if (Math.hypot(lv.x, lv.y, lv.z) > 2) continue; // grounding is an at-rest invariant
+      if (Math.hypot(lv.x, lv.y, lv.z) > 0.5) continue; // grounding is an at-rest invariant: queued traffic creeps, and a moving car rides its suspension
       for (let i = 0; i < 4; i++) { const g = v.tyreGap(i); if (g !== null && Math.abs(g) > tyre) { tyre = Math.abs(g); vals.tyreWorst = `${v.role}/${v.kind} wheel ${i} at ${v.curP.x.toFixed(0)},${v.curP.z.toFixed(0)}`; } }
       const fg = v.floorGapContact(); if (fg !== null && Math.abs(fg) > floor) { floor = Math.abs(fg); vals.floorWorst = `${v.role}/${v.kind} speed ${v.speed.toFixed(1)}`; }
       nv++;
