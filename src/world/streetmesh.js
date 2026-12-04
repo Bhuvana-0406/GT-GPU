@@ -58,7 +58,7 @@ const groundAt = (x, z, fallback) => groundY(x, z, 200) ?? fallback;
 // The surface actually there within `win` m (default 1) of y, or null: ground = a list of the city's colliders (city.js
 // ground.all: terrain and roads; ground.roads: the road ribbon alone), rayed one by one, as each trimesh has its own
 // BVH from creation. Where a slab's back ramp or a corner's ramp meets the ground, and where the junction fill lies.
-function realGround(ground, x, z, y, win = 1, nearest = false) {
+export function realGround(ground, x, z, y, win = 1, nearest = false) {
   if (!ground || !ground.length) return null;
   if (nearest) { // the surface closest to y within +-win (a down ray, then an up ray from y): not the top of a stack
     const down = realGround(ground, x, z, y, win);
