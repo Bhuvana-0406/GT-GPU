@@ -45,6 +45,14 @@ npm run smoke    # headless boot + in-browser self-test (src changes)
 `npm run smoke` uses your installed Google Chrome. If the live-scene self-test fails on a
 transient measurement, it retries; three consecutive failures are a real failure.
 
+It also compares a fixed, actor-free city view against `test/baselines/spawn-city.png` using a
+coarse structural signature. If you intentionally changed the city's look (geometry, materials,
+lighting), regenerate the baseline and review the image before committing it:
+
+```bash
+SMOKE_UPDATE_BASELINE=1 npm run smoke
+```
+
 Also check by hand when your change affects feel: walk, sprint, jump, enter a car, drive a
 block, brake, take a corner, ride a bike, pause and resume. The checklist in
 `docs/REFACTOR_PLAN.md` §3.1 is the full version.

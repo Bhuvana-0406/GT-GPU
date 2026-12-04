@@ -235,8 +235,9 @@ asset textures 38).
 - [x] Deterministic unit coverage for pure modules: config, content, math, heap, events,
       DrivePath, band, and the headless Rapier ground/raycast/step adapter.
 - [x] Good-first-issue backlog in `docs/GOOD_FIRST_ISSUES.md`.
+- [x] Structural screenshot baseline for the fixed spawn city view, with a coarse signature
+      that survives GPU/driver differences (`test/baselines/spawn-city.png`).
 - [ ] Deterministic Rapier sim scenarios (suspension, steering, crowd) in Node.
-- [ ] Perceptual screenshot baselines for fixed poses.
 - [ ] Coverage target: 60 % of `core/`, `sim/`, `world/` logic (not render).
 
 **Exit:** a rendering regression or perf regression fails CI without a human.

@@ -20,16 +20,27 @@
 // Exit code is 0 only when the app boots cleanly and the self-test passes.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { PNG } from 'pngjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VITE_BIN = path.join(ROOT, 'node_modules/vite/bin/vite.js');
 const PORT = Number(process.env.SMOKE_PORT || 4300 + Math.floor(Math.random() * 500));
 const BASE = process.env.SMOKE_URL || `http://127.0.0.1:${PORT}`;
 const ARTIFACTS = path.join(ROOT, 'test/artifacts');
+const BASELINE_DIR = path.join(ROOT, 'test/baselines');
+const BASELINE = path.join(BASELINE_DIR, 'spawn-city.png');
+const UPDATE_BASELINE = process.env.SMOKE_UPDATE_BASELINE === '1';
+// Structural comparison: average colour over a coarse grid. This survives renderer/AA/shadow
+// differences between macOS and CI's SwiftShader while still failing when geometry, materials
+// or lighting change enough to matter.
+const SIG_COLS = 32;
+const SIG_ROWS = 18;
+const SIG_MEAN_MAX = Number(process.env.SMOKE_SIG_MEAN_MAX || 6);
+const SIG_BLOCK_MAX = Number(process.env.SMOKE_SIG_BLOCK_MAX || 64);
 const BOOT_TIMEOUT_MS = Number(process.env.SMOKE_BOOT_TIMEOUT || 180_000);
 const SELFTEST_TIMEOUT_MS = Number(process.env.SMOKE_SELFTEST_TIMEOUT || 90_000);
 const SELFTEST_ATTEMPTS = Number(process.env.SMOKE_SELFTEST_ATTEMPTS || 3);
@@ -57,6 +68,83 @@ function run(cmd, args, opts = {}) {
     child.on('error', reject);
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}`))));
   });
+}
+
+/**
+ * Freeze the render loop and capture a deterministic city view: dynamic actors and the HUD are
+ * hidden, the camera is placed from the spawn pose, and the composer is rendered once.
+ * @param {import('playwright-core').Page} page
+ * @param {string} outPath
+ * @returns {Promise<Buffer>} PNG bytes.
+ */
+async function captureStaticView(page, outPath) {
+  await page.evaluate(() => {
+    const g = window.__game;
+    g.renderer.setAnimationLoop(null);
+    for (const v of g.vehicles) v.group.visible = false;
+    for (const p of g.peds.list) p.group.visible = false;
+    if (g.tram?.group) g.tram.group.visible = false;
+    for (const n of Object.values(g.missions?.npcs || {})) n.group.visible = false;
+    for (const l of g.missions?.loot || []) if (l.group) l.group.visible = false;
+    if (g.missions?.hqMarker) g.missions.hqMarker.visible = false;
+    if (g.missions?.zone) g.missions.zone.visible = false;
+    g.founder.group.visible = false;
+    const hud = document.getElementById('hud');
+    if (hud) hud.style.display = 'none';
+    const s = g.spawn;
+    const y = g.groundY(s.x, s.z) ?? 8;
+    g.camera.position.set(s.x - s.fx * 6, y + 2.2, s.z - s.fz * 6);
+    g.camera.lookAt(s.x + s.fx * 25, y + 1.4, s.z + s.fz * 25);
+    g.camera.updateMatrixWorld();
+    g.composer.render();
+  });
+  await page.waitForTimeout(250);
+  return page.screenshot({ path: outPath });
+}
+
+/** Average RGB per coarse block; stable across GPU/driver differences. */
+function blockSignature(png) {
+  const sig = new Float64Array(SIG_COLS * SIG_ROWS * 3);
+  const bw = png.width / SIG_COLS;
+  const bh = png.height / SIG_ROWS;
+  for (let by = 0; by < SIG_ROWS; by++) {
+    for (let bx = 0; bx < SIG_COLS; bx++) {
+      const x0 = Math.floor(bx * bw);
+      const x1 = Math.floor((bx + 1) * bw);
+      const y0 = Math.floor(by * bh);
+      const y1 = Math.floor((by + 1) * bh);
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let y = y0; y < y1; y += 2) {
+        for (let x = x0; x < x1; x += 2) {
+          const i = (y * png.width + x) * 4;
+          r += png.data[i];
+          g += png.data[i + 1];
+          b += png.data[i + 2];
+          n++;
+        }
+      }
+      const o = (by * SIG_COLS + bx) * 3;
+      sig[o] = r / n;
+      sig[o + 1] = g / n;
+      sig[o + 2] = b / n;
+    }
+  }
+  return sig;
+}
+
+/** Mean and worst block difference between two signatures, in 0-255 colour units. */
+function signatureDelta(a, b) {
+  let sum = 0;
+  let max = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i] - b[i]);
+    sum += d;
+    if (d > max) max = d;
+  }
+  return { mean: sum / a.length, max };
 }
 
 /** Poll an HTTP endpoint until it answers, or the child server exits first. */
@@ -188,6 +276,35 @@ async function main() {
     }
 
     await page.screenshot({ path: path.join(ARTIFACTS, 'smoke.png') });
+
+    // Structural screenshot baseline: a fixed, actor-free city view.
+    const staticPath = path.join(ARTIFACTS, 'baseline.png');
+    const shot = await captureStaticView(page, staticPath);
+    const actualPng = PNG.sync.read(shot);
+    if (UPDATE_BASELINE) {
+      mkdirSync(BASELINE_DIR, { recursive: true });
+      copyFileSync(staticPath, BASELINE);
+      log(`baseline updated: ${path.relative(ROOT, BASELINE)}`);
+    } else if (!existsSync(BASELINE)) {
+      throw new Error(`no screenshot baseline; run SMOKE_UPDATE_BASELINE=1 npm run smoke`);
+    } else {
+      const basePng = PNG.sync.read(readFileSync(BASELINE));
+      if (basePng.width !== actualPng.width || basePng.height !== actualPng.height) {
+        throw new Error(
+          `screenshot size changed: ${basePng.width}x${basePng.height} -> ${actualPng.width}x${actualPng.height}`,
+        );
+      }
+      const delta = signatureDelta(blockSignature(basePng), blockSignature(actualPng));
+      log(
+        `static view delta: mean ${delta.mean.toFixed(2)} (max ${SIG_MEAN_MAX}), worst block ${delta.max.toFixed(1)} (max ${SIG_BLOCK_MAX})`,
+      );
+      if (delta.mean > SIG_MEAN_MAX || delta.max > SIG_BLOCK_MAX) {
+        throw new Error(
+          `static city view drifted beyond tolerance (artifacts/baseline.png); ` +
+            `if intended, run SMOKE_UPDATE_BASELINE=1 npm run smoke and review the image`,
+        );
+      }
+    }
 
     // Chrome occasionally emits an empty console entry; only real text is a failure.
     const realConsoleErrors = consoleErrors.filter((t) => typeof t === 'string' && t.trim());
