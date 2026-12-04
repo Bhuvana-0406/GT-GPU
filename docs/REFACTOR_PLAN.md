@@ -249,7 +249,7 @@ asset textures 38).
 - [x] `docs/GITHUB_SETUP.md`: repository, branch protection, labels, backlog, security.
 - [ ] Create the GitHub repository and enable branch protection (owner action).
 - [ ] Preview/production deploys; tagged release.
-- [ ] `good-first-issue` backlog from the roadmap; discussion/issue templates.
+- [ ] `good first issue` backlog from the roadmap; discussion/issue templates.
 - [ ] Publish the asset guide (catalog entry + HF upload, license + source URL required).
 
 **Exit:** an external contributor merges a gameplay or art PR using only public docs.

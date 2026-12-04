@@ -4,6 +4,10 @@ Self-contained work that does not require reading the whole engine. Each item na
 files, the acceptance check, and roughly how big it is. If you take one, say so in an issue so
 nobody duplicates it.
 
+Tracking issues: #1 music credits, #2 debug global, #3 boot-budget docs, #4 crowd
+tests, #5 vehicle tests, #6 missions state machine, #7 pedestrian view, #8 asset tiers,
+#9 controls and reduced motion, #10 production hosting.
+
 Read [CONTRIBUTING.md](../CONTRIBUTING.md) first; every change must pass `npm run verify` and,
 for `src/` work, `npm run smoke`.
 

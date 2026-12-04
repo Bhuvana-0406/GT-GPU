@@ -27,7 +27,7 @@ Short and honest. The detailed refactor sequencing lives in
 ## Later — community growth
 
 - Preview deploy per pull request; production deploy from `main`.
-- `good-first-issue` backlog for gameplay, art and performance.
+- `good first issue` backlog for gameplay, art and performance.
 - Asset contributions through the catalog + Hugging Face workflow.
 - Accessibility: remappable keys, reduced motion, text scaling.
 
