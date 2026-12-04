@@ -6,7 +6,7 @@ import { CURB, WALK_W } from './dims.js';
 import { cornerKerbs, cornerFills } from './corners.js';
 
 export { CURB, WALK_W };
-const DRIVABLE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
+export const DRIVABLE = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link']);
 const LANE_W = 3.3;
 export const MAX_GRADE = 0.28;
 /** Smallest junction-curve radius traffic is given where the box allows (m): a car's steering lock is ~5 m. */
