@@ -35,15 +35,16 @@ export function makeContactShadow(w, l) {
 }
 export function releaseContactShadow(a) { anchors.delete(a); }
 function shown(o) { let p = o; for (; p.parent; p = p.parent) if (!p.visible) return false; return !!p.isScene; }
+const POOL = 256;
 export function syncContactShadows(scene, center, radius = 120) {
   if (!pool) {
-    pool = new THREE.InstancedMesh(geo, blobMaterial(), 256);
+    pool = new THREE.InstancedMesh(geo, blobMaterial(), POOL);
     pool.frustumCulled = false; pool.renderOrder = 1; pool.userData.contactShadow = true;
     scene.add(pool);
   }
   let n = 0;
   for (const a of anchors) {
-    if (n >= 256) break;
+    if (n >= POOL) break;
     if (!shown(a)) continue;
     a.updateWorldMatrix(true, false);
     const e = a.matrixWorld.elements;

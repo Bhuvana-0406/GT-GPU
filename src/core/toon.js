@@ -13,7 +13,7 @@ export const TOON = {
   uFocus: { value: new THREE.Vector3() },
 };
 
-// Screen-door fade for narrow occluders between the camera and the player (trees, poles, cars): ~25% opacity look.
+// Occluder fade for narrow occluders between the camera and the player (trees, poles, cars).
 // Whole-object occluder hide (L8). The decision is per object (or per instance), from its centre 1 m above its origin:
 // an occluder well inside the camera->player cylinder is fully hidden, one at the edge of it dithers out (ordered 4x4
 // Bayer) so it doesn't pop, and a fading object drops its backfaces. The old per-fragment 25 % screen door punched
@@ -68,7 +68,8 @@ void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geomet
 
 /**
  * Patch a Lambert material with the toon ramp.
- * opts.key: cache key suffix; opts.rim: rim light; opts.hooks: {uniforms, fragPars, afterColor, beforeOutput, vertPars, vertBegin, emissive}
+ * opts.key: cache key suffix; opts.rim: rim light; opts.onShader: post-patch hook;
+ * opts.hooks: {uniforms, fragPars, afterColor, emissive, beforeOutput, tail, vertPars, vertBegin, vertWorld}
  */
 export function toonify(mat, opts = {}) {
   const key = 'toon:' + (opts.key || 'base') + (opts.rim ? ':rim' : '');
@@ -78,7 +79,6 @@ export function toonify(mat, opts = {}) {
   mat.onBeforeCompile = (shader) => {
     for (const k in TOON) shader.uniforms[k] = TOON[k];
     if (h.uniforms) Object.assign(shader.uniforms, h.uniforms);
-    shader.uniforms.uCamPos = TOON.uCamPos; shader.uniforms.uFocus = TOON.uFocus;
     let fs = shader.fragmentShader;
     fs = fs.replace('#include <lights_lambert_pars_fragment>', `
 varying vec3 vViewPosition;

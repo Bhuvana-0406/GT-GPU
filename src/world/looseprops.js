@@ -26,7 +26,7 @@ const KERB_PAD = 0.25; // a knocked prop's centre stays this far behind the carr
 const UP = new THREE.Vector3(0, 1, 0);
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _ax = new THREE.Vector3();
 
-export function makeLooseProps({ net, groundY, phys, grid, place, onEvent }) {
+export function makeLooseProps({ net, groundY, phys, grid, place }) {
   const active = new Set();
   const stats = { nudge: 0, tip: 0, kick: 0, car: 0, kerbStops: 0, byPed: 0, byFounder: 0, log: [] };
   const note = (who, it, u, down) => { if (who !== 'ped' && stats.log.length < 8) stats.log.push(`${who}:${it.kind}:${u.toFixed(1)}:${down ? 'down' : 'up'}`); };
@@ -95,7 +95,6 @@ export function makeLooseProps({ net, groundY, phys, grid, place, onEvent }) {
     }
     if (who === 'ped') stats.byPed++; else stats.byFounder++;
     note(who, it, u, s.down);
-    onEvent && onEvent(who, it, u, s.down);
     wake(it);
   }
 
@@ -112,7 +111,6 @@ export function makeLooseProps({ net, groundY, phys, grid, place, onEvent }) {
     s.sv = (Math.random() - 0.5) * 8; s.cool = 0.5;
     stats.car++;
     note('car', it, sp, true);
-    onEvent && onEvent('car', it, sp, true);
     wake(it);
     return fresh;
   }
@@ -210,7 +208,7 @@ export function makeLooseProps({ net, groundY, phys, grid, place, onEvent }) {
     place(it);
   }
 
-  return { step, carHit, tidy, moveTo, stats, active, SPEC };
+  return { step, carHit, tidy, moveTo, stats };
 }
 
 // Test mode (?test=1) setup keys, placement only. Each logs a LOOSE line at once (which prop, where everyone stands);

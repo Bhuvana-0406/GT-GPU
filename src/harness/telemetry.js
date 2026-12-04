@@ -7,6 +7,8 @@ import { phys, groundY, rayToi, G } from '../core/physics.js';
 import { pedRegionAt } from '../world/pednav.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
+// Percentile of arr at fraction f, rounded; null when empty.
+const q = (arr, f) => { if (!arr.length) return null; const s = arr.slice().sort((x, y) => x - y); return r2(s[Math.min(s.length - 1, Math.floor(s.length * f))]); };
 
 // Gap between two cars' footprint rectangles (m): the smallest corner-to-edge distance either way, 0 when they
 // overlap (a corner inside the other rectangle)
@@ -381,7 +383,6 @@ export class Telemetry {
       turnDev: { L: a.turn.L, R: a.turn.R, S: a.turn.S },
       // right turns, moving samples: offset outside the path (m, + = left = wide) and |yaw| against it (deg)
       rTurn: (() => {
-        const q = (arr, f) => { if (!arr.length) return null; const s = arr.slice().sort((x, y) => x - y); return r2(s[Math.min(s.length - 1, Math.floor(s.length * f))]); };
         const d = a.turn.rDev, y = a.turn.rYaw;
         return { n: d.length, devP50: q(d, 0.5), devP95: q(d, 0.95), devMax: q(d, 1), wide08: d.filter((x) => x > 0.8).length, wide12: d.filter((x) => x > 1.2).length, inP05: q(d, 0.05), yawP50: q(y, 0.5), yawP95: q(y, 0.95), yawMax: q(y, 1), yaw20: y.filter((x) => x > 20).length, log: a.turn.rWideLog };
       })(),
@@ -395,7 +396,6 @@ export class Telemetry {
       // per junction pass, by turn: the most it ran left of its lane line (m) and its largest |yaw| to the lane (deg)
       // from the box edge to 8 m into the street it entered
       exit: Object.fromEntries(['R', 'L', 'S'].map((k) => {
-        const q = (arr, f) => { if (!arr.length) return null; const s = arr.slice().sort((x, y) => x - y); return r2(s[Math.min(s.length - 1, Math.floor(s.length * f))]); };
         const E = a.turn.exit[k];
         return [k, { n: E.dev.length, devP50: q(E.dev, 0.5), devP95: q(E.dev, 0.95), devMax: q(E.dev, 1), over1: E.dev.filter((x) => x > 1).length, yawP50: q(E.yaw, 0.5), yawP95: q(E.yaw, 0.95), yawMax: q(E.yaw, 1), dev: E.dev.map(r2), yaw: E.yaw.map(Math.round) }];
       })),

@@ -92,7 +92,7 @@ export function installFrontageKeys(game, input) {
       for (const l of audit.lines) console.error('FRONT ' + l);
     }
     if (code === 'Slash') {
-      const spots = SPOTS.length ? SPOTS : (audit || (audit = frontageAudit(game))).worst.slice(0, 6).map((w) => [w.x, w.z, w.nx, w.nz, 'worst']);
+      const spots = SPOTS;
       k = (k + 1) % spots.length;
       const [x, z, nx, nz, name, along = -2] = spots[k];
       // stand on the sidewalk 4.5 m out (2 m along by default), looking back at the wall at an angle

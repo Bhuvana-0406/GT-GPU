@@ -335,7 +335,7 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
       if (!okSpot(dx, dz) || !clearOf(dx, dz, 0.35) || !fits('bike', x, z, fx, fz)) return false;
       spots.push({ x, z, dx, dz });
     }
-    const empty = Math.floor(hash01(seed) * 8); // 0..4: that dock is empty; otherwise a full station
+    const empty = Math.floor(hash01(seed) * 8); // that dock is empty (5-7 of 8: none, a full station)
     spots.forEach((q, k) => {
       const d = place('dock', q.dx, q.dz, yaw, SHARE, { fixed: true, out: { x: -rx, z: -rz } }); // out: toward the street
       if (k !== empty) { const bk = place('bike', q.x, q.z, yaw, SHARE, { share: true }); bk.dockRef = d; d.occupied = true; }

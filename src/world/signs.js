@@ -78,7 +78,7 @@ async function loadFonts() {
     try {
       const f = new FontFace(fam, 'url(' + file + ')', desc);
       document.fonts.add(await f.load());
-    } catch (e) { /* fall back to the system face */ }
+    } catch { /* fall back to the system face */ }
   }));
 }
 
@@ -273,7 +273,7 @@ const rounded = (w, h, r, seg = 3) => {
 };
 const circle = (r, seg = 20) => Array.from({ length: seg }, (_, k) => { const a = (k / seg) * Math.PI * 2 - Math.PI / 2; return [Math.cos(a) * r, Math.sin(a) * r]; });
 
-// The cold-load opening view: the founder on 2nd Street's sidewalk looking up the street (mirrors src/main.js: the
+// The cold-load opening view: the founder on 2nd Street's sidewalk looking up the street (mirrors src/boot/game.js: the
 // street nearest (8, -84), 20 m along it, the kerb side; the chase camera 4.4 m behind, ~3.7 m above the street).
 export function openingView(net) {
   const n = net.nearestEdge(8, -84, 60);
@@ -419,7 +419,7 @@ function declutter(signs) {
 
 /** The sign layer: atlas + one merged mesh, rebuilt by build(near) with the signs around the player. */
 export async function makeSignLayer(scene, signs = []) {
-  const dropped = declutter(signs);
+  declutter(signs);
   const atlas = await makeSignAtlas();
   const mat = toonMat({ map: atlas.tex, emissiveMap: atlas.tex, emissive: 0xffffff, vertexColors: true }, {
     key: 'signs2',
@@ -490,5 +490,5 @@ export async function makeSignLayer(scene, signs = []) {
     mesh.geometry.dispose();
     mesh.geometry = sg.geometry();
   }
-  return { mesh, build, atlas, dropped };
+  return { build };
 }

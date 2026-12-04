@@ -21,7 +21,7 @@ export class Peds {
     this.deck = new TypeDeck(PED_TYPES);
     // WALK sidewalks support soles. Not PLAYER or PED: contact between people is soft (see crowd), so nobody stops dead against anybody.
     this.filter = groups(ALL, G.STATIC | G.WALK | G.BOUNDARY | G.CAR | G.PROP);
-    // first recycle pass after 0.4 s: on the first frame the centre passed in is still the world origin (main.js
+    // first recycle pass after 0.4 s: on the first frame the centre passed in is still the world origin (loop.js
     // sets the focus after drawing), so people were recycled into a ring round (0, 0), 150-170 m from the spawn,
     // each reskinned; a self-test landing before the next frame measured those new bodies (ped_sole -8.4 m and
     // -2.9 m at (-47, 64) and (74, 46), both in that ring)
@@ -74,7 +74,7 @@ export class Peds {
         const p = await Ped.create(this.g.scene, types[i], sp.e, sp.s, dir);
         if (hero && i % 3 === 2) { p.loiter = true; const a = this.graph.sample(sp.e, sp.s, {}); p.yaw = Math.atan2(center.x - a.x, center.z - a.z) + (Math.random() - 0.5); }
         if (!p.loiter) { const a = this.graph.sample(sp.e, sp.s, {}), b = this.graph.sample(sp.e, sp.s + dir, {}); p.yaw = Math.atan2(b.x - a.x, b.z - a.z); }
-        this.list.push(p); if (window.__pedlog) console.log('ped', i, (performance.now() | 0));
+        this.list.push(p);
       } catch (err) { console.warn('ped load', err); }
     }
   }
@@ -94,7 +94,7 @@ export class Peds {
         const k = i % LOITER_IDLES.length;
         const p = await Ped.create(this.g.scene, types[k], null, 0, 1);
         // Ped.create put the body in the scene unplaced (at the world origin), and the loiter idle may still be
-        // downloading: with the game already running (main.js streams the crowd in) they would stand at (0, 0) for
+        // downloading: with the game already running (loop.js streams the crowd in) they would stand at (0, 0) for
         // those frames, so they stay hidden until they stand on their spot (Peds.render moves the group there)
         p.group.visible = false;
         await p.avatar.setIdle(LOITER_IDLES[k]);
@@ -170,8 +170,7 @@ export class Peds {
     if (!nav) return;
     const now = performance.now() / 1000, st = this.navStats();
     this.center = center;
-    if (TEST_MODE) this.audit(now, nav); // also with MESH_CROWD off: the FootGraph baseline
-    if (!MESH_CROWD) return;
+    if (TEST_MODE) this.audit(now, nav); // measures the FootGraph baseline too
     let job = null, pri = 9;
     for (const p of this.list) {
       if (!p.group.visible || p.reacting || p.loiter || now < (p.planAt || 0)) continue;
@@ -465,7 +464,7 @@ export class Peds {
       const bendK = v.speed > 0 ? v.body.angvel().y / sp : 0;
       for (const ped of people) {
         const q = ped.cur || ped.pos;
-        if (ped.reacting || !ped.group.visible || ped.cannotReact) continue;
+        if (ped.reacting || !ped.group.visible) continue;
         const rx = q.x - p.x, rz = q.z - p.z;
         if (Math.abs(rx) > 14 || Math.abs(rz) > 14 || Math.abs(q.y - p.y) > 2) continue;
         const lon = rx * fx + rz * fz, lat = rx * -fz + rz * fx;
@@ -530,7 +529,7 @@ export class Peds {
         if (sp) {
           p.edge = sp.e; p.s = sp.s;
           // with the mesh loaded: the walk-graph spot snapped onto the mesh, and a mesh walk from there next
-          const nav = MESH_CROWD && this.g.pedNav, q = nav && this.graph.sample(sp.e, sp.s, {}), at = nav && snapToPedMesh(nav, q.x, q.z, 3);
+          const nav = this.g.pedNav, q = nav && this.graph.sample(sp.e, sp.s, {}), at = nav && snapToPedMesh(nav, q.x, q.z, 3);
           p.place(at || undefined);
           if (at && !p.loiter) { p.waitPlan = true; p.planAt = 0; }
           this.reskin(p, center);

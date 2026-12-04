@@ -172,10 +172,9 @@ const pedT0 = performance.now();
 game.peds = new Peds(game, new FootGraph(pathsData, net), 22);
 const loiterSpots = []; // storefront groups on both sidewalks ahead of spawn (pairs face each other)
 {
-  const at = (a, lat) => ({ x: spawn.x + spawn.fx * a + spawn.rx * lat, z: spawn.z + spawn.fz * a + spawn.rz * lat });
   const far = -acrossStreet(spawn.half, ZONE.walk, ZONE.walk); // the far side's walk line
   for (const [a, lat, face] of [[21, 1.4, 1], [22.2, 1.0, -1], [33, 1.3, 0], [12, far, 1], [13.1, far - 0.4, -1], [27, far, 0]]) {
-    const p = at(a, lat);
+    const p = along(a, lat);
     const yaw = face === 0 ? Math.atan2(-spawn.rx * Math.sign(lat), -spawn.rz * Math.sign(lat)) : Math.atan2(spawn.fx * face, spawn.fz * face);
     loiterSpots.push({ ...p, yaw });
   }

@@ -39,6 +39,7 @@ export function createSky(scene) {
       }`,
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(2000, 32, 16), skyMat);
+  const NIGHT_DIR = new THREE.Vector3(0.3, 0.8, 0.4).normalize();
   dome.frustumCulled = false;
   dome.renderOrder = -10;
   scene.add(dome);
@@ -88,7 +89,7 @@ export function createSky(scene) {
   apply(0);
 
   return {
-    sun, hemi, dome, sunDir, state,
+    sunDir, state,
     toggleNight() { state.target = state.target > 0.5 ? 0 : 1; },
     update(dt, focus) {
       if (state.night !== state.target) {
@@ -96,7 +97,7 @@ export function createSky(scene) {
         apply(state.night);
       }
       dome.position.copy(focus);
-      const lightDir = state.night > 0.5 ? new THREE.Vector3(0.3, 0.8, 0.4).normalize() : sunDir;
+      const lightDir = state.night > 0.5 ? NIGHT_DIR : sunDir;
       sun.position.set(focus.x + lightDir.x * 200, focus.y + lightDir.y * 200, focus.z + lightDir.z * 200);
       sun.target.position.copy(focus);
       skyMat.uniforms.uSunDir.value.copy(sunDir);

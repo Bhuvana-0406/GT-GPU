@@ -43,7 +43,7 @@ export class Missions {
     const gp = this.along(21, -acrossStreet(s.half, ZONE.walk, ZONE.walk));
     this.dockGPU = await Loot.create(g.scene, gp.x, gp.z);
     this.loot.push(this.dockGPU);
-    // HQ garage: down the spawn street, then a few blocks (≈260 m)
+    // HQ garage: down the spawn street (≈120 m to the target, then snapped to the nearest street)
     this.hq = this.pickHQ();
     this.hqMarker = this.makeZone(this.hq, 0xB6F03C);
     // Keep the crew on the HQ's own sidewalk: move along the street tangent, never across it.
@@ -59,7 +59,7 @@ export class Missions {
 
   pickHQ() {
     const net = this.g.net;
-    // a kerbside spot ~250 m from spawn along the street network
+    // a kerbside spot ~120 m from spawn along the street network
     const s = this.spawn;
     const want = { x: s.x - s.fx * 120, z: s.z - s.fz * 120 };
     const n = net.nearestEdge(want.x, want.z, 120) || net.nearestEdge(s.x, s.z, 50);
@@ -86,7 +86,7 @@ export class Missions {
   stageName() { return STAGES[Math.min(this.stage, 3)]; }
 
   setStep(id) {
-    this.step = id; this.stepT = 0;
+    this.step = id;
     const g = this.g;
     for (const n of Object.values(this.npcs)) n.marker.visible = false;
     if (this.zone && this.zone !== this.hqMarker) { g.scene.remove(this.zone); this.zone = null; }
@@ -250,7 +250,6 @@ export class Missions {
   update(dt) {
     const g = this.g, f = g.founder.cur;
     const here = g.player.car ? g.player.car.curP : f;
-    this.stepT += dt;
     if (this.ramCool > 0) this.ramCool -= dt;
     for (const n of Object.values(this.npcs)) n.update(dt, f, this.dialog && this.dialog.npc === n);
     for (const l of this.loot) l.update(dt);
@@ -351,7 +350,9 @@ export class Missions {
         this.addCash(80000, 'Demo Day hype: $80,000');
         this.crew.push('Blaze'); g.heat.drainMul = 1.6;
         g.events.emit('toast', 'BLAZE JOINED THE CREW', 'Heat now drains faster');
-        this.npcs.hype.group.visible = true; this.npcs.hype.group.position.set(this.hq.x - 3, this.npcs.hype.group.position.y, this.hq.z + 4);
+        // back on the HQ's sidewalk, along the street tangent (never across it: see Missions.init)
+        this.npcs.hype.group.visible = true;
+        this.npcs.hype.group.position.set(this.hq.x + this.hq.dx * -3, this.npcs.hype.group.position.y, this.hq.z + this.hq.dz * -3);
         this.advanceStage(); // Demo Day closes the Series A (the IPO is the next stage up, at the rack delivery)
         this.setStep('talkRecruiter');
       } else if (this.demoT <= 0) {

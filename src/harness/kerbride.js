@@ -8,13 +8,11 @@ import { input } from '../core/input.js';
 import { groundY, rayToi, G } from '../core/physics.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
-const DIRS = null; // null: every run (a subset while debugging one kind of approach)
 
 export class KerbRide {
   constructor(game) { this.g = game; this.on = false; }
 
-  // only: optional subset of kinds; quick: fewer runs
-  start(only = null) {
+  start() {
     const g = this.g, net = g.net;
     const n = net.nearestEdge(130, 38, 40);
     this.edge = n.e;
@@ -24,7 +22,7 @@ export class KerbRide {
     this.dirSign = dirSign;
     const runs = [];
     const SPEC = { bike: [8.5, 3.2], escooter: [7.2, 3.0], kick: [4.8, 3.0] };
-    for (const kind of only || ['bike', 'escooter', 'kick']) {
+    for (const kind of ['bike', 'escooter', 'kick']) {
       const [max, walk] = SPEC[kind];
       for (const v of [...new Set([2.5, 5, max].filter((x) => x <= max))]) for (const ang of [90, 60, 45, 30, 20]) runs.push({ kind, dir: 'up', v, ang });
       for (const v of [1.5, walk]) for (const ang of [90, 45, 30, 20]) runs.push({ kind, dir: 'down', v, ang });
@@ -33,7 +31,7 @@ export class KerbRide {
     runs.push({ kind: 'bike', dir: 'car', v: 8.5, ang: 0 }, { kind: 'escooter', dir: 'car', v: 7.2, ang: 0 }, { kind: 'bike', dir: 'car', v: 4, ang: 0 });
     runs.push({ kind: 'bike', dir: 'post', v: 8.5, ang: 90 }, { kind: 'escooter', dir: 'post', v: 7.2, ang: 90 }, { kind: 'kick', dir: 'post', v: 4.8, ang: 90 });
     runs.push({ kind: 'bike', dir: 'wall', v: 3.2, ang: 90 }, { kind: 'kick', dir: 'wall', v: 3.0, ang: 90 });
-    this.runs = DIRS ? runs.filter((r) => DIRS.includes(r.dir)) : runs; this.i = -1; this.res = []; this.s = 30; this.on = true; this.cur = null;
+    this.runs = runs; this.i = -1; this.res = []; this.s = 30; this.on = true; this.cur = null;
     this.t0 = performance.now();
     console.error(`KERBRIDE start ${this.runs.length} runs on ${n.e.name || 'edge ' + n.e.id}`);
     this.next();

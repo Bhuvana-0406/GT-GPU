@@ -72,8 +72,8 @@ function cluster(geo, cell) {
   return out.toNonIndexed();
 }
 
-// Exported so a test page can re-bake one kind at another budget/cell and swap it onto the live InstancedMesh.
-export async function bake(kind, kitGeo, { budget = MODELS[kind][1], cell = MODELS[kind][2], step = MODELS[kind][3] } = {}) {
+// Re-bake one kind at another budget/cell, so bakeStreetFurniture can coarsen a model that misses its budget.
+async function bake(kind, kitGeo, { budget = MODELS[kind][1], cell = MODELS[kind][2], step = MODELS[kind][3] } = {}) {
   const name = MODELS[kind][0], gltf = await loadGLTF(`usdcraft-props/${name}.glb`);
   gltf.scene.updateMatrixWorld(true);
   const parts = [];

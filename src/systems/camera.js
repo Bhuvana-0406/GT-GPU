@@ -6,7 +6,7 @@ import { TUNE } from '../core/config.js';
 import { input } from '../core/input.js';
 import { clamp, damp, angDiff } from '../utils/math.js';
 
-const _pivot = new THREE.Vector3(), _dir = new THREE.Vector3(), _want = new THREE.Vector3(), _look = new THREE.Vector3();
+const _pivot = new THREE.Vector3(), _dir = new THREE.Vector3(), _want = new THREE.Vector3(), _look = new THREE.Vector3(), _fwd = new THREE.Vector3();
 const CAST_FILTER = groups(ALL, G.STATIC | G.CAR);
 
 export class CameraRig {
@@ -14,9 +14,9 @@ export class CameraRig {
     this.cam = camera;
     this.yaw = 0; this.pitch = 0.12;
     this.dist = TUNE.camDist; this.curDist = TUNE.camDist;
-    this.mode = 'foot'; this.driveCam = 0;
+    this.driveCam = 0;
     this.shakeT = 0; this.shakeAmp = 0;
-    this.pos = new THREE.Vector3(); this.lookAt = new THREE.Vector3();
+    this.pos = new THREE.Vector3();
     this.ball = null; this.fov = 62; this.inited = false;
   }
   // positive movementX turns the view right (yaw decreases with our forward = (sin, cos) convention)
@@ -98,7 +98,7 @@ export class CameraRig {
     if (ctx.mode === 'drive') this.pos.lerp(_want, 1 - Math.exp(-14 * dt)); else this.pos.copy(_want);
     if (this.pos.distanceTo(_want) > 6) this.pos.copy(_want);
     _look.copy(_pivot);
-    if (ctx.mode === 'drive') _look.addScaledVector(new THREE.Vector3(Math.sin(ctx.heading), 0, Math.cos(ctx.heading)), 3);
+    if (ctx.mode === 'drive') _look.addScaledVector(_fwd.set(Math.sin(ctx.heading), 0, Math.cos(ctx.heading)), 3);
     this.cam.position.copy(this.pos);
     if (this.shakeT > 0) {
       this.shakeT -= dt;

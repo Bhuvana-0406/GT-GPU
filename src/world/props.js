@@ -182,7 +182,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         if (!median && okSpot(curbX, curbZ)) {
           if (k % 4 === 0) P.lamp.push({ x: curbX, z: curbZ, yaw: faceRoad, s: 1 });
           else if (k % 4 === 2) {
-            let type = h < 0.38 ? 'tree' : h < 0.5 ? 'hydrant' : h < 0.62 ? 'bikerack' : h < 0.73 ? 'newsA' : h < 0.76 ? 'mailbox' : h < 0.76 ? 'newsB' : h < 0.81 ? 'newsC' : h < 0.86 ? 'cart' : h < 0.875 ? 'vent' : h < 0.9 ? 'cone' : h < 0.95 ? 'shelter' : 'palm';
+            let type = h < 0.38 ? 'tree' : h < 0.5 ? 'hydrant' : h < 0.62 ? 'bikerack' : h < 0.73 ? 'newsA' : h < 0.76 ? 'mailbox' : h < 0.81 ? 'newsC' : h < 0.86 ? 'cart' : h < 0.875 ? 'vent' : h < 0.9 ? 'cone' : h < 0.95 ? 'shelter' : 'palm';
             if ((type === 'tree' || type === 'palm') && avoided(curbX, curbZ)) type = h < 0.2 ? 'newsA' : 'bikerack';
             // Furniture with a front or a long axis sits square to the kerb: shelters, carts, news boxes and bike
             // racks run along the street (they used to take up to +-17 deg of random skew, and bike racks stood
@@ -329,7 +329,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     for (const it of list) if (it.y === undefined) it.y = groundY(it.x, it.z, 200) ?? 0;
     if (!kit[k] || !list.length || GREEN.has(k)) continue;
     const im = new THREE.InstancedMesh(pack.geos[k] || kit[k], mat, Math.min(MAX[k], list.length));
-    im.castShadow = ['lamp', 'tree', 'palm', 'shelter', 'signal', 'cart'].includes(k);
+    im.castShadow = ['lamp', 'shelter', 'signal', 'cart'].includes(k);
     im.receiveShadow = true;
     im.frustumCulled = false;
     im.count = 0;
@@ -364,7 +364,6 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   const knockGrid = new Map();
   const cellKey = (x, z) => Math.floor(x / 20) + ':' + Math.floor(z / 20);
   {
-    const R2 = phys.R;
     for (const k of KNOCK) for (const it of (P[k] || [])) {
       it.kind = k;
       const key = cellKey(it.x, it.z);
@@ -446,7 +445,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     im.setMatrixAt(it._ii, _m.compose(_p, _q, _s));
     dirty.add(im);
   };
-  const loose = makeLooseProps({ net, groundY, phys, grid: knockGrid, place, onEvent: null });
+  const loose = makeLooseProps({ net, groundY, phys, grid: knockGrid, place });
   // fixed step: people on foot (and riders) push light props; `people` = [{ p, vx, vz, who }]
   function pushCheck(dt, people) { loose.step(dt, people); }
   // render: upload the instance slots the step rewrote
@@ -529,5 +528,5 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     signLayer.build(near);
     visible.counts.signs = near.length;
   }
-  return { stream, meshes, P, signs, visible, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats, kit }; // kit: test-page pack-vs-kit comparisons
+  return { stream, P, signs, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats };
 }

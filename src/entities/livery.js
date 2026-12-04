@@ -125,7 +125,7 @@ export function liveryClasses(d, w, h, scheme = 'photo') {
       const small = keepSize[c] > 0 && len < keepSize[c] * scale;
       // (lamps and the roof bar's pads are red and blue inside black: kept)
       const mark = c === LIV.RED || c === LIV.BLUE;
-      const limit = to === LIV.WHITE || to === LIV.PAINT ? ENCLOSED : to === LIV.GLASS && !mark ? ENCLOSED : to === LIV.BLACK && !mark ? ENCLOSED_DARK : 0;
+      const limit = to === LIV.WHITE || to === LIV.PAINT || (to === LIV.GLASS && !mark) ? ENCLOSED : to === LIV.BLACK && !mark ? ENCLOSED_DARK : 0;
       const enclosed = painted && c !== LIV.GLASS && border[to] >= 0.85 * tot && len < limit * scale;
       if (small || enclosed) for (let q = 0; q < len; q++) cls[members[q]] = to;
     }

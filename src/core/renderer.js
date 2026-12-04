@@ -107,5 +107,5 @@ export function createRenderer() {
   }
   window.addEventListener('resize', resize);
   resize();
-  return { renderer, camera, scene, composer, bloom, outline, resize };
+  return { renderer, camera, scene, composer };
 }

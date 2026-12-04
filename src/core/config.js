@@ -1,8 +1,7 @@
 // Runtime configuration and backwards-compatible content exports.
 //
-// Content lives in src/content/; it is re-exported here so existing imports keep working while
-// those call sites migrate. This module has no browser side effects, so it can be imported by
-// Node tests.
+// Content lives in src/content/; it is re-exported here as the single configuration surface for
+// runtime code. This module has no browser side effects, so it can be imported by Node tests.
 export { PAL, VICTORIAN, DOWNTOWN, TOWER } from '../content/palette.js';
 export { TUNE } from '../content/tuning.js';
 

@@ -43,7 +43,7 @@ function loadSource() {
   return srcPromise;
 }
 
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion();
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 function wpos(o, out) { return o.getWorldPosition(out); }
 function wquat(o, out) { return o.getWorldQuaternion(out); }
 
@@ -59,9 +59,10 @@ function sideAxis(bones, l, r) { return wpos(bones[l], new THREE.Vector3()).sub(
 
 /**
  * Build retargeted clips for one Rocketbox avatar instance (its skeleton must be in bind pose).
- * Returns { clips: {name: AnimationClip}, speeds: {name: m/s}, headRest, ratio, toeRest, meshMin }.
+ * Returns { clips: {name: AnimationClip}, speeds: {name: m/s}, headRest, ratio, toeRest }.
  */
-export async function retargetFor(avatarRoot, names = ['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']) {
+export async function retargetFor(avatarRoot) {
+  const names = ['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop'];
   const src = await loadSource();
   const tb = {};
   avatarRoot.traverse((o) => { if (o.isBone || o.name.startsWith("Bip01")) tb[o.name] = o; });
@@ -88,7 +89,6 @@ export async function retargetFor(avatarRoot, names = ['Walk_Loop', 'Jog_Fwd_Loo
   const rootInv = new THREE.Matrix4().copy(avatarRoot.matrixWorld).invert();
   const headRest = wpos(tb.Bip01_Head, new THREE.Vector3()).applyMatrix4(rootInv).y;
   const toeRest = Math.min(wpos(tb.Bip01_L_Toe0, new THREE.Vector3()).applyMatrix4(rootInv).y, wpos(tb.Bip01_R_Toe0, new THREE.Vector3()).applyMatrix4(rootInv).y);
-  let meshMin = Infinity; avatarRoot.traverse((o) => { if (o.isSkinnedMesh) { o.geometry.computeBoundingBox(); meshMin = Math.min(meshMin, o.geometry.boundingBox.min.y); } });
   const tgtHip = wpos(tb.Bip01_Pelvis, new THREE.Vector3());
   const tgtFoot = wpos(tb.Bip01_L_Foot, new THREE.Vector3());
   const ratio = (tgtHip.y - tgtFoot.y) / Math.max(0.1, srcHipT.y - srcFootT.y);
@@ -113,7 +113,7 @@ export async function retargetFor(avatarRoot, names = ['Walk_Loop', 'Jog_Fwd_Loo
   const bipRest = bip.position.clone();
 
   const mapIndex = Object.fromEntries(MAP.map(([, t], k) => [t, k]));
-  const out = { clips: {}, speeds: {}, headRest, ratio, toeRest, meshMin };
+  const out = { clips: {}, speeds: {}, headRest, ratio, toeRest };
   for (const name of names) {
     const clip = src.clips[name];
     if (!clip) continue;

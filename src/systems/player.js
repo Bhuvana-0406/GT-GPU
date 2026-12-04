@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { input } from '../core/input.js';
 import { rayToi, G, groundY } from '../core/physics.js';
+import { camRelative } from '../utils/math.js';
 
 const _v = new THREE.Vector3();
 
@@ -43,10 +44,7 @@ export class PlayerControl {
       if (d < 0.6 || en.t > 0.85) { this.enterCar(en.car); this.entering = null; return null; }
       g.founder.yaw = Math.atan2(dx, dz); // face the door straight away: a direct walk, not a curve
       // walk toward the door in camera space
-      const yaw = g.rig.yaw;
-      const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
-      const wx = dx / d, wz = dz / d;
-      return { x: wx * rx + wz * rz, y: wx * fx + wz * fz };
+      return camRelative(dx, dz, g.rig.yaw);
     }
     if (g.ride && g.ride.approach) return g.ride.approachStep(dt); // walking up to a bike/scooter
     if (this.car) {
@@ -145,7 +143,5 @@ export class PlayerControl {
     this.stuckT = 0;
     this.g.events.emit('reset', car);
   }
-
-  get driving() { return !!this.car; }
 }
 

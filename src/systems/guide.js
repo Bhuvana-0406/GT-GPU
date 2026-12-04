@@ -16,6 +16,7 @@ import { findPedPath, pedRegionAt } from '../world/pednav.js';
 import { MinHeap } from '../utils/heap.js';
 
 const CELL = 25; // exploration grid (m)
+const cellKey = (ix, iz) => ix * 4096 + iz;
 const SEE_R = 40; // a cell counts as explored once you've been within this distance of its centre
 
 /** Points of edge e from distance s0 to s1 along it (either direction), endpoints included. */
@@ -201,14 +202,14 @@ export class Guide {
   // Playable cells: every 25 m cell a street or its sidewalks touch. Explored = cells seen / playable cells.
   buildExplore() {
     const net = this.g.net, cells = new Set();
-    const key = (x, z) => Math.floor(x / CELL) * 4096 + Math.floor(z / CELL);
+    const key = (x, z) => cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
     for (const e of net.edges) {
       for (let s = 0; s <= e.len; s += 6) {
         const p = net.sample(e, s, {});
         for (const off of [0, e.half + 2, -(e.half + 2)]) cells.add(key(p.x - p.dz * off, p.z + p.dx * off));
       }
     }
-    this.cells = cells; this.seen = new Set(); this.cellKey = key;
+    this.cells = cells; this.seen = new Set();
   }
 
   explored() { return this.cells.size ? this.seen.size / this.cells.size : 0; }
@@ -243,7 +244,7 @@ export class Guide {
   }
 
   setPath(p) {
-    this.path = p; this.ys = null;
+    this.path = p;
     if (!p) { this.routeLen = 0; return; }
     const cum = [0];
     for (let i = 1; i < p.length; i++) cum.push(cum[i - 1] + Math.hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z));
@@ -284,7 +285,7 @@ export class Guide {
     // exploration: cells within SEE_R of the player
     for (let ix = Math.floor((here.x - SEE_R) / CELL); ix <= Math.floor((here.x + SEE_R) / CELL); ix++)
       for (let iz = Math.floor((here.z - SEE_R) / CELL); iz <= Math.floor((here.z + SEE_R) / CELL); iz++) {
-        const k = ix * 4096 + iz;
+        const k = cellKey(ix, iz);
         if (this.seen.has(k) || !this.cells.has(k)) continue;
         if (Math.hypot((ix + 0.5) * CELL - here.x, (iz + 0.5) * CELL - here.z) < SEE_R) this.seen.add(k);
       }

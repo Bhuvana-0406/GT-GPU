@@ -168,6 +168,14 @@ export function dualInner(net) {
   return out;
 }
 
+// Point in triangle (inclusive of the edges): the three cross products agree in sign.
+const pointInTri = (x, z, a, b, c) => {
+  const d1 = (x - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (z - b[1]);
+  const d2 = (x - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (z - c[1]);
+  const d3 = (x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (z - a[1]);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+};
+
 /**
  * One sheet of median asphalt, not two: each pair's halves both emit quads over the same strip, from their own sample
  * stations, and lifted separately onto the terrain the two copies lay mm-cm apart and z-fought. Keeps every quad of
@@ -185,14 +193,8 @@ function dedupeMedian(quads) {
       }
     }
   }
-  const inTri = (x, z, a, b, c) => {
-    const d1 = (x - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (z - b[1]);
-    const d2 = (x - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (z - c[1]);
-    const d3 = (x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (z - a[1]);
-    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
-  };
   const covered = (x, z) => (grid.get(key(Math.floor(x / C), Math.floor(z / C))) || [])
-    .some((q) => inTri(x, z, q[0], q[1], q[2]) || inTri(x, z, q[0], q[2], q[3]));
+    .some((q) => pointInTri(x, z, q[0], q[1], q[2]) || pointInTri(x, z, q[0], q[2], q[3]));
   const out = [...own];
   for (const q of quads) {
     if (q.owner) continue;
@@ -248,12 +250,6 @@ export function inMedian(net, x, z) {
     }
     net._medianGrid = m;
   }
-  const inTri = (a, b, c) => {
-    const d1 = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
-    const d2 = (c[0] - b[0]) * (z - b[1]) - (c[1] - b[1]) * (x - b[0]);
-    const d3 = (a[0] - c[0]) * (z - c[1]) - (a[1] - c[1]) * (x - c[0]);
-    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
-  };
   const list = net._medianGrid.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8));
-  return !!list && list.some((q) => inTri(q[0], q[1], q[2]) || inTri(q[0], q[2], q[3]));
+  return !!list && list.some((q) => pointInTri(x, z, q[0], q[1], q[2]) || pointInTri(x, z, q[0], q[2], q[3]));
 }

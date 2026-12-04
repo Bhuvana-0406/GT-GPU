@@ -37,7 +37,7 @@ const { hash01 } = await import(path.join(ROOT, 'src/utils/math.js'));
 const net = new RoadNet(streets, footprintsFrom(buildings, hash01));
 const fg = new FootGraph(paths, net);
 
-export const RULES = { cell: 1, roadClear: 0.3, buildingPad: 0.3, crossHalf: 1.2, bandMax: 20, footNear: 3, minRegion: 300, maxRect: 24, medianClear: 1 };
+const RULES = { cell: 1, roadClear: 0.3, buildingPad: 0.3, crossHalf: 1.2, bandMax: 20, footNear: 3, minRegion: 300, maxRect: 24, medianClear: 1 };
 const R = RULES;
 // The median of a divided street (band.js medianStrips: the asphalt between its two halves' kerb lines) is part of
 // the carriageway corridor, not a pavement: no walking there outside a crossing corridor (medianClear).

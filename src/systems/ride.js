@@ -11,6 +11,7 @@ import { input } from '../core/input.js';
 import { rayToi, G, groundY } from '../core/physics.js';
 import { HitReaction } from '../entities/hitreaction.js';
 import { kerbStepMove, STEP } from '../sim/kerbstep.js';
+import { camRelative } from '../utils/math.js';
 
 // max/walkMax m/s (carriageway / sidewalk; Shift: sprintMax / walkBoost), accel/brake m/s^2, turnR: turn radius at
 // walking pace (m), seat: how far the rider's feet sit above the ground (saddle / deck), back: rider offset behind
@@ -51,9 +52,7 @@ export class Ride {
     // its collider stops the founder ~0.5 m short, so arriving is "close enough or out of time"
     if (d < 0.8 || a.t > 0.8) { this.approach = null; if (!it.ridden && d < 2.8) this.mount(it); return null; }
     f.yaw = Math.atan2(dx, dz);
-    const yaw = this.g.rig.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
-    const wx = dx / d, wz = dz / d;
-    return { x: wx * rx + wz * rz, y: wx * fx + wz * fz };
+    return camRelative(dx, dz, this.g.rig.yaw);
   }
 
   mount(it) {
@@ -187,7 +186,7 @@ export class Ride {
     if (!!f.kstep !== !!this.snapOff) { this.snapOff = !!f.kstep; this.snapOff ? f.kcc.disableSnapToGround() : f.kcc.enableSnapToGround(0.45); }
     // the bump of rolling up a kerb costs speed: onto the slab at no more than a brisk walking pace (the sidewalk
     // rule then eases it to walking pace)
-    if (f.kstep && !wasStep) { v = Math.sign(v) * Math.min(Math.abs(v), sp.walkBoost + 1); this.trip.kerbs = (this.trip.kerbs || 0) + 1; }
+    if (f.kstep && !wasStep) v = Math.sign(v) * Math.min(Math.abs(v), sp.walkBoost + 1);
     this.speed = v;
     if (ks) { _desired.x = ks.mx; _desired.y = ks.y; _desired.z = ks.mz; }
     else { f.vy = f.grounded ? -1 : f.vy - 9.81 * dt; _desired.x = fx * v * dt; _desired.y = f.vy * dt; _desired.z = fz * v * dt; }
@@ -198,7 +197,7 @@ export class Ride {
       const made = (m.x * fx + m.z * fz) * dir;
       // pressed on nothing but a kerb face low enough to step (WALK: kerb faces and slab edges): not a crash and not
       // a dead stop; next step's kerb test (felt) lifts the capsule onto it
-      if (made < want * 0.5 && f.kerbPress && !(f.faceGroups & ~G.WALK) && this.kerbClimbable(f)) { this.speed *= 0.9; this.trip.kerbPress = (this.trip.kerbPress || 0) + dt; }
+      if (made < want * 0.5 && f.kerbPress && !(f.faceGroups & ~G.WALK) && this.kerbClimbable(f)) this.speed *= 0.9;
       else if (made < want * 0.5 && av > sp.crash) return this.crash(f, fx * dir, fz * dir, av);
       // head-on (most of the step lost): down to what was made; a glancing slide along a kerb or wall only scrubs
       // Only above a crawl: pulling away from a standstill the first steps ask the controller for under a millimetre,
