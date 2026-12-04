@@ -23,6 +23,16 @@ All notable changes to this project are documented here. The format follows
 
 - Agent build logs moved to `docs/history/`.
 - `.gitignore` covers `.DS_Store`, local agent worktrees and test artifacts.
+- Frame loop extracted from `main.js` into `core/loop.js`; `main.js` is now bootstrap only.
+- Palette and tuning constants moved to `content/`; `core/config.js` re-exports them and
+  exposes a pure `createConfig()` plus a `VITE_ASSET_BASE` asset origin.
+- Vehicle model pipeline split into `render/vehicleModel.js`; `entities/vehicle.js` keeps the
+  simulation.
+- Pedestrian unit split into `sim/ped.js`; `systems/peds.js` keeps the crowd.
+- Developer probes moved to `harness/` (self-test, test keys, telemetry, chase bot, kerb ride,
+  frontage audit, loose-prop keys).
+- Lint, format and `checkJs` ratchets added; `npm run verify` runs all gates.
+- Deployment and asset-hosting guide added in `docs/DEPLOY.md`.
 
 ## [0.1.0] — baseline
 

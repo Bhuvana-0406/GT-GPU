@@ -206,38 +206,58 @@ asset textures 38).
 
 ### Phase 2 — Decoupling foundations (behavior-neutral)
 
-- Config injection; platform adapters; `GameContext` JSDoc + façade.
-- Extract `core/loop.js` stage pipeline and `boot/` composition root.
-- Move harness-only systems behind `harness/` and an injected flag.
-- Extract `content/` from `config.js`, `missions.js`, `ride.js`, chatter strings.
-- Tests: pure `roadnet`, `band`, `corners`, `setback`, `footgraph`, `drivepath`, `routepath`.
+- [x] Config injection (`createConfig`), injectable asset origin, `GameContext` typedef.
+- [x] Extract `core/loop.js`; `main.js` is bootstrap only.
+- [x] Move harness-only systems to `harness/`; frontage audit evicted from `world/`.
+- [x] Extract `content/palette.js` and `content/tuning.js` (re-exported by config).
+- [x] Tests: `drivepath`, `band`, `config`, plus the Phase 0 units.
+- [ ] Instance-ize platform input/physics; boot/ composition root extraction.
 
-**Exit:** tiers 1–4 green; no file outside `harness/` imports harness modules.
+**Exit:** tiers 1–4 green; only the `main.js` composition root imports `harness/`.
 
 ### Phase 3 — God-module decomposition
 
-- `vehicle.js`, `peds.js`, `cablecar.js`, `looseprops/frontage`, `missions` splits (§6.2).
-- Add headless Rapier sim tests for suspension, steering, ped stride, crowding.
+- [x] `vehicle.js` (1,296 ln) → `render/vehicleModel.js` + `entities/vehicle.js` (270 ln).
+- [x] `peds.js` (1,001 ln) → `sim/ped.js` (465 ln) + `systems/peds.js` (544 ln).
+- [x] Test-key modules out of `world/` (frontage and loose-prop keys).
+- [x] Pure kerb-step helper moved to `sim/kerbstep.js`, keeping `sim/` free of `systems/` imports.
+- [ ] `cablecar.js` runtime → `systems/tram.js`.
+- [ ] Missions state machine split from spawning.
+- [ ] Add headless Rapier sim tests for suspension, steering, ped stride, crowding.
+- [ ] Deeper render/sim interface for `Ped` (avatar view behind an interface).
 
 **Exit:** no runtime module over ~600 lines; tests cover every extracted pure function.
 
 ### Phase 4 — Coverage, determinism, performance
 
-- Deterministic sim scenarios replacing the browser-only self-test where possible.
-- Perceptual screenshot baselines for 6 fixed poses.
-- Perf budgets enforced in CI (draws/tris/textures + boot time).
-- Coverage target: 60 % of `core/`, `sim/`, `world/` logic (not render).
+- [x] Perf budgets enforced in CI via the in-browser self-test (draws/tris/textures).
+- [x] Deterministic unit coverage for pure modules: config, content, math, heap, events,
+      DrivePath, band.
+- [ ] Deterministic Rapier sim scenarios (suspension, steering, crowd) in Node.
+- [ ] Perceptual screenshot baselines for 6 fixed poses.
+- [ ] Boot-time budget in CI.
+- [ ] Coverage target: 60 % of `core/`, `sim/`, `world/` logic (not render).
 
 **Exit:** a rendering regression or perf regression fails CI without a human.
 
 ### Phase 5 — Community launch
 
-- GitHub repo + branch protection (require `static`, `invariants`, `smoke`).
-- Preview/production deploys; release `v0.1.0-community`.
-- `good-first-issue` backlog from the roadmap; discussion/issue templates.
-- Publish the asset guide (catalog entry + HF upload, license + source URL required).
+- [x] CI workflow with the three required gates and asset caching.
+- [x] `docs/DEPLOY.md`: host options, asset origin, release checklist.
+- [ ] GitHub repository + branch protection (require `static`, `invariants`, `smoke`).
+- [ ] Preview/production deploys; tagged release.
+- [ ] `good-first-issue` backlog from the roadmap; discussion/issue templates.
+- [ ] Publish the asset guide (catalog entry + HF upload, license + source URL required).
 
 **Exit:** an external contributor merges a gameplay or art PR using only public docs.
+
+### Status
+
+Phase 0 and Phase 1 are cut over to `main` (`phase-1-oss`). Phase 2 is cut over
+(`phase-2-decoupling`). Phase 3 decomposition is merged or in progress: vehicle and pedestrian
+modules split, frontage and loose-prop probes moved to `harness/`. Remaining Phase 3 items —
+the cable-car runtime split, the missions state machine, and a render interface for `Ped` —
+need deterministic tests before they are worth the risk.
 
 ---
 

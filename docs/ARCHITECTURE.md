@@ -38,21 +38,22 @@ is today; the target structure is in [REFACTOR_PLAN.md](REFACTOR_PLAN.md).
 
 ## Module layout
 
-| Directory   | Responsibility                                                          | May import                  |
-| ----------- | ----------------------------------------------------------------------- | --------------------------- |
-| `core/`     | frame loop, renderer, physics adapter, input, assets, config, toon      | three, rapier               |
-| `content/`  | palette and tuning constants; no imports, no side effects               | nothing                     |
-| `world/`    | deterministic map and prop builders, road/band geometry, landmarks      | `core`, `content`, `utils`  |
-| `entities/` | founder, vehicle simulation, avatars, rigs, shadows                     | `core`, `world`, `utils`    |
-| `render/`   | vehicle model pipeline: geometry, liveries, wheels, syncWheels          | `core`, `entities`, `utils` |
-| `systems/`  | traffic, peds, missions, heat, riding, audio, camera, feedback, guide   | everything                  |
-| `harness/`  | self-test, test keys, telemetry, chase bot, kerb-ride probes (dev-only) | everything                  |
-| `ui/`       | HUD, minimap, pause menu                                                | `systems` read-only         |
-| `utils/`    | math, heap, event bus                                                   | nothing                     |
+| Directory   | Responsibility                                                         | May import                  |
+| ----------- | ---------------------------------------------------------------------- | --------------------------- |
+| `core/`     | frame loop, renderer, physics adapter, input, assets, config, toon     | three, rapier               |
+| `content/`  | palette and tuning constants; no imports, no side effects              | nothing                     |
+| `world/`    | deterministic map and prop builders, road/band geometry, landmarks     | `core`, `content`, `utils`  |
+| `entities/` | founder, vehicle simulation, avatars, rigs, shadows                    | `core`, `world`, `utils`    |
+| `sim/`      | pedestrian unit: body, controller, movement, reactions                 | `core`, `entities`, `world` |
+| `render/`   | vehicle model pipeline: geometry, liveries, wheels, syncWheels         | `core`, `entities`, `utils` |
+| `systems/`  | traffic, crowd, missions, heat, riding, audio, camera, feedback, guide | everything                  |
+| `harness/`  | self-test, test keys, telemetry, chase bot, frontage probes (dev-only) | everything                  |
+| `ui/`       | HUD, minimap, pause menu                                               | `systems` read-only         |
+| `utils/`    | math, heap, event bus                                                  | nothing                     |
 
-`world/` is supposed to be content-only. A few builders currently reach into runtime state
-(`world/cablecar.js` drives a tram, `world/looseprops.js` and `world/frontage.js` install test
-keys); the refactor moves those into `systems/` and `harness/`.
+`world/` is supposed to be content-only. One builder still reaches into runtime state:
+`world/cablecar.js` drives a tram; splitting its runtime into `systems/tram.js` is tracked in
+the refactor plan. Test keys now live in `harness/`.
 
 ## Key abstractions
 

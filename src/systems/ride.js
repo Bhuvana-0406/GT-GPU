@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { input } from '../core/input.js';
 import { rayToi, G, groundY } from '../core/physics.js';
 import { HitReaction } from '../entities/hitreaction.js';
-import { kerbStepMove, STEP } from './kerbstep.js';
+import { kerbStepMove, STEP } from '../sim/kerbstep.js';
 
 // max/walkMax m/s (carriageway / sidewalk; Shift: sprintMax / walkBoost), accel/brake m/s^2, turnR: turn radius at
 // walking pace (m), seat: how far the rider's feet sit above the ground (saddle / deck), back: rider offset behind
