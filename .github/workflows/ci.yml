@@ -75,8 +75,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: [static, invariants]
-    env:
-      SMOKE_NO_BUILD: '0'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

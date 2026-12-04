@@ -34,6 +34,8 @@ const ARTIFACTS = path.join(ROOT, 'test/artifacts');
 const BASELINE_DIR = path.join(ROOT, 'test/baselines');
 const BASELINE = path.join(BASELINE_DIR, 'spawn-city.png');
 const UPDATE_BASELINE = process.env.SMOKE_UPDATE_BASELINE === '1';
+// Accept 0/false/empty as "do build"; only an explicit truthy flag skips the build.
+const NO_BUILD = /^(1|true|yes)$/i.test(process.env.SMOKE_NO_BUILD || '');
 // Structural comparison: average colour over a coarse grid. This survives renderer/AA/shadow
 // differences between macOS and CI's SwiftShader while still failing when geometry, materials
 // or lighting change enough to matter.
@@ -170,7 +172,7 @@ async function main() {
   let serverExit = null;
 
   if (!process.env.SMOKE_URL) {
-    if (!process.env.SMOKE_NO_BUILD) {
+    if (!NO_BUILD) {
       log('building production bundle…');
       await run(process.execPath, [VITE_BIN, 'build']);
     }
