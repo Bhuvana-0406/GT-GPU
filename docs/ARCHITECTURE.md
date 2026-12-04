@@ -51,9 +51,9 @@ is today; the target structure is in [REFACTOR_PLAN.md](REFACTOR_PLAN.md).
 | `ui/`       | HUD, minimap, pause menu                                               | `systems` read-only         |
 | `utils/`    | math, heap, event bus                                                  | nothing                     |
 
-`world/` is supposed to be content-only. A few builders currently reach into runtime state
-(`world/cablecar.js` drives a tram, `world/looseprops.js` and `world/frontage.js` install test
-keys); the refactor moves those into `systems/` and `harness/`.
+`world/` is supposed to be content-only. One builder still reaches into runtime state:
+`world/cablecar.js` drives a tram; splitting its runtime into `systems/tram.js` is tracked in
+the refactor plan. Test keys now live in `harness/`.
 
 ## Key abstractions
 

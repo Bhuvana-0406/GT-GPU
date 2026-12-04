@@ -8,7 +8,7 @@ import { TEST_MODE } from '../core/config.js';
 import { angDiff } from '../utils/math.js';
 import { FootGraph } from '../world/footgraph.js';
 import { pedRegionAt, pedRegionNear } from '../world/pednav.js';
-import { kerbStepMove, kerbEdgeHold, kerbVisY, kerbWatch, kerbVisWatch, KERB_STATS_EMPTY } from '../systems/kerbstep.js';
+import { kerbStepMove, kerbEdgeHold, kerbVisY, kerbWatch, kerbVisWatch, KERB_STATS_EMPTY } from './kerbstep.js';
 
 export const PED_TYPES = [
   'female-adult-01', 'female-adult-02', 'female-adult-04', 'female-adult-05', 'female-adult-06',

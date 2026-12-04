@@ -6,7 +6,7 @@ import { TUNE, TEST_MODE } from '../core/config.js';
 import { HitReaction, launchVelocity } from '../entities/hitreaction.js';
 import { FootGraph } from '../world/footgraph.js';
 import { findPedPath, snapToPedMesh, pedRegionAt, relaxPath } from '../world/pednav.js';
-import { kerbSummary } from '../systems/kerbstep.js';
+import { kerbSummary } from '../sim/kerbstep.js';
 import {
   PED_TYPES, crowdTint, IDLES, sexOf, LOITER_IDLES, preloadBodies, TypeDeck,
   RADIUS, PED_FAR_D, MESH_CROWD, PLAN_CAP, spotKey, makeNav, navLeft,

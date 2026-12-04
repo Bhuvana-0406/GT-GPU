@@ -213,14 +213,15 @@ asset textures 38).
 - [x] Tests: `drivepath`, `band`, `config`, plus the Phase 0 units.
 - [ ] Instance-ize platform input/physics; boot/ composition root extraction.
 
-**Exit:** tiers 1–4 green; no file outside `harness/` imports harness modules.
+**Exit:** tiers 1–4 green; only the `main.js` composition root imports `harness/`.
 
 ### Phase 3 — God-module decomposition
 
 - [x] `vehicle.js` (1,296 ln) → `render/vehicleModel.js` + `entities/vehicle.js` (270 ln).
-- [x] `peds.js` (1,001 ln) → `sim/ped.js` (466 ln) + `systems/peds.js` (544 ln).
-- [x] Test-key modules out of `world/` (frontage).
-- [ ] `cablecar.js` runtime → `systems/tram.js`; loose-prop test keys → `harness/`.
+- [x] `peds.js` (1,001 ln) → `sim/ped.js` (465 ln) + `systems/peds.js` (544 ln).
+- [x] Test-key modules out of `world/` (frontage and loose-prop keys).
+- [x] Pure kerb-step helper moved to `sim/kerbstep.js`, keeping `sim/` free of `systems/` imports.
+- [ ] `cablecar.js` runtime → `systems/tram.js`.
 - [ ] Missions state machine split from spawning.
 - [ ] Add headless Rapier sim tests for suspension, steering, ped stride, crowding.
 - [ ] Deeper render/sim interface for `Ped` (avatar view behind an interface).
