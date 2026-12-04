@@ -17,6 +17,30 @@ export const FOG = { dayNear: 100, dayFar: 1000, nightNear: 30, nightFar: 460 };
 export const HAZE = { day: 0xd7c2c9, night: 0x4a4466 };
 
 /**
+ * Aerial perspective for the distant band. The band draws with scene fog off, so depth is baked
+ * in here: near ridges/towers keep their own silhouette colour and, over this distance range,
+ * lose contrast and settle into the horizon haze. Units are metres. Strength caps the fade so
+ * the furthest towers stay faintly readable rather than dissolving completely.
+ */
+export const AERIAL = {
+  land: { near: 600, far: 2700, strength: 0.62 },
+  skyline: { near: 900, far: 3000, strength: 0.7 },
+};
+
+/** Warm silhouette colours for the band before aerial perspective; at night they stay violet-ink. */
+const BODY = {
+  landDay: 0x8a7568, landNight: 0x202635,
+  towerDay: 0x74646e, towerNight: 0x242740,
+};
+
+/**
+ * Horizon colour the band fades into by day: a touch warmer/rosier than HAZE.day so the far
+ * silhouettes sit under the peach/rose sky instead of reading as a cool chalk-grey slab.
+ * Night uses HAZE.night exactly, matching sky.js's low-sky lerp.
+ */
+const AERIAL_DAY = 0xdcb8b3;
+
+/**
  * Land-centre offset past the bridge cut (metres, along the bridge). The near waterline sits
  * ~190 m in front of the cut, so the deck's last stretch runs onto the far shore.
  */
@@ -104,29 +128,52 @@ function windowTexture() {
 }
 
 /**
- * Lambert toon material whose colour cross-fades from a day haze to a night haze through
- * TOON.uNight (already driven by sky.js), so no per-frame JS is needed. `fog: false` because
- * the colour is pre-mixed with the haze; fog would fully swallow geometry this far out.
+ * Lambert toon material for the distant band: day/night body colour via TOON.uNight (driven by
+ * sky.js) plus aerial perspective baked into the shader from view distance, so no per-frame JS.
+ * `fog: false` because planar scene fog over this range is a flat wash; instead we fade each
+ * surface into the horizon colour by distance, letting near structures keep more contrast.
+ *
+ * The aerial mix is applied to the lit diffuse only: emissive (night windows, beacons) survives,
+ * so distant lit windows stay visible.
  */
-function hazeMat(key, day, night, params = {}, hooks = {}) {
-  return toonMat({ color: day, fog: false, ...params }, {
-    key,
-    hooks: {
-      uniforms: {
-        uHorizonDay: { value: new THREE.Color(day) },
-        uHorizonNight: { value: new THREE.Color(night) },
-      },
-      fragPars: 'uniform vec3 uHorizonDay; uniform vec3 uHorizonNight;',
-      afterColor: 'diffuseColor.rgb = mix(uHorizonDay, uHorizonNight, uNight);',
-      ...hooks,
+function aerialMat({ key, bodyDay, bodyNight, aerial, params = {}, bodyExpr, emissiveHook, vertBegin }) {
+  const hooks = {
+    uniforms: {
+      uBodyDay: { value: new THREE.Color(bodyDay) },
+      uBodyNight: { value: new THREE.Color(bodyNight) },
+      uAerialDay: { value: new THREE.Color(AERIAL_DAY) },
+      uAerialNight: { value: new THREE.Color(HAZE.night) },
+      uAerialNear: { value: aerial.near },
+      uAerialFar: { value: aerial.far },
+      uAerialStrength: { value: aerial.strength },
     },
-  });
+    fragPars: /* glsl */ `uniform vec3 uBodyDay, uBodyNight, uAerialDay, uAerialNight;
+      uniform float uAerialNear, uAerialFar, uAerialStrength;
+      varying float vHeight; varying float vShade;`,
+    afterColor: `diffuseColor.rgb = ${bodyExpr};`,
+    beforeOutput: /* glsl */ `{
+      float aerial = smoothstep(uAerialNear, uAerialFar, length(vViewPosition)) * uAerialStrength;
+      vec3 hazeCol = mix(uAerialDay, uAerialNight, uNight);
+      vec3 surface = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
+      outgoingLight = mix(surface, hazeCol, aerial) + totalEmissiveRadiance;
+    }`,
+    vertPars: 'varying float vHeight; varying float vShade;',
+    vertBegin,
+  };
+  if (emissiveHook) hooks.emissive = emissiveHook;
+  return toonMat({ color: bodyDay, fog: false, ...params }, { key, hooks });
 }
 
 function buildLand() {
-  const day = new THREE.Color(0x4c5f55).lerp(new THREE.Color(HAZE.day), 0.5);
-  const night = new THREE.Color(0x232838).lerp(new THREE.Color(HAZE.night), 0.55);
-  const mat = hazeMat('horizonLand', day, night);
+  const mat = aerialMat({
+    key: 'horizonLand',
+    bodyDay: BODY.landDay,
+    bodyNight: BODY.landNight,
+    aerial: AERIAL.land,
+    bodyExpr: 'mix(uBodyDay, uBodyNight, uNight) * vShade',
+    // Broad, low-frequency tonal variation so the ridge does not read as one fogged band.
+    vertBegin: 'vHeight = 0.0; vShade = 0.9 + 0.05 * sin(position.x * 0.0043) + 0.045 * sin(position.z * 0.0061);',
+  });
   const NX = LAND.segmentsX, NZ = LAND.segmentsZ;
   const pos = new Float32Array((NX + 1) * (NZ + 1) * 3);
   const idx = [];
@@ -164,21 +211,20 @@ function gauss(rand) {
 }
 
 function buildSkyline(count, scale) {
-  const day = new THREE.Color(0x7f8ba3).lerp(new THREE.Color(HAZE.day), 0.55);
-  const night = new THREE.Color(0x262840).lerp(new THREE.Color(HAZE.night), 0.45);
   const win = windowTexture();
-  const mat = hazeMat(
-    'horizonSky',
-    day,
-    night,
-    { emissive: 0xffd9a0, emissiveMap: win, emissiveIntensity: 1 },
-    {
-      // Windows glow only after dark; the diffuse colour is already mixed by uNight.
-      emissive: 'totalEmissiveRadiance *= mix(0.12, 1.0, uNight);',
-      // Per-instance tint multiplies the haze colour (USE_COLOR comes from instanceColor).
-      afterColor: 'diffuseColor.rgb = mix(uHorizonDay, uHorizonNight, uNight) * vColor.rgb;',
-    },
-  );
+  const mat = aerialMat({
+    key: 'horizonSky',
+    bodyDay: BODY.towerDay,
+    bodyNight: BODY.towerNight,
+    aerial: AERIAL.skyline,
+    params: { emissive: 0xffd9a0, emissiveMap: win, emissiveIntensity: 1 },
+    // Per-instance tint (from instanceColor) keeps neighbouring towers from merging, and the
+    // gentle vertical gradient gives each box a lit top / shaded base so facades read as towers.
+    bodyExpr: 'mix(uBodyDay, uBodyNight, uNight) * vColor.rgb * mix(0.86, 1.08, vHeight)',
+    // Windows glow only after dark; the diffuse body is mixed by uNight above.
+    emissiveHook: 'totalEmissiveRadiance *= mix(0.16, 1.0, uNight);',
+    vertBegin: 'vHeight = position.y; vShade = 1.0;',
+  });
 
   const geo = new THREE.BoxGeometry(1, 1, 1);
   geo.translate(0, 0.5, 0); // bottom-centred pivot: scaling grows upward from the hill
