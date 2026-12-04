@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { TOON } from './toon.js';
 import { stepPhysics, phys } from './physics.js';
-import { SUN_VIEW, syncWheels } from '../entities/vehicle.js';
+import { SUN_VIEW, syncWheels } from '../render/vehicleModel.js';
 import { syncContactShadows } from '../entities/shadowblob.js';
 
 /**
