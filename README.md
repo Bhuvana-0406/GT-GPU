@@ -70,8 +70,9 @@ src/
   content/       palette and gameplay tuning constants
   world/         city, roads, sidewalks, props, signs, landmarks
   entities/      founder and vehicle simulation
+  sim/           pedestrian unit: body, controller, movement
   render/        vehicle model pipeline: geometry, liveries, wheels
-  systems/       gameplay: traffic, peds, missions, heat, riding, audio
+  systems/       gameplay: traffic, crowd, missions, heat, riding, audio
   harness/       developer-only self-test, test keys, telemetry
   ui/            HUD, minimap, pause menu
 tools/           asset catalog/fetch, static invariants, smoke test, navmesh builder

@@ -206,18 +206,24 @@ asset textures 38).
 
 ### Phase 2 — Decoupling foundations (behavior-neutral)
 
-- Config injection; platform adapters; `GameContext` JSDoc + façade.
-- Extract `core/loop.js` stage pipeline and `boot/` composition root.
-- Move harness-only systems behind `harness/` and an injected flag.
-- Extract `content/` from `config.js`, `missions.js`, `ride.js`, chatter strings.
-- Tests: pure `roadnet`, `band`, `corners`, `setback`, `footgraph`, `drivepath`, `routepath`.
+- [x] Config injection (`createConfig`), injectable asset origin, `GameContext` typedef.
+- [x] Extract `core/loop.js`; `main.js` is bootstrap only.
+- [x] Move harness-only systems to `harness/`; frontage audit evicted from `world/`.
+- [x] Extract `content/palette.js` and `content/tuning.js` (re-exported by config).
+- [x] Tests: `drivepath`, `band`, `config`, plus the Phase 0 units.
+- [ ] Instance-ize platform input/physics; boot/ composition root extraction.
 
 **Exit:** tiers 1–4 green; no file outside `harness/` imports harness modules.
 
 ### Phase 3 — God-module decomposition
 
-- `vehicle.js`, `peds.js`, `cablecar.js`, `looseprops/frontage`, `missions` splits (§6.2).
-- Add headless Rapier sim tests for suspension, steering, ped stride, crowding.
+- [x] `vehicle.js` (1,296 ln) → `render/vehicleModel.js` + `entities/vehicle.js` (270 ln).
+- [x] `peds.js` (1,001 ln) → `sim/ped.js` (466 ln) + `systems/peds.js` (544 ln).
+- [x] Test-key modules out of `world/` (frontage).
+- [ ] `cablecar.js` runtime → `systems/tram.js`; loose-prop test keys → `harness/`.
+- [ ] Missions state machine split from spawning.
+- [ ] Add headless Rapier sim tests for suspension, steering, ped stride, crowding.
+- [ ] Deeper render/sim interface for `Ped` (avatar view behind an interface).
 
 **Exit:** no runtime module over ~600 lines; tests cover every extracted pure function.
 

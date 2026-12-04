@@ -18,7 +18,7 @@ import { Traffic } from './systems/traffic.js';
 import { Vehicle } from './entities/vehicle.js';
 import { setupTestKeys } from './harness/testkeys.js';
 import { buildProps } from './world/props.js';
-import { installLooseTestKeys } from './world/looseprops.js';
+import { installLooseTestKeys } from './harness/looseKeys.js';
 import { installFrontageKeys } from './harness/frontage.js';
 import { FootGraph, Peds } from './systems/peds.js';
 import { buildPedNavMesh } from './world/pednav.js';
