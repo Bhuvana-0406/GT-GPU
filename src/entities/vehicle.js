@@ -79,9 +79,9 @@ export class Vehicle {
     vc.setIndexForwardAxis = 2;
     const k = TUNE.suspStiffness, sag = 9.81 / (4 * k);
     const rest = TUNE.suspRest, r = tpl.r;
-    this.connY = r + rest - sag;
+    const connY = r + rest - sag;
     for (let i = 0; i < 4; i++) {
-      vc.addWheel({ x: pos[i][0], y: this.connY, z: pos[i][1] }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, rest, r);
+      vc.addWheel({ x: pos[i][0], y: connY, z: pos[i][1] }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, rest, r);
       vc.setWheelSuspensionStiffness(i, k);
       vc.setWheelSuspensionCompression(i, TUNE.suspCompression);
       vc.setWheelSuspensionRelaxation(i, TUNE.suspRelax);
@@ -179,17 +179,16 @@ export class Vehicle {
     // anti-roll / anti-pitch torque + aero drag
     const b = this.body, rot = b.rotation(), av = b.angvel(), lv = b.linvel();
     const q = _q.set(rot.x, rot.y, rot.z, rot.w);
-    const up = _up.set(0, 1, 0).applyQuaternion(q), fw = _fw.set(0, 0, 1).applyQuaternion(q), rt = _rt.set(1, 0, 0).applyQuaternion(q);
+    const fw = _fw.set(0, 0, 1).applyQuaternion(q), rt = _rt.set(1, 0, 0).applyQuaternion(q);
     const roll = Math.asin(clamp(rt.y, -1, 1));
-    const pitch = Math.asin(clamp(fw.y, -1, 1));
     const rollRate = av.x * fw.x + av.y * fw.y + av.z * fw.z;
     const pitchRate = av.x * rt.x + av.y * rt.y + av.z * rt.z;
     const m = this.mass;
-    const kr = m * 9, kp = m * 4, cr = m * 1.6;
+    const kr = m * 9, cr = m * 1.6;
     const inContact = this.wheelsInContact();
     if (inContact >= 2) {
       const tRoll = (-roll * kr - rollRate * cr) * dt; // torque about fw restores rt.y -> 0
-      const tPitch = (-pitch * kp * 0.0 - pitchRate * cr * 0.6) * dt;
+      const tPitch = -pitchRate * cr * 0.6 * dt; // pitch: damping only (no spring)
       b.applyTorqueImpulse({ x: fw.x * tRoll + rt.x * tPitch, y: fw.y * tRoll + rt.y * tPitch, z: fw.z * tRoll + rt.z * tPitch }, true);
       // drift yaw assist from countersteer is physical; only a little downforce for stability
       b.applyImpulse({ x: 0, y: -m * 0.0015 * (lv.x * lv.x + lv.z * lv.z) * dt * 10, z: 0 }, true);
@@ -254,12 +253,6 @@ export class Vehicle {
       sum += local.y; n++;
     }
     return n ? -(sum / n) : null;
-  }
-
-  floorGap() {
-    const p = this.curP;
-    const gy = groundY(p.x, p.z, p.y + 1.5, 4);
-    return gy === null ? null : p.y - gy;
   }
 
   dispose(scene) {

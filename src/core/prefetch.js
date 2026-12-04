@@ -1,4 +1,4 @@
-// Boot prefetch: starts the downloads main.js's startup chain will ask for, so they overlap with the CPU-bound phases
+// Boot prefetch: starts the downloads boot/game.js's startup chain will ask for, so they overlap with the CPU-bound phases
 // (city parse, street mesh, prop bakes) instead of each phase waiting on its own fetch in turn. assets.js caches the
 // promise per URL, so the real load call later gets this same download. Fire-and-forget: nothing here is awaited,
 // and a failed prefetch is swallowed (the real load call surfaces the error where it is handled today).
@@ -30,7 +30,7 @@ export function prefetchBoot() {
       ...Object.values(MICRO).map((d) => d.url), // buildMicromobility
       body('male-adult-06'), motion('m-idle-neutral-01'), // Founder.create (entities/founder.js)
       'quaternius-animations/universal-animation-library-1.glb', // retargetFor, every avatar's locomotion (6.4 MB)
-      CAR_MODELS.muscle.url, // the founder's parked car (main.js)
+      CAR_MODELS.muscle.url, // the founder's parked car (boot/game.js)
       'vehicles-external/sf-cable-car/sf-cable-car.glb', // buildCableCar
       ...cast.flatMap((c) => [body(c.avatar), motion(c.idle)]), // missions.init NPCs
       'gpu/graphics-card-light.glb', 'usdcraft-props/pallet.glb', // missions.init dock GPU on its pallet (npc.js Loot)

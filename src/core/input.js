@@ -24,7 +24,7 @@ export function initInput(canvas) {
   });
   canvas.addEventListener('click', () => {
     if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
-      try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* ignore */ }
+      try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* ignore */ }
     }
   });
   document.addEventListener('pointerlockchange', () => { input.locked = document.pointerLockElement === canvas; });

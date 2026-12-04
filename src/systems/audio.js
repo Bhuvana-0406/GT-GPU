@@ -74,7 +74,7 @@ export class AudioSys {
   setRadio(i) {
     if (!this.ctx) return;
     this.station = i % STATIONS.length;
-    if (this.radioSrc) { try { this.radioSrc.stop(); } catch (e) { /* */ } this.radioSrc = null; }
+    if (this.radioSrc) { try { this.radioSrc.stop(); } catch { /* already stopped */ } this.radioSrc = null; }
     const st = STATIONS[this.station];
     if (!st.tracks.length) return { station: st.name, title: '', artist: '' };
     const track = st.tracks[Math.floor(Math.random() * st.tracks.length)];

@@ -51,7 +51,7 @@ export class Founder {
     f.kcc.setCharacterMass(70);
     f.yaw = yaw; f.vel = new THREE.Vector2(); f.vy = 0; f.speed = 0;
     f.prev = new THREE.Vector3(x, y, z); f.cur = new THREE.Vector3(x, y, z);
-    f.walkMode = false; f.enabled = true; f.visible = true;
+    f.walkMode = false; f.enabled = true;
     // WALK = raised sidewalk tops. People (PED) are not in it: a person's capsule is kinematic (immovable), so as a solid the founder ground to a halt against them
     // (measured: ~0.4 s at under 1 m/s per person). Contact is Peds.crowd instead — it fires just before shoulders
     // meet, the person stumbles a step aside and the founder shoulder-brushes past, losing a little pace.
@@ -59,7 +59,7 @@ export class Founder {
     f.grounded = true;
     // jump state: buffered press time left, time since last grounded, rising from a jump, a mantle in progress
     f.jumpBuf = 0; f.airT = 0; f.jumping = false; f.mantle = null; f.mantleSpent = false; f.mantleResult = null; f.spaceWas = false; f.takeoffSpd = 0; f.takeoffY = y;
-    f.jumpLock = false; // set each frame by main.js: not on foot, entering a car, talking, intro
+    f.jumpLock = false; // set each frame by core/loop.js: not on foot, entering a car, talking, intro
     f.events = null; // game.events, for the landing thud / camera settle (systems/feedback.js)
     return f;
   }
@@ -69,11 +69,6 @@ export class Founder {
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
     const rx = -fz, rz = fx; // screen-right
     return { dx: fx * mv.y + rx * mv.x, dz: fz * mv.y + rz * mv.x };
-  }
-
-  feetPos(out = new THREE.Vector3()) {
-    const t = this.body.translation();
-    return out.set(t.x, t.y - HALF - RADIUS - OFFSET, t.z);
   }
 
   get isPlayer() { return true; }

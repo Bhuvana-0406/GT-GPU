@@ -26,12 +26,12 @@ and no credit string is duplicated in `audio.js`.
 
 ### Gate `window.__game` behind `?debug=1`
 
-`src/main.js` always assigns `window.__game`. Make it opt-in (`?debug=1` or test mode) and keep
-the smoke test working by passing the flag it needs.
+`src/boot/game.js` always assigns `window.__game`. Make it opt-in (`?debug=1` or test mode) and
+keep the smoke test working by passing the flag it needs.
 
 **Done when:** a normal load has no global game object, `?debug=1` exposes it, and
 `npm run smoke` still passes.
-**Files:** `src/main.js`, `tools/smoke.mjs`.
+**Files:** `src/boot/game.js`, `tools/smoke.mjs`.
 
 ### Add the boot budget to the docs
 
@@ -53,6 +53,8 @@ and installs test keys. Keep the builder in `world/` and move the runtime to
 **Done when:** `world/cablecar.js` only builds and places geometry; `systems/tram.js` owns
 `update`, boarding and the contact probes; smoke and `tools/check` pass.
 **Files:** `src/world/cablecar.js`, `src/systems/`, `src/main.js`, `src/core/loop.js`.
+
+**Done:** the mesh builder is `world/cablecar.js`; the runtime is `systems/tram.js` (`v0.4.0`).
 
 ### A render interface for the pedestrian unit
 
@@ -92,6 +94,9 @@ hash against a committed baseline with a tolerance.
 
 **Done when:** an intentional visual regression fails CI and an unrelated scene still passes.
 **Files:** `tools/smoke.mjs`, `test/`, `src/harness/testkeys.js`.
+
+**Done:** `test/baselines/spawn-city.png` is compared on every smoke run, and `SMOKE_POSES=1`
+captures the four scenario poses (`v0.4.0`).
 
 ### Asset tier manifest
 

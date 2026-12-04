@@ -14,6 +14,7 @@ import { routePath } from './routepath.js';
 // sideways (a 90-degree junction turn, radius ~9 m, at ~7.5 m/s: the old flat 8 m/s corner speed), braking for it at 6
 const PATH_SMOOTH = 8, CORNER_ACC = 6, BRAKE_ACC = 6;
 
+const _barA = new THREE.Color(), _barB = new THREE.Color(), _upv = new THREE.Vector3();
 const barGeo = new THREE.BoxGeometry(1.1, 0.14, 0.32);
 function lightBar() {
   const g = new THREE.Group();
@@ -270,7 +271,7 @@ export class Heat {
       else if (v.chase.state === 'SEARCH') { v.chase.searchT += dt; if (v.chase.searchT > 2.5 && Math.random() < dt) { const a = Math.random() * 6.28; v.chase.last = { x: v.chase.last.x + Math.cos(a) * 60, z: v.chase.last.z + Math.sin(a) * 60 }; v.chase.routeT = 0; v.chase.state = 'LAST_KNOWN_POSITION'; } }
       if (this.heat <= 0) v.chase.state = 'COOLDOWN';
       // light bar strobe
-      if (v.bar) { const on = Math.sin(performance.now() * 0.018) > 0; v.bar.userData.mA.color.setScalar(0).add(new THREE.Color(0x3EE6FF).multiplyScalar(on ? 1.7 : 0.3)); v.bar.userData.mB.color.setScalar(0).add(new THREE.Color(0x9B6BFF).multiplyScalar(on ? 0.3 : 1.7)); }
+      if (v.bar) { const on = Math.sin(performance.now() * 0.018) > 0; v.bar.userData.mA.color.copy(_barA.setHex(0x3EE6FF).multiplyScalar(on ? 1.7 : 0.3)); v.bar.userData.mB.color.copy(_barB.setHex(0x9B6BFF).multiplyScalar(on ? 0.3 : 1.7)); }
     }
     this.droneSees = false;
     for (const dr of this.drones) {
@@ -310,7 +311,7 @@ export class Heat {
       const d = Math.hypot(v.curP.x - tp.x, v.curP.z - tp.z);
       const vis = g.isVisible(v.curP.x, v.curP.z);
       const stuck = (v.chase.stuckCount || 0) > 3;
-      if ((v.chase.state === 'COOLDOWN' && (d > 90 || !vis)) || (d > 260) || (stuck && !vis) || (new THREE.Vector3(0, 1, 0).applyQuaternion(v.curQ).y < 0.3 && !vis)) this.removePursuer(v);
+      if ((v.chase.state === 'COOLDOWN' && (d > 90 || !vis)) || (d > 260) || (stuck && !vis) || (_upv.set(0, 1, 0).applyQuaternion(v.curQ).y < 0.3 && !vis)) this.removePursuer(v);
       else if (stuck && vis && d > 60) { v.chase.stuckCount = 0; }
     }
     // capture gauge: close range and near-zero speed

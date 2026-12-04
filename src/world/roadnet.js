@@ -1,6 +1,6 @@
 // Street graph from streets.json: drivable edges, right-hand lanes, intersection radii,
 // spatial queries (nearest lane, Right-of-Way keep-out) and building footprint lookup.
-import { pointInPoly } from '../utils/math.js';
+import { cellHash, pointInPoly } from '../utils/math.js';
 import { setbackFootprints } from './setback.js';
 import { CURB, WALK_W } from './dims.js';
 import { cornerKerbs, cornerFills } from './corners.js';
@@ -18,7 +18,7 @@ const TURN_SHIFT = 1.0, TURN_RET = 8;
 
 class Grid {
   constructor(cell) { this.cell = cell; this.map = new Map(); }
-  key(ix, iz) { return ix * 73856093 ^ iz * 19349663; }
+  key(ix, iz) { return cellHash(ix, iz); }
   insertBox(x0, z0, x1, z1, item) {
     const c = this.cell;
     for (let ix = Math.floor(x0 / c); ix <= Math.floor(x1 / c); ix++)

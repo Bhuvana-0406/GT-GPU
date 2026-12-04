@@ -10,8 +10,8 @@ import { hash01 } from '../utils/math.js';
 // roadClear: past the back of the sidewalk band (WALK_W); parks stand on open paving behind it
 const PARK_RULES = { cell: 3, roadClear: WALK_W + 2.2, maxBack: 32, buildingPad: 1.6, crossClear: 3.5, laneClear: 2.5, footClear: 1.8, spacing: 17, radii: [6.5, 5, 4] };
 
-export function findParkSites(net, { paths, streets }, avoid = [], rules = PARK_RULES) {
-  const R = rules;
+export function findParkSites(net, { paths, streets }, avoid = []) {
+  const R = PARK_RULES;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const e of net.edges) for (const p of e.pts) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
   const x0 = Math.floor(minX), z0 = Math.floor(minZ);
@@ -66,8 +66,7 @@ export function findParkSites(net, { paths, streets }, avoid = [], rules = PARK_
     const gi = Math.floor(x / R.spacing), gj = Math.floor(z / R.spacing);
     for (let a = -1; a <= 1 && !clash; a++) for (let b = -1; b <= 1 && !clash; b++) for (const s of near.get((gi + a) + ':' + (gj + b)) || []) if (Math.hypot(s.x - x, s.z - z) < Math.max(R.spacing, s.r + r + 3)) { clash = true; break; }
     if (clash) continue;
-    const ne = net.nearestEdge(x, z, R.maxBack + 20);
-    const site = { x, z, r, h, yaw: ne ? Math.atan2(ne.dx, ne.dz) : 0, back: net.rowClearance(x, z) };
+    const site = { x, z, r, h };
     sites.push(site);
     const k = key(x, z); if (!near.has(k)) near.set(k, []); near.get(k).push(site);
   }

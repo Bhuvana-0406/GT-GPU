@@ -124,7 +124,7 @@ export function wireFeedback(game) {
           else if (states.includes('LAST_KNOWN_POSITION')) { t = 'LOST YOU · CHECKING LAST SEEN'; c = '#F2C14E'; }
           else if (states.includes('SEARCH')) { t = 'SEARCHING THE AREA'; c = '#F2C14E'; }
           else t = 'RESPONDING';
-          if (!H.anySeen && H.unseenT > 2) { t += ' · HEAT DRAINING'; c = H.anySeen ? c : '#3EE6FF'; }
+          if (!H.anySeen && H.unseenT > 2) { t += ' · HEAT DRAINING'; c = '#3EE6FF'; }
         }
         hud.pursuit(t, c);
       }

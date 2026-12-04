@@ -16,10 +16,9 @@ const PAINTS = [
 // sedans and muscle cars, and the odd ambulance. Each kind on screen costs one instanced wheel draw call.
 const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle', 'vintage', 'cab', 'mini', 'muscle', 'cab', 'ambulance', 'kei', 'kei', 'bus', 'fire'];
 // The occasional police sedan on patrol: plain traffic (lane AI, no siren), taking the place of the kind drawn for
-// a car spawned out of sight, at most one in the traffic ring at a time. Never in the start-up fill, so the spawn
-// view's fleet is as before.
+// a car spawned out of sight (the start-up fill included), at most one in the traffic ring at a time.
 const POLICE_SHARE = 1 / 10;
-const _p = {}, _q = {}, _q2 = {};
+const _p = {}, _q = {}, _q2 = {}, _upv = new THREE.Vector3();
 const XTRACK = 1.5; // steering back from left of the lane path: atan(1.5 * dev / (speed + 2)) rad
 let nextPrio = 0; // per-car right-of-way rank for mutual blocks (lower goes first); fixed for the car's lifetime
 
@@ -85,7 +84,6 @@ export class LaneAI {
     this.plan = plan;
     this.next = plan[0] || null;
     this.path = new DrivePath(pts);
-    this.pathKey = `${this.e.id}:${this.dir}:${this.lane}:${this.next ? this.next.e.id : '-'}`;
     this.ps = 0;
   }
 
@@ -242,7 +240,7 @@ export class Traffic {
     return rayToi(c.x, c.y, c.z, dx / d, dy / d, dz / d, d - 1, G.STATIC) < 0;
   }
 
-  async spawnOne(nearPos, minD = 40, maxD = TUNE.trafficRing, visibleOk = false) {
+  async spawnOne(nearPos, minD = 40, maxD = TUNE.trafficRing) {
     const net = this.g.net;
     for (let tries = 0; tries < 40; tries++) {
       const sp = net.randomLaneSpot();
@@ -250,9 +248,9 @@ export class Traffic {
       const pose = net.lanePose(sp.e, sp.dir, sp.lane, sp.s, {});
       const d = Math.hypot(pose.x - nearPos.x, pose.z - nearPos.z);
       if (d < minD || d > maxD) continue;
-      if (!visibleOk && this.seen(pose.x, pose.z)) continue;
+      if (this.seen(pose.x, pose.z)) continue;
       if (this.g.vehicles.some((v) => Math.hypot(v.curP.x - pose.x, v.curP.z - pose.z) < 9)) continue;
-      return this.spawnAt(sp, pose, visibleOk ? undefined : this.patrolKind());
+      return this.spawnAt(sp, pose, this.patrolKind());
     }
     return null;
   }
@@ -486,7 +484,7 @@ export class Traffic {
     const traffic = g.vehicles.filter((v) => v.role === 'traffic');
     for (const v of traffic) {
       const d = Math.hypot(v.curP.x - center.x, v.curP.z - center.z);
-      const flipped = new THREE.Vector3(0, 1, 0).applyQuaternion(v.curQ).y < 0.3;
+      const flipped = _upv.set(0, 1, 0).applyQuaternion(v.curQ).y < 0.3;
       // recycle when far, stuck on geometry for 8 s, stalled for any reason for 20 s, at a one-way dead end, or
       // flipped — only where the player can't see it vanish
       const stuck = v.ai && (v.ai.blockT > 8 || (v.ai.stallT || 0) > 20 || v.ai.deadEnd);
@@ -497,7 +495,7 @@ export class Traffic {
       }
     }
     const n = g.vehicles.filter((v) => v.role === 'traffic').length;
-    // keep the street in front of the camera moving: top up when fewer than 4 cars are ahead within 160 m
+    // keep the street in front of the camera moving: top up when fewer than 5 cars are ahead within 100 m
     const cam = g.camera, fx = -cam.matrixWorld.elements[8], fz = -cam.matrixWorld.elements[10];
     const ahead = traffic.filter((v) => { const dx = v.curP.x - center.x, dz = v.curP.z - center.z, d = Math.hypot(dx, dz); return d < 100 && (dx * fx + dz * fz) / (d || 1) > 0.6; }).length;
     if (ahead < 5 && n < this.count + 6) {

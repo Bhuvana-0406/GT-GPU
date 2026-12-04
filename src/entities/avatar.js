@@ -152,7 +152,6 @@ export class Avatar {
   static async create(id, { tint = null, castShadow = true, crowd = false } = {}) {
     const tpl = await loadTemplate(id);
     const a = new Avatar();
-    a.id = id;
     a.root = SkeletonUtils.clone(tpl.root);
     a.rt = tpl.rt;
     a.bones = {};

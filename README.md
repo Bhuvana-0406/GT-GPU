@@ -109,7 +109,8 @@ test uses your installed Google Chrome; no browser download is required.
 
 ```
 src/
-  main.js        entry point: builds the world and starts the loop
+  main.js        entry point only: imports boot/game.js
+  boot/          composition root: builds the world and starts the loop
   core/          frame loop, renderer, physics, input, assets, config
   content/       palette and gameplay tuning constants
   world/         city, roads, sidewalks, props, signs, landmarks

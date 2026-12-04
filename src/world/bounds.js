@@ -26,13 +26,10 @@ export function buildBounds(scene, box) {
     h[i * nz + j] = y === null ? -99 : y;
   }
   const wet = (i, j) => i < 0 || j < 0 || i >= nx || j >= nz ? false : h[i * nz + j] <= 0.15;
-  let shore = 0;
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
     if (!wet(i, j)) continue;
-    if (!wet(i - 1, j) || !wet(i + 1, j) || !wet(i, j - 1) || !wet(i, j + 1)) {
+    if (!wet(i - 1, j) || !wet(i + 1, j) || !wet(i, j - 1) || !wet(i, j + 1))
       add(x0 + (i + 0.5) * CELL, 6, z0 + (j + 0.5) * CELL, CELL / 2, 14, CELL / 2);
-      shore++;
-    }
   }
   // glow: a pool of coral planes that flash where contact happens
   const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xFF5A5F).multiplyScalar(2.2), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
@@ -41,7 +38,6 @@ export function buildBounds(scene, box) {
   scene.add(glow);
   let t = 0;
   return {
-    walls, shore,
     // call each frame with the player position; returns true on contact
     check(p, dt) {
       let hit = null, best = 2.2;

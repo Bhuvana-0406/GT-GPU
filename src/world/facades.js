@@ -298,7 +298,7 @@ function bayFloor(w, d) {
 }
 
 // `footprints`: footprintsFrom() records after RoadNet's setback (setback.js) trimmed them behind the sidewalk band.
-// Runs after the sidewalks exist and the physics world has stepped once (main.js), so the ground ray sees the paving
+// Runs after the sidewalks exist and the physics world has stepped once (boot/game.js), so the ground ray sees the paving
 // in front of every wall; it runs before the building colliders exist, so no wall or cornice gets in the way.
 // Each record gains `shopFloor(i, t)` (absolute y of the storefront floor at fraction t along wall i: awnings and
 // fascias hang from it, props.js) and `wallBottom` (the walls reach down to there).
@@ -382,7 +382,7 @@ export function buildFacades(footprints, scene) {
         if (ny >= 0) gb.idx.push(base0 + t[0], base0 + t[1], base0 + t[2]);
         else gb.idx.push(base0 + t[0], base0 + t[2], base0 + t[1]);
       }
-    } catch (e) { /* skip degenerate roofs */ }
+    } catch { /* skip degenerate roofs */ }
   }
   console.info(`[facades] ${nWalls} walls on the street level in front of them: ${nRuns} straight runs`);
   const group = new THREE.Group();
@@ -394,5 +394,5 @@ export function buildFacades(footprints, scene) {
     group.add(m);
   }
   scene.add(group);
-  return { group, mats };
+  return { group };
 }

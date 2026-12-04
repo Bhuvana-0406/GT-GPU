@@ -61,7 +61,7 @@ if (sc.best / sc.total < 0.85) fail(`street graph fragmented: largest component 
 const pc = component(paths.edges, (e) => e.class === 'footway' || e.class === 'pedestrian');
 if (pc.best / pc.total < 0.5) fail(`path graph fragmented: largest component ${pc.best}/${pc.total}`);
 
-// 3. Right-of-Way clearance of spawn + opening mission placements (mirrors src/main.js + missions.js)
+// 3. Right-of-Way clearance of spawn + opening mission placements (mirrors src/boot/game.js + missions.js)
 const dEdges = streets.edges.filter(drivable);
 function nearest(x, z) {
   let best = null;

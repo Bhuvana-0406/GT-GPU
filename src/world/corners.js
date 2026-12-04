@@ -273,9 +273,8 @@ function clearParts(net, a, b, L0, L1, side, depth = 4) {
  * is kept only where it lies off every carriageway (polyClearance >= -ROW_TOL): a piece that runs onto another
  * street's lanes is trimmed to the parts that don't, not dropped whole and not kept with an allowance.
  *
- * Returns { sides: [{ e, side, stations, runs: [[{ a, b, ramp: [[t0, t1]...] }...]...], ends: [bool, bool] }], stats }
- * where a and b are stations (interpolated where a piece was trimmed), runs are unbroken stretches of slab, and
- * ends say whether the run's first / last station is the span's own start / end.
+ * Returns { sides: [{ e, side, stations, runs: [[{ a, b, ramp: [[t0, t1]...] }...]...] }], stats }
+ * where a and b are stations (interpolated where a piece was trimmed) and runs are unbroken stretches of slab.
  */
 export function sidewalkPieces(net) {
   const sides = [];

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 
 const $ = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; };
+const _v = new THREE.Vector3();
 
 export class HUD {
   constructor() {
@@ -90,7 +91,7 @@ export class HUD {
     if (!this.arrows[i]) { const a = document.createElement('div'); a.className = 'arrow'; this.root.appendChild(a); this.arrows[i] = a; }
     const a = this.arrows[i];
     if (!pos) { a.style.display = 'none'; return; }
-    const v = new THREE.Vector3(pos.x, pos.y, pos.z).project(cam);
+    const v = _v.set(pos.x, pos.y, pos.z).project(cam);
     const behind = v.z > 1;
     if (!behind && Math.abs(v.x) < 0.92 && Math.abs(v.y) < 0.88) { a.style.display = 'none'; return; }
     let x = v.x, y = v.y;

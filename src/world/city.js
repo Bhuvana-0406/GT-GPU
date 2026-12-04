@@ -14,7 +14,7 @@ import { PAL } from '../core/config.js';
 import { buildFacades } from './facades.js';
 import { footprintsFrom } from './setback.js';
 import { DRIVABLE } from './roadnet.js';
-import { hash01 } from '../utils/math.js';
+import { cellHash, hash01 } from '../utils/math.js';
 
 function worldArrays(mesh) {
   mesh.updateWorldMatrix(true, false);
@@ -47,8 +47,8 @@ function isElevatedStreetEdge(e) {
 const ELEVATED_PAD_M = 8;
 const ELEVATED_CELL_M = 40;
 
-// Hash of an integer xz cell, so the coarse street and terrain grids key their cells the same way.
-const cellKey = (ix, iz) => ix * 73856093 ^ iz * 19349663;
+// The coarse street and terrain grids key their cells with the same hash.
+const cellKey = cellHash;
 
 // Segments of the streets.json edges `keep` accepts, each `halfOf(e)` wide either side, in a coarse xz grid for
 // point tests. Each segment keeps its end heights (ay, by) for the street's y along it.
@@ -351,7 +351,7 @@ function lumDetailHook(texName, size, keep = 0.25, gain = 0.5, extra = '') {
 }
 
 export async function buildCity(scene) {
-  // streets.json is loaded here only to mask elevated roads out of the GLB; RoadNet still builds from the later load in main.
+  // streets.json is loaded here only to mask elevated roads out of the GLB; RoadNet still builds from the later load in boot/game.js.
   const [gltf, buildings, streets] = await Promise.all([
     loadGLTF('sf-city/sf-city.glb'), loadJSON('sf-city/buildings.json'), loadJSON('sf-city/streets.json'),
   ]);
@@ -444,7 +444,6 @@ export async function buildCity(scene) {
   }
   scene.add(terrain, roads, water);
   out.footprints = footprintsFrom(buildings, hash01); // RoadNet trims these in place, then finishCity builds them
-  out.buildings = buildings;
   return out;
 }
 
@@ -453,7 +452,6 @@ export async function buildCity(scene) {
 export function finishCity(city, net, scene) {
   city.footprints = net.footprints;
   const fac = buildFacades(city.footprints, scene);
-  city.facadeMats = fac.mats;
   city.buildingColliders = new Set(); // handles, so a pavement ray can skip walls and cornices (harness/frontage.js)
   for (const m of fac.group.children) {
     const g = m.geometry;

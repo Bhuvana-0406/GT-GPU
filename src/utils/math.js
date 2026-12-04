@@ -1,10 +1,18 @@
 // Small math helpers shared across modules.
+// Hash of an integer xz cell; the coarse street and terrain grids key their cells the same way.
+export const cellHash = (ix, iz) => (ix * 73856093) ^ (iz * 19349663);
 export function hash01(n) {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const damp = (a, b, lambda, dt) => a + (b - a) * (1 - Math.exp(-lambda * dt));
+// Unit move vector toward (dx, dz) in the camera's frame: x = screen-right, y = forward.
+export function camRelative(dx, dz, yaw) {
+  const d = Math.hypot(dx, dz) || 1;
+  const wx = dx / d, wz = dz / d, fx = Math.sin(yaw), fz = Math.cos(yaw);
+  return { x: wx * -fz + wz * fx, y: wx * fx + wz * fz };
+}
 export function angDiff(a, b) {
   let d = b - a;
   while (d > Math.PI) d -= Math.PI * 2;

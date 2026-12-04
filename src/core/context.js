@@ -1,9 +1,9 @@
 // The shape of the context object passed to systems.
 //
-// This file is documentation, not runtime code. The object is assembled in src/main.js and is
-// still mutable; the refactor in docs/REFACTOR_PLAN.md replaces reads of the whole aggregate
-// with narrow dependency objects. Until then, this typedef is the contract a system may rely
-// on. Fields marked optional are attached only in test mode or after boot.
+// This file is documentation, not runtime code. The object is assembled in src/boot/game.js
+// and is still mutable; the refactor in docs/REFACTOR_PLAN.md replaces reads of the whole
+// aggregate with narrow dependency objects. Until then, this typedef is the contract a system
+// may rely on. Fields marked optional are attached only in test mode or after boot.
 
 /**
  * @typedef {Object} GameContext
@@ -11,7 +11,6 @@
  * @property {import('three').Scene} scene
  * @property {import('three').Camera} camera
  * @property {import('three').WebGLRenderer} renderer
- * @property {import('three').Frustum} [frustum] Set by the loop each frame.
  * @property {Object} city Result of buildCity/finishCity.
  * @property {import('../entities/founder.js').Founder} founder
  * @property {import('../systems/camera.js').CameraRig} rig
@@ -25,9 +24,9 @@
  * @property {Object} bounds Dry-land boundary guard.
  * @property {Object} phys Rapier world adapter.
  * @property {(x: number, z: number, y?: number, maxD?: number) => (number|null)} groundY
- * @property {{ x: number, z: number, fx: number, fz: number, half: number }} spawn
+ * @property {{ x: number, z: number, fx: number, fz: number, rx: number, rz: number, half: number }} spawn
  * @property {number} hitstop Fixed-step freeze timer.
- * @property {import('../core/input.js').Input} input
+ * @property {typeof import('../core/input.js').input} input
  * @property {import('../systems/player.js').PlayerControl} player
  * @property {Object} micro Micromobility field.
  * @property {Object} ride Ride system.
@@ -51,7 +50,6 @@
  * @property {Object} [selfVals] Last self-test measurements.
  * @property {Object} [testCam] Test-mode camera override.
  * @property {(x: number, z: number) => boolean} isVisible
- * @property {Record<string, unknown>} [key] Migration escape hatch; do not add new fields.
  */
 
 export {};

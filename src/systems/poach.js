@@ -206,7 +206,7 @@ export class Poach {
 
   // She signed: the next rival is already waiting outside the signing, and the same van leaves for their office.
   nextRival() {
-    const v = this.van, net = this.g.net;
+    const v = this.van;
     const old = this.rivalDef;
     this.rival++;
     const R = this.rivalDef;
