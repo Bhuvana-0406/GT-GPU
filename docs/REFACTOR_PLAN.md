@@ -231,11 +231,12 @@ asset textures 38).
 ### Phase 4 — Coverage, determinism, performance
 
 - [x] Perf budgets enforced in CI via the in-browser self-test (draws/tris/textures).
+- [x] Boot-time budget in `npm run smoke` (`SMOKE_BOOT_BUDGET_MS`, default 90 s).
 - [x] Deterministic unit coverage for pure modules: config, content, math, heap, events,
-      DrivePath, band.
+      DrivePath, band, and the headless Rapier ground/raycast/step adapter.
+- [x] Good-first-issue backlog in `docs/GOOD_FIRST_ISSUES.md`.
 - [ ] Deterministic Rapier sim scenarios (suspension, steering, crowd) in Node.
-- [ ] Perceptual screenshot baselines for 6 fixed poses.
-- [ ] Boot-time budget in CI.
+- [ ] Perceptual screenshot baselines for fixed poses.
 - [ ] Coverage target: 60 % of `core/`, `sim/`, `world/` logic (not render).
 
 **Exit:** a rendering regression or perf regression fails CI without a human.
