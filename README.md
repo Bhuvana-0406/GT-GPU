@@ -1,22 +1,36 @@
 # Grand Theft GPU: San Silicon
 
+[![CI](https://github.com/harpreetsahota204/GT-GPU/actions/workflows/ci.yml/badge.svg)](https://github.com/harpreetsahota204/GT-GPU/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
+
 A third-person open-world heist game set in a cel-shaded slice of San Francisco, built with
 Three.js and Rapier. You are a founder with an idea and no compute. Steal a GPU, keep the
 security cruisers off you, and make it to demo day.
 
-![Grand Theft GPU key art](public/assets/gt-gpu/gtgpu-poster.jpg)
+![Grand Theft GPU gameplay](docs/media/screenshot.jpg)
 
-The game is a playable vertical slice. The repository is being prepared for community
-contributions; see [docs/REFACTOR_PLAN.md](docs/REFACTOR_PLAN.md) for the roadmap and
-[CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
+**Status:** playable vertical slice, community-ready. The world, driving, crowd, missions,
+heat, micromobility, audio and day/night cycle work end to end. The codebase is being
+hardened for outside contributors; see the [roadmap](docs/ROADMAP.md), the
+[refactor plan](docs/REFACTOR_PLAN.md) and the [open work](docs/GOOD_FIRST_ISSUES.md).
+
+What is in the slice:
+
+- A walkable San Silicon street grid with sidewalks, kerbs, storefronts, parks and landmarks.
+- A drivable founder car with suspension, drift, boost and chase cameras.
+- Parked bikes and scooters you can ride and dock, with kerb handling.
+- A streaming crowd with Rocketbox bodies, a shared texture atlas and a navmesh.
+- Traffic, a cable car and a police heat system with cruisers and drones.
+- A mission ladder from garage to IPO, including a courier takedown and a timed demo-day run.
+- Toon shading, contact shadows, golden hour and night, radio and positional audio.
 
 ## Play locally
 
 Requirements: **Node.js 22.12+** (or 20.19+) and ~1 GB of free disk for assets.
 
 ```bash
-git clone <your-fork-url> game_nexus_auto
-cd game_nexus_auto
+git clone https://github.com/harpreetsahota204/GT-GPU.git
+cd GT-GPU
 npm ci
 npm run assets:fetch   # downloads the pinned 732 MB asset set once
 npm run dev            # http://localhost:5173
@@ -24,6 +38,36 @@ npm run dev            # http://localhost:5173
 
 The assets are not stored in git. `assets:fetch` downloads the exact revision recorded in
 `tools/catalog.json` from Hugging Face; `npm run assets:check` reports whether they are present.
+
+## Build with Nexus (Fireworks)
+
+This repository is agent-ready. [Nexus](https://docs.fireworks.ai/nexus) is the Fireworks CLI
+that routes Claude Code (and other coding harnesses) through Fireworks models, so you can work
+on the game with an open model on the same agent loop. Nexus is optional: the game and its
+tests do not depend on it.
+
+Requires **Node.js 22+** (already required for the game).
+
+```bash
+curl -fsSL https://nexus.fireworks.ai/install.sh | bash
+nexus login                 # sign in to Fireworks
+nexus claude                # route Claude Code through Fireworks
+nexus claude status         # confirm the provider and model mapping
+```
+
+Then open this repository in Claude Code as usual and ask it to read `AGENTS.md` (a
+`CLAUDE.md` pointer is included). To choose a model:
+
+```bash
+nexus model list            # browse serverless models
+nexus claude --model <id>   # add a model to Claude Code's /model picker
+nexus auto                  # configure the auto router (optional)
+```
+
+Useful commands: `nexus status` (sign-in, key storage, harnesses), `nexus claude usage`
+(session cost meter), `nexus update` (upgrade the CLI), and `nexus claude off` (restore your
+previous Claude Code settings; Nexus keeps a backup under `~/.nexus/`). Full docs:
+<https://docs.fireworks.ai/nexus>.
 
 ## Controls
 
@@ -95,8 +139,12 @@ Deployment and asset hosting are covered in [docs/DEPLOY.md](docs/DEPLOY.md).
 ## Contributing
 
 Bug reports, gameplay ideas, art and performance work are welcome. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md). By participating you
-agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+[CONTRIBUTING.md](CONTRIBUTING.md), the [good-first issues](docs/GOOD_FIRST_ISSUES.md) and the
+[roadmap](docs/ROADMAP.md). By participating you agree to the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+If you are an AI coding agent, read [AGENTS.md](AGENTS.md) first: it covers the branch rules,
+the verification gates and the module boundaries.
 
 ## Disclaimer
 

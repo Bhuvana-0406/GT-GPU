@@ -39,6 +39,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run format:check
+      - run: npm run catalog:lint
+      - run: npm run attribution:check
       - run: npm run build
 
   invariants:

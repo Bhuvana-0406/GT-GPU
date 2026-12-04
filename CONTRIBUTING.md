@@ -25,6 +25,22 @@ npm run dev
 You do not need the full asset set for unit tests or the production build. You do need it for
 `npm run check` and `npm run smoke`.
 
+### Using Nexus with Claude Code
+
+[Nexus](https://docs.fireworks.ai/nexus) routes Claude Code through Fireworks models. It is
+optional, but the repository is set up for it: [AGENTS.md](AGENTS.md) carries the agent rules
+and `CLAUDE.md` points at it.
+
+```bash
+curl -fsSL https://nexus.fireworks.ai/install.sh | bash
+nexus login
+nexus claude            # route Claude Code through Fireworks
+nexus claude status     # confirm provider and model mapping
+```
+
+`nexus claude off` restores your previous Claude Code settings. See the README for the full
+command set.
+
 ## Finding work
 
 - `good-first-issue` — scoped, documented, low-risk. The in-repo list is

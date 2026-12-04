@@ -19,8 +19,10 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "smoke": "node tools/smoke.mjs",
-    "verify": "npm test && npm run lint && npm run typecheck && npm run format:check && npm run check && npm run build",
+    "verify": "npm test && npm run lint && npm run typecheck && npm run format:check && npm run catalog:lint && npm run attribution:check && npm run check && npm run build",
     "attribution": "node tools/attribution.mjs",
+    "attribution:check": "node tools/attribution.mjs && git diff --exit-code -- ATTRIBUTION.md",
+    "catalog:lint": "node tools/catalog-lint.mjs",
     "assets:fetch": "node tools/fetch-assets.mjs",
     "assets:check": "node tools/fetch-assets.mjs --check"
   },

@@ -10,7 +10,9 @@ is today; the target structure is in [REFACTOR_PLAN.md](REFACTOR_PLAN.md).
 - **Yuka** — pedestrian navmesh steering (`world/pednav.js`).
 - **Vite 8** — dev server and build. No framework, no TypeScript; plain ES modules.
 
-## Boot sequence (`src/main.js`)
+## Boot sequence (`src/boot/game.js`)
+
+`src/main.js` only imports the boot module; the ordered startup below lives in `boot/`.
 
 1. `createRenderer()` builds the WebGL renderer, scene, camera and post-processing composer.
 2. `initInput()`, `initPhysics()` (loads the Rapier WASM) and `prefetchBoot()` start the
@@ -40,6 +42,7 @@ is today; the target structure is in [REFACTOR_PLAN.md](REFACTOR_PLAN.md).
 
 | Directory   | Responsibility                                                         | May import                  |
 | ----------- | ---------------------------------------------------------------------- | --------------------------- |
+| `boot/`     | composition root: build the world, wire systems, start the loop        | everything (once)           |
 | `core/`     | frame loop, renderer, physics adapter, input, assets, config, toon     | three, rapier               |
 | `content/`  | palette and tuning constants; no imports, no side effects              | nothing                     |
 | `world/`    | deterministic map and prop builders, road/band geometry, landmarks     | `core`, `content`, `utils`  |
@@ -63,7 +66,7 @@ the refactor plan. Test keys now live in `harness/`.
   furniture line, frontage. `ZONE` and `acrossStreet` encode the distances.
 - **FootGraph** (`world/footgraph.js`, re-exported by `systems/peds.js`) — walking graph over
   the same street data; pedestrians default to it, with the Yuka navmesh as an optional layer.
-- **`game`** (`main.js`) — the mutable context every system receives. It holds `net`, `phys`,
+- **`game`** (`boot/game.js`) — the mutable context every system receives. It holds `net`, `phys`,
   `groundY`, `events`, and the live subsystems (`player`, `founder`, `peds`, `vehicles`,
   `missions`, `heat`, `ride`, `hud`…). It is a façade today and is documented in the refactor
   plan; new code should take only the dependencies it needs.
