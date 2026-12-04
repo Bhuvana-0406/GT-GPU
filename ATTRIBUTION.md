@@ -4,7 +4,7 @@
 
 This file covers **third-party assets** only. The game source code is licensed under the
 `LICENSE` file in the repository root. Asset files are not distributed in git; they are
-fetched from the pinned dataset `harpreetsahota/grand-theft-gpu-assets@2cb6388a5b9cf99e7e8297f5f96536a33076ca85` documented in the README.
+fetched from the pinned dataset `harpreetsahota/grand-theft-gpu-assets@b911572d862e05324da9c20f558189ca7849ebea` documented in the README.
 
 Catalog version: 2 · assets: 1326 · generated from `tools/catalog.json`.
 
