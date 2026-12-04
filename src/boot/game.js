@@ -38,7 +38,7 @@ import { prefetchBoot } from '../core/prefetch.js';
 
 // Test-only modules are loaded on demand. A normal production boot neither downloads nor
 // parses the harness; ?test=1 pulls these chunks in parallel before the world is built.
-const [testkeys, selftest, telemetry, chasebot, kerbride, tramProbe, tramKeys, looseKeys, frontage] = TEST_MODE
+const [testkeys, selftest, telemetry, chasebot, kerbride, tramProbe, tramKeys, looseKeys, frontage, launchwatch] = TEST_MODE
   ? await Promise.all([
       import('../harness/testkeys.js'),
       import('../harness/selftest.js'),
@@ -49,6 +49,7 @@ const [testkeys, selftest, telemetry, chasebot, kerbride, tramProbe, tramKeys, l
       import('../harness/tramKeys.js'),
       import('../harness/looseKeys.js'),
       import('../harness/frontage.js'),
+      import('../harness/launchwatch.js'),
     ])
   : [];
 
@@ -202,6 +203,7 @@ if (TEST_MODE) {
   looseKeys.installLooseTestKeys(game, props, input, groundY);
   frontage.installFrontageKeys(game, input);
   selftest.installSelfTest(game);
+  launchwatch.installLaunchWatch(game); // logs LAUNCH/BUMP: what the player's car hit when it leaves the ground
   game.telemetry = new telemetry.Telemetry(game);
   game.chaseBot = new chasebot.ChaseBot(game);
   game.kerbRide = new kerbride.KerbRide(game);
