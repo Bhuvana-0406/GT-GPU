@@ -4,7 +4,7 @@ import { input } from '../core/input.js';
 import { groundY, rayToi, phys, G, groups, ALL } from '../core/physics.js';
 import { pedRegionAt } from '../world/pednav.js';
 import { Vehicle } from '../entities/vehicle.js';
-import { Poach } from './poach.js';
+import { Poach } from '../systems/poach.js';
 
 // Extra kerb-view spots for key \ (backslash): [x, z, toward x, toward z, label] (curved blocks)
 const KERB_SPOTS = [[482, 478, 500, 478, 'South Park north curve'], [500, 478, 482, 478, 'South Park north curve, other way'], [395, -975, 415, -935, 'The Embarcadero curve'],

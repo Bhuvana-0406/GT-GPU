@@ -3,7 +3,7 @@
 // Passive monitors (founder walking soles/head, ped stride) accumulate during normal play.
 import * as THREE from 'three';
 import { Founder } from '../entities/founder.js';
-import { CameraRig } from './camera.js';
+import { CameraRig } from '../systems/camera.js';
 import { groundY, rayToi, G } from '../core/physics.js';
 
 const _v = new THREE.Vector3();

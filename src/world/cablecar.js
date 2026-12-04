@@ -267,7 +267,7 @@ function contactProbe(game, tram, mesh, colliders, size) {
 function installSetupKeys(game, tram, poseAt) {
   const r2 = (v) => Math.round(v * 100) / 100;
   input.onKey((code) => {
-    // PageUp/PageDown, not Home: the mantle proof keys already use Home (systems/testkeys.js)
+    // PageUp/PageDown, not Home: the mantle proof keys already use Home (harness/testkeys.js)
     if (code !== 'PageUp' && code !== 'PageDown') return;
     // Shift read at the key press for both keys: placement can run up to 20 s later, once the tram is rolling
     const shift = input.keys.has('ShiftLeft') || input.keys.has('ShiftRight'), flank = code === 'PageUp' && shift;

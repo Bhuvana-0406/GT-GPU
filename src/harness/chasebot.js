@@ -7,7 +7,7 @@
 // see the cruisers' line through it. Nothing here touches tuning, pursuers or game state beyond the keys.
 import { input } from '../core/input.js';
 import { angDiff, clamp } from '../utils/math.js';
-import { routePath } from './routepath.js';
+import { routePath } from '../systems/routepath.js';
 
 // a point on the street each route ends on (2nd/Folsom is at 198, 103)
 const GOALS = { left: { x: 270, z: 35 }, right: { x: 140, z: 160 }, straight: { x: 250, z: 155 } };
