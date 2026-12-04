@@ -10,5 +10,5 @@
     "strict": false,
     "types": []
   },
-  "include": ["src/utils/**/*.js", "src/world/dims.js"]
+  "include": ["src/utils/**/*.js", "src/content/**/*.js", "src/world/dims.js", "src/systems/drivepath.js"]
 }
