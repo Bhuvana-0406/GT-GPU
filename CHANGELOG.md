@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Unit tests for `utils/math`, `utils/heap` and `utils/events` (`npm test`).
+- Headless Rapier tests for ground rays, generic rays and the fixed-step accumulator.
+- Deterministic tests for `DrivePath` geometry and the street band cross-section.
+- Boot-time budget in the smoke test (`SMOKE_BOOT_BUDGET_MS`).
+- `docs/GOOD_FIRST_ISSUES.md` with scoped contributor tasks.
 - Headless boot smoke test (`npm run smoke`): production build, Chrome, in-browser self-test
   and performance budgets.
 - CI workflow with static, invariant and smoke jobs, including pinned asset caching.

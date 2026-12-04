@@ -27,7 +27,8 @@ You do not need the full asset set for unit tests or the production build. You d
 
 ## Finding work
 
-- `good-first-issue` — scoped, documented, low-risk.
+- `good-first-issue` — scoped, documented, low-risk. The in-repo list is
+  [docs/GOOD_FIRST_ISSUES.md](docs/GOOD_FIRST_ISSUES.md).
 - `bug`, `gameplay`, `art`, `performance`, `docs`, `assets` label the rest.
 - The [roadmap](docs/ROADMAP.md) shows what is planned.
 - For a large change, open an issue first so nobody duplicates work.
