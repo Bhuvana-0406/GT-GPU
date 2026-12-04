@@ -76,7 +76,8 @@ update the revision, re-fetch, regenerate `ATTRIBUTION.md`, and re-upload.
 ## Release checklist
 
 1. `npm run verify` and `npm run smoke` green on `main`.
-2. `npm run attribution` produces no unexpected diff.
+2. `npm run attribution` produces no unexpected diff, and the screenshot baseline passes (or
+   was intentionally regenerated).
 3. Tag the release (`v0.x.y`) and update `CHANGELOG.md`.
 4. Deploy `main`; open the preview and play: spawn, drive, enter/exit, pause, night.
 5. Check the browser console for page errors and `SELFTEST FAIL`.

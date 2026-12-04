@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 - Headless Rapier tests for ground rays, generic rays and the fixed-step accumulator.
 - Deterministic tests for `DrivePath` geometry and the street band cross-section.
 - Boot-time budget in the smoke test (`SMOKE_BOOT_BUDGET_MS`).
+- Structural screenshot baseline for the spawn city view, compared on every smoke run.
 - `docs/GOOD_FIRST_ISSUES.md` with scoped contributor tasks.
 - Headless boot smoke test (`npm run smoke`): production build, Chrome, in-browser self-test
   and performance budgets.
