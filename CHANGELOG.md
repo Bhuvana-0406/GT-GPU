@@ -23,6 +23,9 @@ All notable changes to this project are documented here. The format follows
 - Project documentation: README, CONTRIBUTING, ARCHITECTURE, ASSET_GUIDE, ROADMAP,
   CODE_OF_CONDUCT, SECURITY, LICENSE (MIT), issue and pull-request templates.
 - `docs/REFACTOR_PLAN.md`: phased plan from working prototype to community project.
+- `AGENTS.md` and `CLAUDE.md`: agent rules, module map and the verification gates.
+- README: Nexus (Fireworks) install and routing instructions, gameplay screenshot, CI badge.
+- `tools/catalog-lint.mjs` and the release workflow; catalog/attribution checks in CI.
 
 ### Changed
 

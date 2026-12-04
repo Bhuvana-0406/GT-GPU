@@ -1,8 +1,10 @@
 # GitHub Setup
 
-The repository is currently local: `main` is the playable branch, `refactor/foundation` is the
-integration branch, and the phase tags mark verified cutovers. This page is the runbook for
-putting it on GitHub with the protections the CI expects.
+The repository is at <https://github.com/harpreetsahota204/GT-GPU> (public). `main` is the
+playable branch, `refactor/foundation` is the integration branch, and the phase tags mark
+verified cutovers. This page is the runbook for pushing it and applying the protections the CI
+expects. Pushing a repository that contains `.github/workflows/` requires a token with the
+`workflow` scope:
 
 These commands create a repository and change account-level settings. Run them yourself when
 you are ready; nothing here is executed automatically.
@@ -52,7 +54,7 @@ gh label create performance     --color fbca04 --description "Frame time, draw c
 gh label create assets          --color c2e0c6 --description "Catalog, licensing, pipeline"
 gh label create docs            --color 0075ca --description "Documentation and guides"
 gh label create tooling         --color 5319e7 --description "CI, tests, build"
-gh label create good-first-issue --color 7057ff --description "Scoped, low-risk, documented"
+gh label create good first issue --color 7057ff --description "Scoped, low-risk, documented"
 gh label create needs-triage    --color e4e669 --description "Not yet classified"
 gh label create blocked         --color 000000 --description "Waiting on a decision or dependency"
 ```
@@ -65,7 +67,7 @@ example:
 ```bash
 gh issue create \
   --title "Generate the music credits from the catalog" \
-  --label good-first-issue,docs \
+  --label good first issue,docs \
   --body "See docs/GOOD_FIRST_ISSUES.md → Small → Generate the music credits from the catalog."
 ```
 

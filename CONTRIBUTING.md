@@ -43,7 +43,7 @@ command set.
 
 ## Finding work
 
-- `good-first-issue` — scoped, documented, low-risk. The in-repo list is
+- `good first issue` — scoped, documented, low-risk. The in-repo list is
   [docs/GOOD_FIRST_ISSUES.md](docs/GOOD_FIRST_ISSUES.md).
 - `bug`, `gameplay`, `art`, `performance`, `docs`, `assets` label the rest.
 - The [roadmap](docs/ROADMAP.md) shows what is planned.
