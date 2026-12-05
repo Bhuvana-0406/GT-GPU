@@ -6,7 +6,7 @@ import { buildKit, WIND_VERT } from './kit.js';
 import { toonMat } from '../core/toon.js';
 import { groundY, G, phys, groups, ALL } from '../core/physics.js';
 import { loadGLTF } from '../core/assets.js';
-import { CURB, WALK_W } from './roadnet.js';
+import { CURB, WALK_W, tunnelPortals } from './roadnet.js';
 import { ZONE, isInner } from './band.js';
 import { TEST_MODE } from '../core/config.js';
 import { hash01, seeded, floatGeometry } from '../utils/math.js';
@@ -328,6 +328,27 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     const x = it.x + Math.cos(it.yaw) * 2.2, z = it.z - Math.sin(it.yaw) * 2.2;
     if (okSpot(x, z, 0.3)) P.busstop.push({ x, z, yaw: it.yaw, s: 1 });
   }
+  // Tunnel mouths that open metres below the street (Stockton at Bush): barricade the lip with jersey
+  // barriers and back the row with one solid static box, so a car or player cannot drop into the bore.
+  const portals = mapData?.streets ? tunnelPortals(mapData.streets.edges) : [];
+  for (const pt of portals) {
+    const ax = -pt.dz, az = pt.dx; // across the mouth
+    const yaw = Math.atan2(ax, az);
+    const n = Math.max(3, Math.ceil(pt.width / 2.2));
+    for (let i = 0; i < n; i++) {
+      const off = (i - (n - 1) / 2) * (pt.width / n);
+      P.jersey.push({ x: pt.x + ax * off, z: pt.z + az * off, y: pt.y, yaw, s: 1, fixed: true });
+    }
+    // three's Y rotation maps local +x to (cos, 0, -sin): this turns the box's long axis across the mouth
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-az, ax));
+    phys.world.createCollider(
+      phys.R.ColliderDesc.cuboid(pt.width / 2, 1.5, 0.45)
+        .setTranslation(pt.x, pt.y + 1.3, pt.z)
+        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+        .setCollisionGroups(groups(G.BOUNDARY, ALL)), // BOUNDARY: solid for cars and people, ignored by ground rays
+    );
+  }
+
   console.info(`[props] ${nParks} park pockets (${nSquares} squares) of ${parkSites.length} open sites; ${P.tree.length} broadleaf trees, ${P.palm.length} palms`);
 
   // test mode: where every placed piece stands relative to the carriageway edge (BANDPROPS line, tools/band-audit.mjs
@@ -387,7 +408,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       const key = cellKey(it.x, it.z);
       if (!knockGrid.has(key)) knockGrid.set(key, []);
       knockGrid.get(key).push(it);
-      it.collider = propCollider(k, it);
+      it.collider = it.fixed ? null : propCollider(k, it);
     }
   }
 
@@ -426,6 +447,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         if (!list) continue;
         for (const it of list) {
           const light = LIGHT.has(it.kind);
+          if (it.fixed) continue;
           if (it.knocked && !light) continue;
           const rx = it.x - p.x, rz = it.z - p.z;
           const lon = rx * fx + rz * fz, lat = rx * -fz + rz * fx, r = KR[it.kind] || 0.3;
