@@ -15,9 +15,32 @@ const PAINTS = [
 // Fleet mix (weights by repetition): robotaxis and SUVs stay the most common, with vans, a cab, minis, classic
 // sedans and muscle cars, and the odd ambulance. Each kind on screen costs one instanced wheel draw call.
 const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle', 'vintage', 'cab', 'mini', 'muscle', 'cab', 'ambulance', 'kei', 'kei', 'bus', 'fire'];
+// Night fleet: the kinds that read as night traffic. Cabs (and the patrol sedan, added by patrolKind) carry the
+// scene after dark, and the heavy service vehicles (bus, fire truck, van) thin out. Same models and the same
+// one-police-car rule; only the weights change, and only for cars spawned while the night blend is up.
+const NIGHT_KINDS = ['cab', 'cab', 'cab', 'cab', 'cab', 'taxi', 'taxi', 'suv', 'suv', 'compact', 'compact', 'mini', 'mini', 'mini', 'muscle', 'kei', 'kei', 'kei', 'ambulance', 'bus'];
 // The occasional police sedan on patrol: plain traffic (lane AI, no siren), taking the place of the kind drawn for
 // a car spawned out of sight (the start-up fill included), at most one in the traffic ring at a time.
 const POLICE_SHARE = 1 / 10;
+const POLICE_SHARE_NIGHT = 0.16;
+// Share of the daytime fleet the traffic ring and the on-street crowd shed after dark (see Peds as well).
+export const NIGHT_DENSITY = 0.33;
+
+/**
+ * Kind for a car spawned out of sight. At night the fleet is drawn from NIGHT_KINDS for a share of the night blend
+ * (so the mix eases in with the sky rather than switching at a threshold); by day it is exactly KINDS.
+ * Exported for the fixed-sample mix audit.
+ */
+export function fleetKindAt(night, rnd = Math.random) {
+  const n = clamp(night, 0, 1);
+  const pool = n > 0 && rnd() < n ? NIGHT_KINDS : KINDS;
+  return pool[Math.floor(rnd() * pool.length)];
+}
+
+/** Police patrol share for the current night blend (still at most one traffic police car, see patrolKind). */
+export function policeShareAt(night) {
+  return POLICE_SHARE + (POLICE_SHARE_NIGHT - POLICE_SHARE) * clamp(night, 0, 1);
+}
 const _p = {}, _q = {}, _q2 = {}, _upv = new THREE.Vector3();
 const XTRACK = 1.5; // steering back from left of the lane path: atan(1.5 * dev / (speed + 2)) rad
 let nextPrio = 0; // per-car right-of-way rank for mutual blocks (lower goes first); fixed for the car's lifetime
@@ -303,15 +326,32 @@ export class Traffic {
     return null;
   }
 
+  /** Night blend 0..1 (the sky owns the value); 0 when the game has no sky (unit tests). */
+  night() {
+    return this.g.sky ? clamp(this.g.sky.state.night, 0, 1) : 0;
+  }
+
   // kind drawn for a car spawned out of sight: the fleet mix, or now and then the one police patrol car
   patrolKind() {
-    const cop = Math.random() < POLICE_SHARE && !this.g.vehicles.some((v) => v.kind === 'police' && v.role === 'traffic');
+    const cop = Math.random() < policeShareAt(this.night()) && !this.g.vehicles.some((v) => v.kind === 'police' && v.role === 'traffic');
     return cop ? 'police' : undefined;
   }
 
   async spawnAt(sp, pose = this.g.net.lanePose(sp.e, sp.dir, sp.lane, sp.s, {}), kind) {
-    kind = kind || KINDS[Math.floor(Math.random() * KINDS.length)];
-    const v = await Vehicle.create(this.g.scene, kind, pose.x, pose.z, Math.atan2(pose.fx, pose.fz), { paint: PAINTS[Math.floor(Math.random() * PAINTS.length)], role: 'traffic', y: pose.y });
+    kind = kind || fleetKindAt(this.night());
+    // The choice is async (the model load): two concurrent spawns could both have drawn the patrol car before
+    // either was in game.vehicles. A pending flag, set before the await, keeps the traffic ring to one police car.
+    let police = false;
+    if (kind === 'police') {
+      if (this.policePending || this.g.vehicles.some((v) => v.kind === 'police' && v.role === 'traffic')) kind = fleetKindAt(this.night());
+      else { police = true; this.policePending = true; }
+    }
+    let v;
+    try {
+      v = await Vehicle.create(this.g.scene, kind, pose.x, pose.z, Math.atan2(pose.fx, pose.fz), { paint: PAINTS[Math.floor(Math.random() * PAINTS.length)], role: 'traffic', y: pose.y });
+    } finally {
+      if (police) this.policePending = false;
+    }
     // pass the measured body length: a 12 m bus / 9.5 m fire truck gets the long-vehicle profile (LaneAI)
     v.ai = new LaneAI(this.g.net, sp.e, sp.dir, sp.lane, sp.s, kind, v.tpl.size.z);
     v.prio = nextPrio++;
@@ -554,28 +594,38 @@ export class Traffic {
     this.timer = 0.5;
     const g = this.g;
     const traffic = g.vehicles.filter((v) => v.role === 'traffic');
+    // Night density: the ring keeps roughly two thirds of its daytime cars (NIGHT_DENSITY). At day dens = 1,
+    // so the old cap and thresholds are untouched; after dark, surplus cars are recycled only from out of view
+    // (seen() below), the same rule that already governs distance recycling.
+    const dens = 1 - NIGHT_DENSITY * this.night();
+    const cap = Math.round((this.count + 6) * dens);
+    let surplus = traffic.length - cap;
     for (const v of traffic) {
       const d = Math.hypot(v.curP.x - center.x, v.curP.z - center.z);
       const flipped = _upv.set(0, 1, 0).applyQuaternion(v.curQ).y < 0.3;
       // recycle when far, stuck on geometry for 8 s, stalled for any reason for 20 s, at a one-way dead end, or
       // flipped — only where the player can't see it vanish
       const stuck = v.ai && (v.ai.blockT > 8 || (v.ai.stallT || 0) > 20 || v.ai.deadEnd);
-      if ((d > TUNE.trafficRing || stuck || flipped) && !this.seen(v.curP.x, v.curP.z)) {
+      const unseen = !this.seen(v.curP.x, v.curP.z);
+      // a surplus night car goes once it is out of view and clear of the spawn area, so thinning never pops
+      const surplusCull = dens < 1 && surplus > 0 && d > 35 && unseen;
+      if ((d > TUNE.trafficRing || stuck || flipped || surplusCull) && unseen) {
         if (v.ai && v.ai.hold) this.holds.get(v.ai.hold.node)?.delete(v);
         v.dispose(g.scene);
         g.vehicles.splice(g.vehicles.indexOf(v), 1);
+        if (surplusCull) surplus--;
       }
     }
     const n = g.vehicles.filter((v) => v.role === 'traffic').length;
     // keep the street in front of the camera moving: top up when fewer than 5 cars are ahead within 100 m
     const cam = g.camera, fx = -cam.matrixWorld.elements[8], fz = -cam.matrixWorld.elements[10];
     const ahead = traffic.filter((v) => { const dx = v.curP.x - center.x, dz = v.curP.z - center.z, d = Math.hypot(dx, dz); return d < 100 && (dx * fx + dz * fz) / (d || 1) > 0.6; }).length;
-    if (ahead < 5 && n < this.count + 6) {
+    if (ahead < Math.max(3, Math.round(5 * dens)) && n < cap) {
       this.spawning = true;
       try { await this.spawnAhead(center); } finally { this.spawning = false; }
       return;
     }
-    if (n < this.count) {
+    if (n < Math.round(this.count * dens)) {
       this.spawning = true;
       this.flip = !this.flip;
       try {

@@ -8,6 +8,7 @@ import { TOON } from './toon.js';
 import { stepPhysics, phys } from './physics.js';
 import { SUN_VIEW, syncVehicleLights, syncWheels } from '../render/vehicleModel.js';
 import { syncContactShadows } from '../entities/shadowblob.js';
+import { syncPoliceLights } from '../systems/policeLights.js';
 import { settings } from './settings.js';
 
 /**
@@ -115,6 +116,8 @@ export function startGameLoop(game) {
     const night = game.sky.state.night;
     for (const v of game.vehicles) v.render(phys.alpha, night);
     syncVehicleLights(scene, game.vehicles, camera, night, renderer.domElement.height);
+    // police roof lamps + their coloured pools on the road: two batched draws, fake light (systems/policeLights.js)
+    syncPoliceLights(scene, game.vehicles, night, TOON.uTime.value);
     const car = game.player.car;
     if (car) focus.copy(car.group.position);
     else focus.copy(game.founder.group.position);
