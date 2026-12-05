@@ -43,6 +43,12 @@ const DECIDUOUS = new Set(['oak', 'sycamore', 'elm']);
 // Broadleaf LOD uses separate thresholds so crossing one ring cannot flap the species/shape on successive restreams.
 const LOD_NEAR = 55, LOD_FAR = 70; // m: return to full geometry inside 55, switch to the kit's 3-clump tree past 70
 const TREE_CAP = 460; // BatchedMesh instances: street trees + palms + park trees, shrubs and flower beds near the player
+
+// Hysteresis for the tree LOD swap: a tree only moves to the impostor past 70 m and back to full
+// geometry inside 55 m, so a tree resting near one threshold cannot flap. Exported for the unit test.
+export function treeLODFar(dist, wasFar) {
+  return dist > LOD_FAR ? true : dist < LOD_NEAR ? false : wasFar === true;
+}
 const _src = new THREE.Color(), _leaf = new THREE.Color(0x6E9A58), _bark = new THREE.Color(0x7A6150), _sun = new THREE.Color(0xB8CC6A), _cool = new THREE.Color(0x2F5A4A);
 
 async function treeGeometry(url) {
@@ -458,6 +464,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
 
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
   let lastC = null;
+  const placedGreens = []; // the trees currently holding a BatchedMesh slot: `_slot` + `_far` are their LOD state
   const visible = { counts: {} };
   function stream(center, force = false) {
     if (!force && lastC && Math.hypot(center.x - lastC.x, center.z - lastC.z) < 60) return;
@@ -498,16 +505,16 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
         if (d < (it.g === 'lawn' ? lr : it.g === 'bush' || it.g === 'flowers' || it.g === 'lady' ? sr : tr)) { it._d = d; items.push(it); }
       }
       items.sort((a, b) => a._d - b._d);
+      placedGreens.length = 0;
       let n = 0, tris = 0;
       for (const it of items) {
         if (n >= TREE_CAP) break;
-        if (DECIDUOUS.has(it.g)) {
-          if (it._d > LOD_FAR) it._far = true;
-          else if (it._d < LOD_NEAR || it._far === undefined) it._far = false;
-        }
+        if (DECIDUOUS.has(it.g)) it._far = treeLODFar(it._d, it._far);
         const far = it._far === true;
         const g = far ? 'lod' : it.g;
         if (n < treesUsed) trees.setGeometryIdAt(n, geoId[g]); else { trees.addInstance(geoId[g]); treesUsed++; }
+        it._slot = n;
+        placedGreens.push(it);
         _q.setFromAxisAngle(UP, it.yaw);
         if (it.tilt) _q.premultiply(it.tilt);
         treeScale(it, far);
@@ -528,5 +535,27 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     signLayer.build(near);
     visible.counts.signs = near.length;
   }
-  return { stream, P, signs, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats };
+
+  // Tree LOD is re-checked every frame against the player. A restream only runs every 60 m, so a
+  // swap decided there used to stay frozen while the player walked up to the tree and then popped
+  // at an arbitrary moment. The slot keeps its instance; only its geometry id and scale change.
+  function updateTreeLOD(center) {
+    let swaps = 0;
+    for (const it of placedGreens) {
+      if (!DECIDUOUS.has(it.g)) continue;
+      const far = treeLODFar(Math.hypot(it.x - center.x, it.z - center.z), it._far);
+      if (far === (it._far === true)) continue;
+      it._far = far;
+      trees.setGeometryIdAt(it._slot, geoId[far ? 'lod' : it.g]);
+      _q.setFromAxisAngle(UP, it.yaw);
+      if (it.tilt) _q.premultiply(it.tilt);
+      treeScale(it, far);
+      _p.set(it.x, it.y, it.z);
+      trees.setMatrixAt(it._slot, _m.compose(_p, _q, _s));
+      swaps++;
+    }
+    visible.counts.lodSwaps = swaps;
+    return swaps;
+  }
+  return { stream, updateTreeLOD, P, signs, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats };
 }

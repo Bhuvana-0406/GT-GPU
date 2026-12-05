@@ -86,6 +86,10 @@ previous Claude Code settings; Nexus keeps a backup under `~/.nexus/`). Full doc
 | N                        | toggle night                                  |
 | Esc                      | pause                                         |
 
+Movement and car keys can be rebound from the pause menu (Esc), which also has a **Reduced motion**
+toggle that removes camera shake and capture hitstop. Both settings persist in `localStorage`
+under `gtgpu.settings.v1`.
+
 `?test=1` enables the developer harness: key `0` runs the in-browser self-test, `1`–`4` set up
 scenarios, `9` records telemetry and `\`, `-`, `Home` run geometry and animation probes. See
 [DONE.md history](docs/history/BUILD_LOG.md) for the full key map and what each probe measures.

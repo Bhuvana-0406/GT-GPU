@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { toonMat } from '../core/toon.js';
 import { hash01 } from '../utils/math.js';
+import { ASSET } from '../core/config.js';
 import { ZONE } from './band.js';
 
 // [name, tagline, kicker] — the kicker is the small line above the name (what the shop actually is)
@@ -66,11 +67,12 @@ const PAL = [
   ['#14141C', '#B6FF5C', '#3EE6FF', '#22222E'],
 ];
 
+// Font files join the asset origin, so a deployment can serve the pack from a CDN (VITE_ASSET_BASE).
 const FONTS = [
-  ['Anton', '/assets/gt-gpu/google-fonts/anton/Anton-Regular.ttf', {}],
-  ['Bebas Neue', '/assets/gt-gpu/google-fonts/bebasneue/BebasNeue-Regular.ttf', {}],
-  ['Rajdhani', '/assets/gt-gpu/google-fonts/rajdhani/Rajdhani-Bold.ttf', { weight: '700' }],
-  ['Share Tech Mono', '/assets/gt-gpu/google-fonts/sharetechmono/ShareTechMono-Regular.ttf', {}],
+  ['Anton', ASSET + 'google-fonts/anton/Anton-Regular.ttf', {}],
+  ['Bebas Neue', ASSET + 'google-fonts/bebasneue/BebasNeue-Regular.ttf', {}],
+  ['Rajdhani', ASSET + 'google-fonts/rajdhani/Rajdhani-Bold.ttf', { weight: '700' }],
+  ['Share Tech Mono', ASSET + 'google-fonts/sharetechmono/ShareTechMono-Regular.ttf', {}],
 ];
 async function loadFonts() {
   if (typeof FontFace === 'undefined') return;

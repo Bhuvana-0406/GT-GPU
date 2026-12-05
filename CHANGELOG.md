@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to use
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-05
+
+### Added
+
+- A boot asset tier: `npm run assets:fetch -- --tier boot` fetches the 43 spawn-critical files
+  (~42 MiB) instead of the full 732 MB set; the manifest is drift-checked against `prefetch.js`.
+- Persisted player settings (`gtgpu.settings.v1`): remappable movement, drive, jump, sprint,
+  interact, reset and camera keys (arrows and right Shift stay fixed aliases), plus a reduced-motion
+  option that removes camera shake and capture hitstop and defaults from `prefers-reduced-motion`.
+- A telemetry-free GitHub Pages workflow: the static build streams assets from the pinned dataset
+  and fails if any play-data endpoint reaches `dist`.
+- Pedestrian render interface (`render/pedView.js`): sim/ped.js is simulation-only again.
+- Unit tests for tree LOD hysteresis, settings persistence and asset-tier drift (86 total).
+
+### Changed
+
+- Tree LOD is re-evaluated every frame rather than at 60 m restreams, so a tree no longer swaps
+  between full geometry and its impostor at an arbitrary moment as the player approaches.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

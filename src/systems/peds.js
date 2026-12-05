@@ -1,14 +1,15 @@
 // The street crowd: spawns, streams and recycles pedestrians, plans their walks and
 // handles crowd-level collisions. A single person is sim/ped.js.
 import { groups, ALL, G, groundY } from '../core/physics.js';
-import { Avatar, atlasCrowdBodies } from '../entities/avatar.js';
+import { atlasCrowdBodies } from '../entities/avatar.js';
 import { TUNE, TEST_MODE } from '../core/config.js';
 import { HitReaction, launchVelocity } from '../entities/hitreaction.js';
 import { FootGraph } from '../world/footgraph.js';
 import { findPedPath, snapToPedMesh, pedRegionAt, relaxPath } from '../world/pednav.js';
 import { kerbSummary } from '../sim/kerbstep.js';
+import { crowdTint, lookOf, preloadBodies } from '../render/pedView.js';
 import {
-  PED_TYPES, crowdTint, IDLES, sexOf, LOITER_IDLES, preloadBodies, TypeDeck,
+  PED_TYPES, IDLES, sexOf, LOITER_IDLES, TypeDeck,
   RADIUS, PED_FAR_D, MESH_CROWD, PLAN_CAP, spotKey, makeNav, navLeft,
   kerbStats, resetKerbStats, Ped,
 } from '../sim/ped.js';
@@ -97,7 +98,7 @@ export class Peds {
         // downloading: with the game already running (loop.js streams the crowd in) they would stand at (0, 0) for
         // those frames, so they stay hidden until they stand on their spot (Peds.render moves the group there)
         p.group.visible = false;
-        await p.avatar.setIdle(LOITER_IDLES[k]);
+        await p.view.setIdle(LOITER_IDLES[k]);
         p.edge = this.graph.sidewalks[0]; p.loiter = true; p.place({ x: sp.x, z: sp.z }); p.yaw = sp.yaw;
         p.group.visible = true;
         this.list.push(p);
@@ -115,12 +116,12 @@ export class Peds {
     const near = new Set(this.list.filter((q) => Math.hypot(q.cur.x - p.cur.x, q.cur.z - p.cur.z) < 40).map((q) => q.type));
     const type = this.deck.next(near);
     try {
-      const tint = crowdTint();
-      const av = await Avatar.create(type, { castShadow: false, tint, crowd: true });
-      await av.setIdle(IDLES[sexOf(type)]);
-      if (Math.hypot(p.cur.x - center.x, p.cur.z - center.z) < 50 && this.g.isVisible(p.cur.x, p.cur.z)) { av.dispose(); return; }
-      p.group.remove(p.avatar.root); p.avatar.dispose();
-      p.group.add(av.root); p.avatar = av; p.type = type; p.sex = sexOf(type); p.look = `${type}:${tint ? tint.to : 'own'}`;
+      const tint = crowdTint(), sex = sexOf(type);
+      // the view owns the body swap; abandon it if they walked into view while the template loaded
+      const swapped = await p.view.setBody(type, sex, tint, IDLES[sex],
+        () => !(Math.hypot(p.cur.x - center.x, p.cur.z - center.z) < 50 && this.g.isVisible(p.cur.x, p.cur.z)));
+      if (!swapped) return;
+      p.type = type; p.sex = sex; p.look = lookOf(type, tint);
     } catch (e) { console.warn('ped reskin', e); } finally { p.reskinning = false; }
   }
 
@@ -312,7 +313,7 @@ export class Peds {
       // (KERB line)
       if (p.grounded && p.avatar.root.visible && !p.kstep && !(p.visLag > 0.01)) {
         const gy = groundY(x, z, p.cur.y + 2, 4);
-        if (gy !== null) { const e = p.avatar.soleWorldY() - gy, S = kerbStats().sole; S.n++; if (Math.abs(e) > 0.03) { S.bad++; if (Math.abs(e) > 0.08 && S.log.length < 12) S.log.push({ at: [Math.round(x * 10) / 10, Math.round(z * 10) / 10], e: +e.toFixed(3), body: +(p.cur.y - gy).toFixed(3), vis: +(p.visY - gy).toFixed(3), rideT: +(p.rideT || 0).toFixed(2), why: p.rideWhy || null, holds: p.edgeHolds || 0 }); } if (Math.abs(e) > Math.abs(S.worst)) S.worst = e; }
+        if (gy !== null) { const e = p.view.soleWorldY() - gy, S = kerbStats().sole; S.n++; if (Math.abs(e) > 0.03) { S.bad++; if (Math.abs(e) > 0.08 && S.log.length < 12) S.log.push({ at: [Math.round(x * 10) / 10, Math.round(z * 10) / 10], e: +e.toFixed(3), body: +(p.cur.y - gy).toFixed(3), vis: +(p.visY - gy).toFixed(3), rideT: +(p.rideT || 0).toFixed(2), why: p.rideWhy || null, holds: p.edgeHolds || 0 }); } if (Math.abs(e) > Math.abs(S.worst)) S.worst = e; }
       }
       if (busy || p.waitPlan) { p._ph = null; p._stuckT = 0; continue; }
       (p._ph ||= []).push({ x, z });
@@ -509,12 +510,12 @@ export class Peds {
     for (const p of this.list) {
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
       const show = d < 50;
-      if (p.avatar.root.visible !== show) p.avatar.root.visible = show;
+      if (p.view.visible !== show) p.view.setVisible(show);
       if (show) {
-        p.render(alpha, dt);
+        p.view.render(p, alpha, dt, kerbStats());
         // far body past PED_FAR_D from the camera (2 m of hysteresis so nobody flickers between the two)
         const dc = p.group.position.distanceTo(cam);
-        p.avatar.setFar(p.avatar.far ? dc > PED_FAR_D - 2 : dc > PED_FAR_D);
+        p.view.setFar(p.view.far ? dc > PED_FAR_D - 2 : dc > PED_FAR_D);
       } else { p.group.position.copy(p.cur); }
     }
     this.timer -= dt;

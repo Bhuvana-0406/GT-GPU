@@ -1,14 +1,14 @@
-// The pedestrian unit: body, Rapier character controller, movement, reactions and
-// collisions. The crowd that owns and streams these people is systems/peds.js.
+// The pedestrian unit: Rapier character controller, movement, reactions and collisions. Its body and
+// per-frame pose belong to the PedView (render/pedView.js). The crowd that owns and streams these people
+// is systems/peds.js.
 import * as THREE from 'three';
 import { phys, G, groups, ALL, groundY, rayToi } from '../core/physics.js';
-import { Avatar, emoteClip } from '../entities/avatar.js';
-import { makeContactShadow } from '../entities/shadowblob.js';
+import { PedView, crowdTint, lookOf } from '../render/pedView.js';
 import { TEST_MODE } from '../core/config.js';
 import { angDiff } from '../utils/math.js';
 import { FootGraph } from '../world/footgraph.js';
 import { pedRegionAt, pedRegionNear } from '../world/pednav.js';
-import { kerbStepMove, kerbEdgeHold, kerbVisY, kerbWatch, kerbVisWatch, KERB_STATS_EMPTY } from './kerbstep.js';
+import { kerbStepMove, kerbEdgeHold, kerbWatch, KERB_STATS_EMPTY } from './kerbstep.js';
 
 // Steering: how fast a walker can turn toward a new heading (rad/s), and the time constant of a shove's decay (s).
 export const TURN_RATE = 6, PUSH_TAU = 0.2;
@@ -63,25 +63,9 @@ export const PED_TYPES = [
   'male-adult-13', 'male-adult-15', 'male-adult-16', 'male-adult-18', 'male-adult-20',
   'business-male-05', 'business-male-06', 'delivery-male-01', 'sports-male-03',
 ];
-// A clothing colour for three in four people: any saturated non-skin clothing pixel is recoloured (Avatar tint, a
-// shader uniform: no extra textures or draws). Lime/yellow-green is the founder's hoodie, so it's never used.
-const CROWD_HUES = [0.0, 0.04, 0.09, 0.55, 0.6, 0.66, 0.72, 0.8, 0.88, 0.95];
-export function crowdTint() {
-  if (Math.random() < 0.25) return null;
-  const h = CROWD_HUES[Math.floor(Math.random() * CROWD_HUES.length)];
-  return { from: 0.5, width: 0.5, to: new THREE.Color().setHSL(h, 0.6, 0.45).getHex(), sat: 0.45 + Math.random() * 0.3, gain: 1.0 };
-}
 export const IDLES = { f: 'f-idle-neutral-02', m: 'm-idle-neutral-02' };
 export const sexOf = (type) => (type.includes('female') ? 'f' : 'm');
 export const LOITER_IDLES = ['m-cell-phone-talk-01', 'f-gestic-talk-neutral-01', 'f-idle-neutral-02', 'm-gestic-listen-neutral-01', 'f-gestic-talk-relaxed-01', 'm-idle-neutral-02'];
-
-// Downloads (and retargets) bodies four at a time instead of one after another.
-export async function preloadBodies(types, n = 4) {
-  const queue = [...new Set(types)];
-  await Promise.all(Array.from({ length: n }, async () => {
-    while (queue.length) { const t = queue.shift(); try { await Avatar.preload(t); } catch (e) { console.warn('ped body', t, e); } }
-  }));
-}
 
 /**
  * Deals crowd bodies like a shuffled deck: every type once before any repeats, reshuffled each round, and never one
@@ -150,17 +134,18 @@ let kerbS = null;
 export const kerbStats = () => (kerbS ||= KERB_STATS_EMPTY());
 
 export class Ped {
+  // The body, contact shadow and animation belong to the view. These read through for the crowd/harness, which
+  // still inspect a person's rig (root visibility, bones, sole height); the simulation itself never styles them.
+  get avatar() { return this.view.avatar; }
+  get group() { return this.view.group; }
+
   static async create(scene, type, edge, s, dir) {
     const p = new Ped();
     p.type = type;
-    const tint = crowdTint();
-    p.look = `${type}:${tint ? tint.to : 'own'}`; // body + clothing colour: what a player reads as "someone else"
-    p.avatar = await Avatar.create(type, { castShadow: false, tint, crowd: true });
     p.sex = sexOf(type);
-    await p.avatar.setIdle(IDLES[p.sex]);
-    p.group = new THREE.Group();
-    p.group.add(p.avatar.root, makeContactShadow(0.8, 0.8));
-    scene.add(p.group);
+    const tint = crowdTint();
+    p.look = lookOf(type, tint); // body + clothing colour: what a player reads as "someone else"
+    p.view = await PedView.create(scene, type, { tint, idle: IDLES[p.sex], sex: p.sex });
     p.edge = edge; p.s = s; p.dir = dir; p.speed = 1.1 + Math.random() * 0.3; p.blockT = 0; p.yaw = 0; p.vy = 0;
     edge && p.place();
     return p;
@@ -221,7 +206,7 @@ export class Ped {
     this.lookAt = { x: fromX, z: fromZ };
     const annoyed = Math.random() < 0.45;
     this.pauseT = annoyed ? 1.7 : 0.7;
-    if (annoyed) this.avatar.emote(emoteClip('annoyed', this.sex), 1.5);
+    if (annoyed) this.view.emote('annoyed', 1.5);
     return true;
   }
 
@@ -242,7 +227,7 @@ export class Ped {
     this.restYaw ??= this.yaw;
     this.lookAt = { x: fromX, z: fromZ };
     this.pauseT = dist > 0 ? 1.9 : 1.5;
-    this.avatar.emote(emoteClip('nervous', this.sex), this.pauseT + 0.3);
+    this.view.emote('nervous', this.pauseT + 0.3);
     return true;
   }
 
@@ -268,7 +253,7 @@ export class Ped {
       this.recoverUntil = performance.now() / 1000 + 10; // walking back from wherever they landed (crowd audit)
       this.gotUp = r.kind || 'shove';
       this.pauseT = 2.2; this.lookAt = null;
-      this.avatar.emote(emoteClip(r.kind === 'car' ? 'recover' : 'annoyed', this.sex), 2.2);
+      this.view.emote(r.kind === 'car' ? 'recover' : 'annoyed', 2.2);
     }
     // not walking, not grounded: the self-test's sole and stride monitors skip people mid-reaction
     this.grounded = false; this.planar = 0;
@@ -459,28 +444,6 @@ export class Ped {
         this.edge = n; this.dir = n.from === node ? 1 : -1; this.s = this.dir > 0 ? 0 : n.len;
       } else { this.dir = -this.dir; this.s = Math.max(0, Math.min(e.len, this.s)); }
     }
-  }
-  render(alpha, dt) {
-    this.group.position.lerpVectors(this.prev, this.cur, alpha);
-    const r = this.reacting;
-    // hit reaction pose (HitReaction.pitch): tumbling, lying flat, getting up
-    const pitch = r ? r.pitch() : 0;
-    // pitch only the body: the contact shadow (also in the group) must stay flat on the ground
-    this.group.rotation.y = this.yaw;
-    this.avatar.root.rotation.x = pitch;
-    if (r) { this.avatar.root.rotation.z = 0; this.avatar.updateLoco(0, dt); this.visY = undefined; return; }
-    // visual feet: on the surface under the body centre when grounded (a capsule resting on a kerb edge), climbing
-    // and stepping down kerbs at walking-step speed rather than in one frame (kerbVisY)
-    this.group.position.y = kerbVisY(this, this.group.position.y, dt, groundY);
-    // stagger lean: in over 0.1 s, springs back over ~0.5 s
-    if (this.lean) {
-      const L = this.lean, e = L.t < 0.1 ? L.t / 0.1 : Math.exp(-(L.t - 0.1) / 0.18);
-      this.avatar.root.rotation.x = L.pitch * e; this.avatar.root.rotation.z = L.roll * e;
-    } else this.avatar.root.rotation.z = 0;
-    if (this.hop) this.group.position.y += 0.12 * Math.sin(Math.PI * Math.min(1, this.hop.t / 0.3));
-    if (TEST_MODE) kerbVisWatch(this, this.group.position.y, dt, kerbStats());
-    this.avatar.tickGesture(dt);
-    this.avatar.updateLoco(this.planar || 0, dt);
   }
 }
 

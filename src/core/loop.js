@@ -8,6 +8,7 @@ import { TOON } from './toon.js';
 import { stepPhysics, phys } from './physics.js';
 import { SUN_VIEW, syncWheels } from '../render/vehicleModel.js';
 import { syncContactShadows } from '../entities/shadowblob.js';
+import { settings } from './settings.js';
 
 /**
  * Start the render loop for a composed game context.
@@ -68,6 +69,7 @@ export function startGameLoop(game) {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     let gdt = dt;
+    if (settings.reducedMotion) game.hitstop = 0; // reduced motion: capture never freezes/slows the sim
     if (game.hitstop > 0) {
       game.hitstop -= dt;
       gdt = 0;
@@ -152,6 +154,7 @@ export function startGameLoop(game) {
     frustum.setFromProjectionMatrix(projM);
     game.traffic.manage(dt, focus);
     game.props.stream(focus);
+    game.props.updateTreeLOD(focus); // every frame: a restream is 60 m apart, the tree LOD band is 55-70 m
     game.micro.stream(focus);
     game.halos.update(focus);
     game.fx.update(dt);
