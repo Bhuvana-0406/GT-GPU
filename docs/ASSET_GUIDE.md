@@ -29,6 +29,33 @@ The catalog records the dataset and revision:
 `npm run assets:fetch` downloads that exact revision. To move to a new dataset revision, update
 `revision` (and `version`) in the catalog, fetch, and run `npm run check`.
 
+## Asset tiers
+
+The full set is about 732 MB, but a spawn-area boot only needs a fraction of it. Named subsets
+are recorded in `tools/asset-tiers.json`; **the full set remains the default**, so
+`npm run assets:fetch` and `npm run assets:check` behave exactly as before.
+
+| Tier   | Contents                                                                                                                                                                                                               | Size    |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `full` | Every catalogued asset (the default when `--tier` is omitted)                                                                                                                                                          | ~732 MB |
+| `boot` | City GLB plus `buildings`/`streets`/`paths` JSON, trees, street furniture, micromobility, the founder avatar and animation library, four mission NPCs (body + idle), the parked car, cable car and GPU loot — 43 files | ~42 MiB |
+
+`boot` is the list `src/core/prefetch.js` requests before the loading screen clears, so it is
+enough to spawn and play. It does not include random traffic vehicles, pedestrian crowd bodies,
+textures or audio; those load lazily or are opt-in, and the game fetches them from the asset tree
+once a full checkout or a deliberate fetch adds them.
+
+```bash
+npm run assets:fetch -- --tier boot    # fast first run (~42 MiB)
+npm run assets:check -- --tier boot    # report boot files only
+npm run assets:fetch                  # full set (today's behaviour)
+npm run assets:fetch -- --tier full    # explicit spelling of the default
+```
+
+A tier fetch passes explicit file paths to `hf download`, so it never pulls the whole revision.
+The tier manifest cannot silently rot: `test/unit/assetTiers.test.js` fails if `boot` disagrees
+with `bootAssetUrls()` in `src/core/prefetch.js`.
+
 ## Catalog entry fields
 
 | Field                                                 | Meaning                                                       |
