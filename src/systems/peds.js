@@ -13,6 +13,7 @@ import {
   RADIUS, PED_FAR_D, MESH_CROWD, PLAN_CAP, spotKey, makeNav, navLeft,
   kerbStats, resetKerbStats, Ped,
 } from '../sim/ped.js';
+import { pickLoiter, pickStopIdle } from './pedMood.js';
 
 export { FootGraph };
 
@@ -31,6 +32,18 @@ export class Peds {
     const t0 = performance.now();
     this.spots = this.spotGrid();
     this.gridMs = performance.now() - t0;
+  }
+  // Neighbourhood tags for a spot (world/district.js), and the motion decks that belong to them. Kept here so the
+  // sim unit stays free of map concerns; every lookup is a grid read (no search, no allocation of a path).
+  regionTags(x, z) { return this.g.districtAt ? this.g.districtAt(x, z).tags : ['default']; }
+  tagLoiter(p, x = p.cur.x, z = p.cur.z) {
+    p.tags = this.regionTags(x, z);
+    return pickLoiter(p.tags, p.sex);
+  }
+  tagStopped(p) {
+    const tags = this.regionTags(p.cur.x, p.cur.z);
+    p.tags = tags;
+    return pickStopIdle(tags, p.sex);
   }
   pickSpot(center, minD, maxD, avoidVisible, fwd) {
     const sw = this.graph.sidewalks.filter((e) => {
@@ -73,14 +86,21 @@ export class Peds {
         let dir = Math.random() < 0.5 ? 1 : -1;
         if (hero) { const a = this.graph.sample(sp.e, sp.s, {}), b = this.graph.sample(sp.e, sp.s + 1, {}); const away = (b.x - a.x) * fwd.x + (b.z - a.z) * fwd.z > 0; dir = (away ? 1 : -1) * (Math.random() < 0.8 ? 1 : -1); }
         const p = await Ped.create(this.g.scene, types[i], sp.e, sp.s, dir);
-        if (hero && i % 3 === 2) { p.loiter = true; const a = this.graph.sample(sp.e, sp.s, {}); p.yaw = Math.atan2(center.x - a.x, center.z - a.z) + (Math.random() - 0.5); }
+        p.tags = this.regionTags(p.cur.x, p.cur.z);
+        if (hero && i % 3 === 2) {
+          p.loiter = true;
+          const a = this.graph.sample(sp.e, sp.s, {});
+          p.yaw = Math.atan2(center.x - a.x, center.z - a.z) + (Math.random() - 0.5);
+          await p.view.setIdle(pickLoiter(p.tags, p.sex)); // business/park/street loiter deck, not the walker idle
+        }
         if (!p.loiter) { const a = this.graph.sample(sp.e, sp.s, {}), b = this.graph.sample(sp.e, sp.s + dir, {}); p.yaw = Math.atan2(b.x - a.x, b.z - a.z); }
         this.list.push(p);
       } catch (err) { console.warn('ped load', err); }
     }
   }
-  // Storefront loiterers' idles (pairs chatting, someone on the phone) and the sex each idle is animated for; their
-  // bodies come from the same deck, dealt once (fill preloads them with the walkers').
+  // Storefront loiterers' bodies (pairs chatting, someone on the phone), one per fixed LOITER_IDLES entry so the
+  // sex mix stays as before; their standing clips now come from each spot's neighbourhood deck (tagLoiter).
+  // fill preloads them with the walkers'.
   loiterTypes() {
     if (!this._loiterTypes) this._loiterTypes = LOITER_IDLES.map((idle) => this.deck.next(new Set(), idle[0]));
     return this._loiterTypes;
@@ -98,7 +118,9 @@ export class Peds {
         // downloading: with the game already running (loop.js streams the crowd in) they would stand at (0, 0) for
         // those frames, so they stay hidden until they stand on their spot (Peds.render moves the group there)
         p.group.visible = false;
-        await p.view.setIdle(LOITER_IDLES[k]);
+        // The idle comes from this spot's neighbourhood deck (office paperwork, a park lean, a bar drink), not the
+        // single fixed LOITER_IDLES list; LOITER_IDLES now only deals the loiterers' bodies.
+        await p.view.setIdle(this.tagLoiter(p, sp.x, sp.z));
         p.edge = this.graph.sidewalks[0]; p.loiter = true; p.place({ x: sp.x, z: sp.z }); p.yaw = sp.yaw;
         p.group.visible = true;
         this.list.push(p);
@@ -122,6 +144,10 @@ export class Peds {
         () => !(Math.hypot(p.cur.x - center.x, p.cur.z - center.z) < 50 && this.g.isVisible(p.cur.x, p.cur.z)));
       if (!swapped) return;
       p.type = type; p.sex = sex; p.look = lookOf(type, tint);
+      // a new body in a new area: its own idle/loiter deck for where it now stands (setBody put the neutral sex
+      // idle on; loiterers get their tag's standing clip back)
+      p.tags = this.regionTags(p.cur.x, p.cur.z);
+      if (p.loiter) await p.view.setIdle(pickLoiter(p.tags, p.sex, Math.random));
     } catch (e) { console.warn('ped reskin', e); } finally { p.reskinning = false; }
   }
 
@@ -134,7 +160,19 @@ export class Peds {
   }
   fixedUpdate(dt) {
     const t0 = performance.now();
-    for (const p of this.list) if (p.group.visible) p.fixedUpdate(dt, this.graph, this.filter, this.g.net, this.g.pedNav);
+    for (const p of this.list) {
+      if (!p.group.visible) continue;
+      p.fixedUpdate(dt, this.graph, this.filter, this.g.net, this.g.pedNav);
+      // A walker who has stood still for a moment sometimes checks a phone, looks around or coughs instead of
+      // holding the neutral idle. The idle action's weight follows planar speed, so it blends away the instant
+      // they walk again; a new stop re-rolls from the deck for wherever they now are. Never while moving.
+      if (!p.loiter && !p.reacting) {
+        if (p.planar < 0.08) {
+          p.stopT = (p.stopT || 0) + dt;
+          if (p.stopT > 2.4 && !p.stopIdleOn) { p.stopIdleOn = true; p.view.setIdle(this.tagStopped(p)); }
+        } else if (p.planar > 0.2) { p.stopT = 0; p.stopIdleOn = false; }
+      }
+    }
     const st = this.st; // crowd step cost (PEDNAV): mean and worst per fixed step
     if (st) { const ms = performance.now() - t0; st.stepMs += ms; st.steps++; st.stepMax = Math.max(st.stepMax, ms); }
   }
@@ -532,6 +570,10 @@ export class Peds {
           // with the mesh loaded: the walk-graph spot snapped onto the mesh, and a mesh walk from there next
           const nav = this.g.pedNav, q = nav && this.graph.sample(sp.e, sp.s, {}), at = nav && snapToPedMesh(nav, q.x, q.z, 3);
           p.place(at || undefined);
+          // recycled into a new neighbourhood: re-tag, and a loiterer gets that block's standing clip (walkers
+          // will roll their next stop idle from the new tag when they stop)
+          p.tags = this.regionTags(p.cur.x, p.cur.z);
+          if (p.loiter) p.view.setIdle(pickLoiter(p.tags, p.sex));
           if (at && !p.loiter) { p.waitPlan = true; p.planAt = 0; }
           this.reskin(p, center);
         }

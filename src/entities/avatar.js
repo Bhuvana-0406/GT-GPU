@@ -128,9 +128,22 @@ const EMOTES = {
   talk: ['gestic-talk-neutral-01', 'gestic-talk-excited-01', 'gestic-presentation-right-01', 'gestic-talk-cool', 'gestic-shrug-01', 'f:gestic-talk-self-assured-01'],
   chat: ['gestic-talk-relaxed-01', 'gestic-laugh-low', 'gestic-shrug-02', 'gestic-talk-cool'],
 };
-// A random clip name for a mood and sex ('m' | 'f').
-export function emoteClip(mood, sex) {
-  const ok = EMOTES[mood].filter((c) => !c.includes(':') || c.startsWith(sex + ':')).map((c) => c.replace(/^[mf]:/, ''));
+// Neighbourhood-tinted picks from the same clips (world/district.js tags): half the time a person in an office
+// frontage dusts off/rolls their head like someone leaving a desk, a park idler does a relaxed annoyed shrug, and
+// so on. Every base exists for both sexes; anything else falls back to the mood lists above.
+export const EMOTE_TAG_POOLS = {
+  office: { annoyed: ['gestic-listen-deny-03', 'gestic-talk-cool'], recover: ['idle-roll-head-01', 'idle-scratch-head-01'] },
+  nightlife: { annoyed: ['gestic-laugh-low', 'gestic-talk-cool'], recover: ['idle-shake-arms-01'] },
+  park: { annoyed: ['gestic-listen-relaxed-01', 'gestic-shrug-02'], recover: ['idle-dust-01'] },
+  transit: { annoyed: ['gestic-listen-deny-01'], recover: ['idle-roll-head-01'] },
+};
+
+// A random clip name for a mood and sex ('m' | 'f'), optionally tinted by neighbourhood tags.
+export function emoteClip(mood, sex, tags = null) {
+  let pool = EMOTES[mood];
+  const tint = tags && tags.map((t) => EMOTE_TAG_POOLS[t] && EMOTE_TAG_POOLS[t][mood]).find(Boolean);
+  if (tint && Math.random() < 0.5) pool = tint;
+  const ok = pool.filter((c) => !c.includes(':') || c.startsWith(sex + ':')).map((c) => c.replace(/^[mf]:/, ''));
   return `${sex}-${ok[Math.floor(Math.random() * ok.length)]}`;
 }
 

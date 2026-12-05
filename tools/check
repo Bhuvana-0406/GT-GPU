@@ -37,6 +37,28 @@ for (const id of new Set([...ids(/(?:idle|talk): '([mf]-[\w-]+)'/g, all), ...ids
   nAssets++;
   if (!fs.existsSync(path.join(A, `rocketbox-motions/objects/${id}/${id}.glb`))) fail(`missing motion ${id}`);
 }
+// Neighbourhood motion decks (systems/pedMood.js) store sex-agnostic base names and prefix them at pick time:
+// both the f- and m- GLB must exist for every [ 'base', weight ] entry.
+const moodSrc = src[path.join(ROOT, 'src/systems/pedMood.js')];
+if (moodSrc) {
+  for (const base of new Set(ids(/\[\s*'([a-z0-9]+(?:-[a-z0-9]+)+)'\s*,/g, moodSrc))) {
+    for (const sex of ['f', 'm']) {
+      nAssets++;
+      const id = `${sex}-${base}`;
+      if (!fs.existsSync(path.join(A, `rocketbox-motions/objects/${id}/${id}.glb`))) fail(`missing motion ${id} (pedMood deck)`);
+    }
+  }
+}
+// Neighbourhood-tinted emote pools (entities/avatar.js EMOTE_TAG_POOLS) are also sex-agnostic base names.
+const avatarSrc = src[path.join(ROOT, 'src/entities/avatar.js')] || '';
+const poolBlock = (avatarSrc.match(/export const EMOTE_TAG_POOLS = \{[\s\S]*?\n\};/) || [''])[0];
+for (const base of new Set(ids(/'([a-z0-9]+(?:-[a-z0-9]+)+)'/g, poolBlock))) {
+  for (const sex of ['f', 'm']) {
+    nAssets++;
+    const id = `${sex}-${base}`;
+    if (!fs.existsSync(path.join(A, `rocketbox-motions/objects/${id}/${id}.glb`))) fail(`missing motion ${id} (EMOTE_TAG_POOLS)`);
+  }
+}
 
 // 2. graphs connected (largest component share)
 function component(edges, ok) {

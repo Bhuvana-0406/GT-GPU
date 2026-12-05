@@ -61,8 +61,9 @@ export class PedView {
 
   setIdle(name) { return this.avatar.setIdle(name); }
 
-  // Plays a gameplay gesture for `secs` seconds: a mood from avatar.js, picked for this person's sex.
-  emote(mood, secs) { return this.avatar.emote(emoteClip(mood, this.sex), secs); }
+  // Plays a gameplay gesture for `secs` seconds: a mood from avatar.js, picked for this person's sex and (when
+  // the crowd has tagged them) their neighbourhood, so the same bump reads a little differently by block.
+  emote(mood, secs, tags = null) { return this.avatar.emote(emoteClip(mood, this.sex, tags), secs); }
 
   // Lowest toe in world space, relative to the rig's toe rest: how high the feet are off the ground.
   soleWorldY() { return this.avatar.soleWorldY(); }

@@ -35,6 +35,7 @@ import { buildMicromobility } from '../world/micromobility.js';
 import { Ride } from '../systems/ride.js';
 import { Intro } from '../systems/intro.js';
 import { prefetchBoot } from '../core/prefetch.js';
+import { buildDistrictIndex, districtAt } from '../world/district.js';
 
 // Test-only modules are loaded on demand. A normal production boot neither downloads nor
 // parses the harness; ?test=1 pulls these chunks in parallel before the world is built.
@@ -59,7 +60,7 @@ prefetchBoot(); // the startup chain's downloads, started now so they overlap th
 await initPhysics();
 const sky = createSky(scene, renderer);
 const city = await buildCity(scene);
-const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.json'), loadJSON('sf-city/paths.json')]);
+const [streetsData, pathsData, poisData] = await Promise.all([loadJSON('sf-city/streets.json'), loadJSON('sf-city/paths.json'), loadJSON('sf-city/pois.json')]);
 const net = new RoadNet(streetsData, city.footprints);
 city.streetStats = buildStreets(net, scene, city.ground);
 city.fillStats = fillRoadJoins(net, city.meshes.roads, city.ground).fillStats; // asphalt round the outside of bends, in the city's own roads mesh
@@ -104,9 +105,13 @@ Founder.net = net; // hit reactions: splat against walls
 const rig = new CameraRig(camera);
 rig.yaw = sYaw;
 const game = {
-  net, scene, camera, renderer, composer, city, founder, rig, sky, mode: 'foot', vehicles: [], events: new Events(), pathsData, streetsData, props, bounds,
+  net, scene, camera, renderer, composer, city, founder, rig, sky, mode: 'foot', vehicles: [], events: new Events(), pathsData, streetsData, poisData, props, bounds,
   phys, groundY, spawn, hitstop: 0,
 };
+// Neighbourhood tags for pedestrian motion (world/district.js): built once from the map data the game already
+// holds, so the crowd can pick an idle/loiter deck for wherever a person is standing.
+game.district = buildDistrictIndex({ footprints: city.footprints, streets: streetsData, pois: poisData, parks: props.P.lawn, spawn });
+game.districtAt = (x, z) => districtAt(game.district, x, z);
 // Only test mode and ?debug=1 expose the game object; a normal production load keeps it private.
 if (TEST_MODE || DEBUG) window.__game = game;
 founder.events = game.events; // landing thud / camera settle (feedback.js)
