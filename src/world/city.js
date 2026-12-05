@@ -554,7 +554,13 @@ export async function finishCity(city, net, scene) {
   }
   net.buildingColliders = city.buildingColliders; // props.js: pavement rays under awnings and signs
   // Quaternius dressing: visual shell over the same parcels; the facade group (and its colliders)
-  // stays in place, only hidden, so walls/props/missions behave exactly as before.
-  city.dressing = (await dressBuildings(city.footprints, scene, fac.group)).stats;
+  // stays in place, only hidden, so walls/props/missions behave exactly as before. A checkout
+  // without the kit (partial asset fetch) keeps the procedural facades rather than failing to boot.
+  try {
+    city.dressing = (await dressBuildings(city.footprints, scene, fac.group)).stats;
+  } catch (err) {
+    console.warn('building dressing unavailable, keeping procedural facades', err);
+    city.dressing = { failed: true };
+  }
   return fac;
 }
