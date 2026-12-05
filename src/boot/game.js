@@ -57,7 +57,7 @@ const { renderer, camera, scene, composer } = createRenderer();
 initInput(renderer.domElement);
 prefetchBoot(); // the startup chain's downloads, started now so they overlap the work below (core/prefetch.js)
 await initPhysics();
-const sky = createSky(scene);
+const sky = createSky(scene, renderer);
 const city = await buildCity(scene);
 const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.json'), loadJSON('sf-city/paths.json')]);
 const net = new RoadNet(streetsData, city.footprints);
