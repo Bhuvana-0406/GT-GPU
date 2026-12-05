@@ -23,14 +23,31 @@ export class HUD {
     const q = (s) => this.root.querySelector(s);
     this.el = { stage: q('#obj .stage'), text: q('#obj .text'), sub: q('#obj .sub'), cash: q('#stats .cash'), gpus: q('#stats .gpus'), heat: q('#stats .heat'), pstate: q('#stats .pstate'),
       prompt: q('#prompt'), toast: q('#toast'), dlg: q('#dlg'), who: q('#dlg .who'), line: q('#dlg .line'), opts: q('#dlg .opts'),
-      gauge: q('#gauge'), gaugeBar: q('#gauge div'), gaugeLbl: q('#gaugeLbl'), speedo: q('#speedo'), radio: q('#radio'), flash: q('#flash'), title: q('#title'), mini: q('#mini canvas'),
+      gauge: q('#gauge'), gaugeBar: q('#gauge div'), gaugeLbl: q('#gaugeLbl'), speedo: q('#speedo'), radio: q('#radio'), flash: q('#flash'), title: q('#title'), titleHint: q('#title .k'), mini: q('#mini canvas'),
       navHd: q('#nav .hd'), navNm: q('#nav .nm'), trip: q('#nav .trip'), drift: q('#drift') };
     this.mctx = this.el.mini.getContext('2d');
     this.promptT = 0; this.toastT = 0; this.cache = {};
     this.arrows = [];
     this.titleT = 6;
+    this._shown = new WeakMap();
+    // Everything that starts hidden starts truly hidden, not merely transparent (see setShown).
+    for (const el of [this.el.prompt, this.el.toast, this.el.dlg, this.el.gauge, this.el.gaugeLbl,
+      this.el.speedo, this.el.radio, this.el.drift]) this.setShown(el, false);
   }
   set(key, el, val, prop = 'textContent') { if (this.cache[key] !== val) { this.cache[key] = val; el[prop] = val; } }
+  /**
+   * Toggle a HUD node between its visible and off state. Opacity alone is not "hidden": the node keeps
+   * painting (and compositing), stays in the accessibility tree and still exposes its stale text. The
+   * `.off` class adds visibility:hidden + pointer-events:none, and aria-hidden marks it for assistive
+   * tech. Opacity is still set so the existing fade-in transition runs when it comes back.
+   */
+  setShown(el, on) {
+    if (this._shown.get(el) === on) return;
+    this._shown.set(el, on);
+    el.style.opacity = on ? 1 : 0;
+    el.classList.toggle('off', !on);
+    el.setAttribute('aria-hidden', on ? 'false' : 'true');
+  }
   objective(stage, text, sub = '', distance = '') {
     this.set('st', this.el.stage, stage);
     this.objectiveDistance = distance;
@@ -49,18 +66,23 @@ export class HUD {
   prompt(html, t = 0.15) { this.set('pr', this.el.prompt, html, 'innerHTML'); this.promptT = t; }
   toast(big, small = '', t = 2.6) { this.set('to', this.el.toast, `${big}${small ? `<span class="small">${small}</span>` : ''}`, 'innerHTML'); this.toastT = t; }
   dialogue(who, line, opts = '') {
-    if (!who) { this.el.dlg.style.opacity = 0; return; }
+    if (!who) {
+      this.setShown(this.el.dlg, false);
+      // Drop the stale line so neither the DOM nor a screen reader can still surface a finished conversation.
+      this.set('dw', this.el.who, ''); this.set('dl', this.el.line, ''); this.set('do', this.el.opts, '');
+      return;
+    }
     this.set('dw', this.el.who, who); this.set('dl', this.el.line, line, 'innerHTML'); this.set('do', this.el.opts, opts, 'innerHTML');
-    this.el.dlg.style.opacity = 1;
+    this.setShown(this.el.dlg, true);
   }
   gauge(v) {
     const on = v > 0.04;
-    this.el.gauge.style.opacity = on ? 1 : 0; this.el.gaugeLbl.style.opacity = on ? 1 : 0;
+    this.setShown(this.el.gauge, on); this.setShown(this.el.gaugeLbl, on);
     this.el.gaugeBar.style.width = (v * 100).toFixed(1) + '%';
   }
   speedo(kmh) {
-    if (kmh === null) { this.el.speedo.style.opacity = 0; return; }
-    this.el.speedo.style.opacity = 1;
+    if (kmh === null) { this.setShown(this.el.speedo, false); return; }
+    this.setShown(this.el.speedo, true);
     this.set('sp', this.el.speedo, `${String(Math.round(kmh)).padStart(3, ' ')}<small>MPH</small>`, 'innerHTML');
   }
   // wayfinding chrome beside the minimap: heading + street, then a quiet trip line
@@ -68,20 +90,22 @@ export class HUD {
   // feet drifted in the current slide; null hides it
   drift(ft) {
     const on = ft !== null && ft >= 3;
-    if (this.cache.dOn !== on) { this.cache.dOn = on; this.el.drift.style.opacity = on ? 1 : 0; }
+    this.setShown(this.el.drift, on);
     if (on) this.set('dr', this.el.drift, `DRIFT <b>${Math.round(ft)}</b><small>FT</small>`, 'innerHTML');
   }
   radio(track) {
     this.set('rd', this.el.radio, `<span class="station">${track.station}</span>${track.title ? `<span class="track">${track.title}</span><span class="artist">${track.artist} · CC0</span>` : ''}`, 'innerHTML');
-    this.el.radio.style.opacity = 1; this.radioT = 4;
+    this.setShown(this.el.radio, true); this.radioT = 4;
   }
   barrierFlash() { this.el.flash.style.opacity = 1; this.flashT = 0.35; }
   update(dt) {
     this.promptT -= dt; this.toastT -= dt; this.titleT -= dt;
-    this.el.prompt.style.opacity = this.promptT > 0 ? 1 : 0;
-    this.el.toast.style.opacity = this.toastT > 0 ? 1 : 0;
-    if (this.titleT < 0 && this.el.title.style.opacity !== '0') this.el.title.style.opacity = 0;
-    if (this.radioT !== undefined && (this.radioT -= dt) < 0) this.el.radio.style.opacity = 0;
+    this.setShown(this.el.prompt, this.promptT > 0);
+    this.setShown(this.el.toast, this.toastT > 0);
+    this.setShown(this.el.title, this.titleT > 0);
+    // The capture hint is only true while the mouse is free. Once pointer lock is held it is stale text.
+    if (this.titleT > 0) this.set('th', this.el.titleHint, `WASD move · Mouse look · E interact · Esc pause${document.pointerLockElement ? '' : ' · Click to capture mouse'}`);
+    if (this.radioT !== undefined && (this.radioT -= dt) < 0) this.setShown(this.el.radio, false);
     if (this.flashT !== undefined && (this.flashT -= dt) < 0) this.el.flash.style.opacity = 0;
   }
   hideTitle() { this.titleT = Math.min(this.titleT, 0.5); }

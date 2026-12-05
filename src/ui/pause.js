@@ -172,6 +172,10 @@ export class PauseMenu {
     this.stopRemap(); // never leave the rebind listener alive across a pause transition
     this.paused = paused;
     if (paused) {
+      // The frame loop stops updating HUD timers while paused, so a title/capture banner still inside its
+      // first seconds would stay painted behind this card forever (and pop back on resume). End it now.
+      this.g.hud.titleT = 0;
+      this.g.hud.setShown(this.g.hud.el.title, false);
       this.renderSettings();
       this.el.querySelector('.pause-stage').textContent = this.g.missions.stageName();
       const objective = this.g.hud.el.text.cloneNode(true);

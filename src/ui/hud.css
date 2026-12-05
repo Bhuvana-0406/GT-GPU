@@ -8,11 +8,18 @@ canvas { display: block; }
 #loading .ls { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); padding: 5px 12px; border-radius: 3px; background: rgba(23,26,37,.72); font-family: 'Rajdhani', sans-serif; font-weight: 600; font-size: 20px; }
 #hud { position: fixed; inset: 0; pointer-events: none; font-family: 'Rajdhani', sans-serif; font-weight: 600; color: #FFF4E0; z-index: 10; }
 #hud .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
-#obj { position: absolute; left: 22px; top: 18px; max-width: 30vw; text-shadow: 0 2px 0 rgba(42,38,56,.7); }
+/* Anything in its off state is removed from paint, hit-testing and the accessibility tree. The older
+   code only set opacity, which left the GETTING CAUGHT label, the intro title and stale dialogue lines
+   exposed to screen readers (and still composited) while they were meant to be gone. */
+#hud .off { opacity: 0 !important; visibility: hidden; pointer-events: none; }
+/* One compact card behind the whole objective block: the stage/sub lines had no backdrop at all and
+   read at ~3:1 against a bright sky or a pale facade. rgba(22,20,36,.86) keeps the cream text above
+   10:1 over the brightest and darkest sky the day/night toggle produces. */
+#obj { position: absolute; left: 22px; top: 18px; max-width: 30vw; padding: 7px 12px 8px; border-left: 4px solid #B6F03C; border-radius: 4px; background: rgba(22,20,36,.86); box-shadow: 0 2px 12px rgba(0,0,0,.28); text-shadow: 0 1px 0 rgba(20,18,32,.9); }
 #obj .stage { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 17px; letter-spacing: 2px; color: #B6F03C; }
-#obj .text { font-size: 20px; line-height: 1.15; background: rgba(42,38,56,.55); padding: 6px 12px 7px; border-left: 4px solid #B6F03C; border-radius: 2px; margin-top: 3px; }
+#obj .text { font-size: 20px; line-height: 1.15; margin-top: 3px; }
 #obj .text .distance { float: right; margin-left: 16px; color: #3EE6FF; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#obj .sub { font-size: 15px; opacity: .85; margin-top: 4px; padding-left: 16px; }
+#obj .sub { font-size: 15px; opacity: .92; margin-top: 4px; }
 #stats { position: absolute; right: 22px; top: 16px; text-align: right; text-shadow: 0 2px 0 rgba(42,38,56,.75); }
 #stats .cash { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 34px; letter-spacing: 1px; color: #B6F03C; width: 170px; display: inline-block; }
 #stats .gpus { font-size: 18px; }
