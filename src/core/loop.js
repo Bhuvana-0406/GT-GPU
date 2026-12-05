@@ -152,6 +152,7 @@ export function startGameLoop(game) {
     frustum.setFromProjectionMatrix(projM);
     game.traffic.manage(dt, focus);
     game.props.stream(focus);
+    game.props.updateTreeLOD(focus); // every frame: a restream is 60 m apart, the tree LOD band is 55-70 m
     game.micro.stream(focus);
     game.halos.update(focus);
     game.fx.update(dt);
