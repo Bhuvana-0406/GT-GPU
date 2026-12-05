@@ -18,7 +18,188 @@ export const CAST = {
   doomer: { name: 'Dr. Ada Doom · safety', avatar: 'female-adult-03', idle: 'f-idle-nervous-01', talk: 'f-gestic-talk-sad-01', color: '#7FD1AE' },
 };
 
-const STAGES = ['GARAGE', 'SEED', 'SERIES A', 'IPO'];
+export const STAGES = ['GARAGE', 'SEED', 'SERIES A', 'IPO'];
+
+// ---------------------------------------------------------------------------------------------
+// Pure mission state machine: transition tables + predicates over a plain state snapshot.
+// The class below owns spawning, dialogue text, HUD and scene effects; update() asks
+// evaluateFrame() what the current step permits and stepTransition() where it leads next.
+// Keeping this here (rather than a new module) preserves the public surface of missions.js.
+// ---------------------------------------------------------------------------------------------
+
+/** Talk step -> step handed to on dismissal of the final dialogue line. talkDoomer is conditional. */
+export const TALK_DONE_STEP = Object.freeze({
+  talkVC: 'grabGPU',
+  talkAnon: 'ram',
+  talkHype: 'demoDay',
+  talkRecruiter: 'talkDoomer',
+});
+
+/** HUD prompt shown when the player is close enough to talk. */
+export const TALK_PROMPT = Object.freeze({
+  talkVC: '<b>E</b> Talk to Vance',
+  talkAnon: '<b>E</b> Talk to @gpu_whale',
+  talkHype: '<b>E</b> Talk to Blaze',
+  talkRecruiter: '<b>E</b> Talk to Priya',
+  talkDoomer: '<b>E</b> Talk to Dr. Doom',
+});
+
+const TALK_NPC = Object.freeze({
+  talkVC: 'vc',
+  talkAnon: 'anon',
+  talkHype: 'hype',
+  talkRecruiter: 'recruiter',
+  talkDoomer: 'doomer',
+});
+
+const GRAB_TARGET = Object.freeze({ grabGPU: 'dockGPU', grabCrate: 'crate', rack: 'rackLoot' });
+
+/** Grab step -> step reached once the loot is taken. */
+export const GRAB_DONE_STEP = Object.freeze({
+  grabGPU: 'escape',
+  grabCrate: 'deliver2',
+  rack: 'deliver3',
+});
+
+/** Delivery step -> step reached once the drop zone accepts the cargo. */
+export const DROP_DONE_STEP = Object.freeze({
+  deliver1: 'talkAnon',
+  deliver2: 'talkHype',
+  deliver3: 'free',
+});
+
+/** Where a busted player respawns the cargo, per step. */
+export const CAPTURE_RESPAWN_STEP = Object.freeze({
+  escape: 'grabGPU',
+  deliver1: 'grabGPU',
+  deliver2: 'grabCrate',
+  deliver3: 'rack',
+});
+
+/** Demo Day outcomes: arriving closes Series A; the timer running out sends Blaze home. */
+export const DEMO_DAY = Object.freeze({ timeoutStep: 'talkHype', arrivalStep: 'talkRecruiter' });
+
+/** True when a and b are closer than r metres on the ground plane. */
+export function near(a, b, r) {
+  return !!a && !!b && Math.hypot(a.x - b.x, a.z - b.z) < r;
+}
+
+/** Dialogue needs the founder on foot within 4.6 m of the NPC. */
+export function talkable(here, npcPos, hasCar) {
+  return !hasCar && near(here, npcPos, 4.6);
+}
+
+/** HQ drop ring: within 4.2 m, and in a car only when it is nearly stopped (null = on foot). */
+export function inDropZone(here, hq, carSpeed = null) {
+  return near(here, hq, 4.2) && (carSpeed === null || Math.abs(carSpeed) < 4);
+}
+
+/**
+ * The single transition table. `event` is the trigger that fired this frame.
+ * Returns the next step id, or null when the event does not apply to `step`.
+ */
+export function stepTransition(step, event, ctx = {}) {
+  switch (event) {
+    case 'talk':
+      if (step === 'talkDoomer') return ctx.poachStarted ? 'poach' : 'rack';
+      return TALK_DONE_STEP[step] || null;
+    case 'grab':
+      return GRAB_DONE_STEP[step] || null;
+    case 'deliver':
+      return DROP_DONE_STEP[step] || null;
+    case 'captured':
+      return CAPTURE_RESPAWN_STEP[step] || null;
+    case 'demoArrived':
+      return step === 'demoDay' ? DEMO_DAY.arrivalStep : null;
+    case 'demoTimeout':
+      return step === 'demoDay' ? DEMO_DAY.timeoutStep : null;
+    case 'poachWon':
+      return step === 'poach' ? 'rack' : null;
+    default:
+      return null;
+  }
+}
+
+const NO_DECISION = Object.freeze({ kind: 'none', prompt: null, interact: false, next: null, target: null });
+
+/**
+ * What the current step allows this frame, from a plain snapshot.
+ * state: { step, here, hasCar, carSpeed, heat, interact, demoT, lootTaken, poachStarted,
+ *          positions: { vc, anon, hype, recruiter, doomer, dockGPU, crate, rackLoot, hq, demo, courier, poachVan } }
+ * Returns { kind, prompt, interact, next, target }; `next` is the step reached if the action is taken.
+ */
+export function evaluateFrame(state) {
+  const {
+    step,
+    here,
+    hasCar = false,
+    carSpeed = null,
+    heat = 0,
+    interact = false,
+    demoT = 0,
+    lootTaken = false,
+    poachStarted = false,
+  } = state;
+  const pos = state.positions || {};
+
+  const talkNpc = TALK_NPC[step];
+  if (talkNpc) {
+    if (!talkable(here, pos[talkNpc], hasCar)) return NO_DECISION;
+    return {
+      kind: 'talk',
+      npc: talkNpc,
+      prompt: TALK_PROMPT[step],
+      interact: !!interact,
+      next: stepTransition(step, 'talk', { poachStarted }),
+      target: null,
+    };
+  }
+
+  const grabKey = GRAB_TARGET[step];
+  if (grabKey) {
+    if (hasCar || lootTaken || !near(here, pos[grabKey], 4.2)) return NO_DECISION;
+    return {
+      kind: 'grab',
+      prompt: '<b>E</b> Grab the GPU',
+      interact: !!interact,
+      next: stepTransition(step, 'grab'),
+      target: null,
+    };
+  }
+
+  if (step === 'escape') {
+    return { kind: 'escape', prompt: null, interact: false, next: heat <= 0 ? 'deliver1' : null, target: null };
+  }
+
+  if (DROP_DONE_STEP[step]) {
+    if (!inDropZone(here, pos.hq, hasCar ? carSpeed : null)) return NO_DECISION;
+    if (heat > 0) {
+      return {
+        kind: 'deliverBlocked',
+        prompt: 'Lose the heat before you drop it at HQ',
+        interact: false,
+        next: null,
+        target: null,
+      };
+    }
+    return { kind: 'deliver', prompt: null, interact: false, next: stepTransition(step, 'deliver'), target: null };
+  }
+
+  if (step === 'demoDay') {
+    // Arrival wins over the clock: both can be true on the frame the timer expires inside the ring.
+    if (near(here, pos.demo, 6)) {
+      return { kind: 'demoArrived', prompt: null, interact: false, next: DEMO_DAY.arrivalStep, target: null };
+    }
+    if (demoT <= 0) {
+      return { kind: 'demoTimeout', prompt: null, interact: false, next: DEMO_DAY.timeoutStep, target: null };
+    }
+    return NO_DECISION;
+  }
+
+  if (step === 'ram') return { kind: 'ram', prompt: null, interact: false, next: null, target: pos.courier || null };
+  if (step === 'poach') return { kind: 'poach', prompt: null, interact: false, next: null, target: pos.poachVan || null };
+  return NO_DECISION;
+}
 
 export class Missions {
   constructor(game, spawn) {
@@ -271,32 +452,56 @@ export class Missions {
       }
       return;
     }
-    const near = (p, r) => p && Math.hypot(p.x - here.x, p.z - here.z) < r;
-    const talkable = (npc) => !g.player.car && near(npc.pos, 4.6);
     const st = this.step;
-    if (st === 'talkVC' && talkable(this.npcs.vc)) {
-      g.hud.prompt('<b>E</b> Talk to Vance');
-      if (input.hit('KeyE')) this.say(this.npcs.vc, [
+    if (st === 'demoDay') this.demoT -= dt;
+    const loot =
+      st === 'grabGPU' ? this.dockGPU : st === 'grabCrate' ? this.crate : st === 'rack' ? this.rackLoot : null;
+    // The pure state machine decides what this step allows; dialogue, loot and cash effects stay here.
+    const d = evaluateFrame({
+      step: st,
+      here,
+      hasCar: !!g.player.car,
+      carSpeed: g.player.car ? g.player.car.speed : null,
+      heat: g.heat.heat,
+      interact: input.hit('KeyE'),
+      demoT: this.demoT || 0,
+      lootTaken: !!(loot && loot.taken),
+      positions: {
+        vc: this.npcs.vc.pos,
+        anon: this.npcs.anon.pos,
+        hype: this.npcs.hype.pos,
+        recruiter: this.npcs.recruiter.pos,
+        doomer: this.npcs.doomer ? this.npcs.doomer.pos : null,
+        dockGPU: this.dockGPU ? this.dockGPU.pos : null,
+        crate: this.crate ? this.crate.pos : null,
+        rackLoot: this.rackLoot ? this.rackLoot.pos : null,
+        hq: this.hq,
+        demo: this.demo,
+        courier: this.courier ? this.courier.curP : null,
+        poachVan: this.poach && this.poach.van ? this.poach.van.curP : null,
+      },
+    });
+
+    if (d.kind === 'talk' && d.npc === 'vc') {
+      g.hud.prompt(d.prompt);
+      if (d.interact) this.say(this.npcs.vc, [
         ['Vance Capitale', 'You\'re the one pitching “agents that pitch agents”? Adorable. No compute, no term sheet.'],
         ['Vance Capitale', 'Hallucinate Labs just left a GPU on their loading dock. Across the street. <i>I never said that.</i>'],
         ['Vance Capitale', 'Grab it, lose their security, and get it to your garage. Then we talk valuation.', 'on it'],
-      ], () => this.setStep('grabGPU'));
+      ], () => this.setStep(d.next));
     }
-    if ((st === 'grabGPU' || st === 'grabCrate' || st === 'rack') && !g.player.car) {
-      const L = st === 'grabGPU' ? this.dockGPU : st === 'grabCrate' ? this.crate : this.rackLoot;
-      if (L && !L.taken && near(L.pos, 4.2)) {
-        g.hud.prompt('<b>E</b> Grab the GPU');
-        if (input.hit('KeyE')) {
-          L.take(); this.gpus++;
-          g.events.emit('grab');
-          if (st === 'grabGPU') { g.heat.add(2); this.setStep('escape'); g.events.emit('toast', 'GPU ACQUIRED', 'Lab security is on you!'); }
-          if (st === 'grabCrate') { g.heat.add(1); this.setStep('deliver2'); if (this.courier) { this.courier.role = 'traffic'; this.courier = null; } }
-          if (st === 'rack') { g.heat.add(4); this.setStep('deliver3'); g.events.emit('toast', 'ALARM!', 'Heat 4 — drones incoming'); g.events.emit('alarm'); }
-        }
+    if (d.kind === 'grab' && loot) {
+      g.hud.prompt(d.prompt);
+      if (d.interact) {
+        loot.take(); this.gpus++;
+        g.events.emit('grab');
+        if (st === 'grabGPU') { g.heat.add(2); this.setStep(d.next); g.events.emit('toast', 'GPU ACQUIRED', 'Lab security is on you!'); }
+        if (st === 'grabCrate') { g.heat.add(1); this.setStep(d.next); if (this.courier) { this.courier.role = 'traffic'; this.courier = null; } }
+        if (st === 'rack') { g.heat.add(4); this.setStep(d.next); g.events.emit('toast', 'ALARM!', 'Heat 4 — drones incoming'); g.events.emit('alarm'); }
       }
     }
-    if (st === 'escape') {
-      if (g.heat.heat <= 0) this.setStep('deliver1');
+    if (d.kind === 'escape') {
+      if (d.next) this.setStep(d.next);
       else {
         const car = g.player.car;
         if (car) {
@@ -314,39 +519,37 @@ export class Missions {
               : 'Out of sight… heat draining';
       }
     }
-    const inZone = (p) => near(p, 4.2) && (!g.player.car || Math.abs(g.player.car.speed) < 4);
-    if ((st === 'deliver1' || st === 'deliver2' || st === 'deliver3') && inZone(this.hq)) {
-      if (g.heat.heat > 0) { g.hud.prompt('Lose the heat before you drop it at HQ'); }
-      else if (st === 'deliver1') {
-        this.addCash(50000, 'Seed round: $50,000'); this.advanceStage(); this.setStep('talkAnon');
+    if (d.kind === 'deliverBlocked') g.hud.prompt(d.prompt);
+    else if (d.kind === 'deliver') {
+      if (st === 'deliver1') {
+        this.addCash(50000, 'Seed round: $50,000'); this.advanceStage(); this.setStep(d.next);
       } else if (st === 'deliver2') {
-        this.addCash(120000, 'GPU flip: $120,000'); this.setStep('talkHype');
+        this.addCash(120000, 'GPU flip: $120,000'); this.setStep(d.next);
       } else {
-        this.addCash(2500000, 'IPO!'); this.advanceStage(); this.setStep('free');
+        this.addCash(2500000, 'IPO!'); this.advanceStage(); this.setStep(d.next);
         g.events.emit('ipo');
       }
     }
-    if (st === 'talkAnon' && talkable(this.npcs.anon)) {
-      g.hud.prompt('<b>E</b> Talk to @gpu_whale');
-      if (input.hit('KeyE')) this.say(this.npcs.anon, [
+    if (d.kind === 'talk' && d.npc === 'anon') {
+      g.hud.prompt(d.prompt);
+      if (d.interact) this.say(this.npcs.anon, [
         ['@gpu_whale', 'ser. a courier van full of datacenter cards is doing laps of SoMa right now. white van. no escort.'],
         ['@gpu_whale', 'tap it three times and the back doors pop. i\'m just an anon with a feeling. not financial advice.', 'say less'],
-      ], () => { this.startCourier(); this.setStep('ram'); });
+      ], () => { this.startCourier(); this.setStep(d.next); });
     }
-    if (st === 'ram' && this.courier) this.target = this.courier.curP;
-    if (st === 'talkHype' && talkable(this.npcs.hype)) {
-      g.hud.prompt('<b>E</b> Talk to Blaze');
-      if (input.hit('KeyE')) this.say(this.npcs.hype, [
+    if (d.kind === 'ram' && d.target) this.target = d.target;
+    if (d.kind === 'talk' && d.npc === 'hype') {
+      g.hud.prompt(d.prompt);
+      if (d.interact) this.say(this.npcs.hype, [
         ['Blaze', 'BRO. Demo Day starts in like ninety seconds and my scooter got repo\'d by a robotaxi.'],
         ['Blaze', 'Get me to the Mosc-1 Center and I\'ll post your startup to my 400k followers. Thread incoming. 🧵', 'let\'s ride'],
       ], () => {
-        this.demo = this.pickDemo(); this.demoT = 95; this.setStep('demoDay'); this.npcs.hype.group.visible = false;
+        this.demo = this.pickDemo(); this.demoT = 95; this.setStep(d.next); this.npcs.hype.group.visible = false;
       });
     }
     if (st === 'demoDay') {
-      this.demoT -= dt;
       this.objSub = `Get there in <span class="num">${Math.max(0, Math.ceil(this.demoT))}</span>s ${g.player.car ? '' : '· get in a car (<b>F</b>)'}`;
-      if (near(this.demo, 6)) {
+      if (d.kind === 'demoArrived') {
         this.addCash(80000, 'Demo Day hype: $80,000');
         this.crew.push('Blaze'); g.heat.drainMul = 1.6;
         g.events.emit('toast', 'BLAZE JOINED THE CREW', 'Heat now drains faster');
@@ -354,21 +557,21 @@ export class Missions {
         this.npcs.hype.group.visible = true;
         this.npcs.hype.group.position.set(this.hq.x + this.hq.dx * -3, this.npcs.hype.group.position.y, this.hq.z + this.hq.dz * -3);
         this.advanceStage(); // Demo Day closes the Series A (the IPO is the next stage up, at the rack delivery)
-        this.setStep('talkRecruiter');
-      } else if (this.demoT <= 0) {
-        g.events.emit('toast', 'TOO LATE', 'Blaze is livetweeting your failure'); this.demoT = 95; this.npcs.hype.group.visible = true; this.setStep('talkHype');
+        this.setStep(d.next);
+      } else if (d.kind === 'demoTimeout') {
+        g.events.emit('toast', 'TOO LATE', 'Blaze is livetweeting your failure'); this.demoT = 95; this.npcs.hype.group.visible = true; this.setStep(d.next);
       }
     }
-    if (st === 'talkRecruiter' && talkable(this.npcs.recruiter)) {
-      g.hud.prompt('<b>E</b> Talk to Priya');
-      if (input.hit('KeyE')) this.say(this.npcs.recruiter, [
+    if (d.kind === 'talk' && d.npc === 'recruiter') {
+      g.hud.prompt(d.prompt);
+      if (d.interact) this.say(this.npcs.recruiter, [
         ['Priya Poach', 'Your cap table is three GPUs and a dream. Series A investors want a <i>name</i>.'],
         ['Priya Poach', 'Dr. Ada Doom just rage-quit a frontier lab. She\'s outside the data center, warning pigeons about the singularity.', 'I\'ll find her'],
-      ], async () => { await this.spawnDoomer(); this.setStep('talkDoomer'); });
+      ], async () => { await this.spawnDoomer(); this.setStep(d.next); });
     }
-    if (st === 'talkDoomer' && this.npcs.doomer && talkable(this.npcs.doomer)) {
-      g.hud.prompt('<b>E</b> Talk to Dr. Doom');
-      if (input.hit('KeyE')) this.say(this.npcs.doomer, [
+    if (d.kind === 'talk' && d.npc === 'doomer') {
+      g.hud.prompt(d.prompt);
+      if (d.interact) this.say(this.npcs.doomer, [
         ['Dr. Ada Doom', 'Let me guess. You want to "move fast". Everyone wants to move fast. Nobody wants to move <i>carefully</i>.'],
         ['You', 'We\'ll have an off switch. A big red one. Possibly two.'],
         ['Dr. Ada Doom', '…Fine. But first we need compute. That rack inside has a spare card. Grab it and I\'ll write the safety memo.'],
@@ -377,10 +580,11 @@ export class Missions {
       ], async () => {
         this.crew.push('Ada');
         this.poach = this.poach || new Poach(this);
-        if (await this.poach.start()) this.setStep('poach'); else this.setStep('rack');
+        const started = await this.poach.start();
+        this.setStep(stepTransition('talkDoomer', 'talk', { poachStarted: started }));
       });
     }
-    if (st === 'poach') this.updatePoach(dt);
+    if (d.kind === 'poach') this.updatePoach(dt);
   }
 
   // Series A talent war (poach.js): the box-in gauge on the objective line, and what winning or losing her costs.
@@ -394,7 +598,7 @@ export class Missions {
       this.addCash(150000, `Ada stays · ${R.name} offer void: $150,000`);
       const wrecked = P.wrecked;
       setTimeout(() => g.events.emit('toast', wrecked ? 'VAN WRECKED' : 'VAN BOXED IN', wrecked ? '“I\'m fine. The kombucha didn\'t make it.” — Ada' : was ? '“They promised equity in a vibe. I almost signed.” — Ada' : '“I wasn\'t going to get in. Probably.” — Ada'), 1800);
-      this.setStep('rack');
+      this.setStep(stepTransition('poach', 'poachWon'));
       return;
     }
     if (res === 'signed') {
@@ -463,9 +667,10 @@ export class Missions {
     const g = this.g;
     const lost = Math.round(this.cash * 0.2);
     this.cash -= lost;
-    if (this.step === 'escape' || this.step === 'deliver1') { this.gpus = Math.max(0, this.gpus - 1); this.setStep('grabGPU'); }
-    else if (this.step === 'deliver2') { this.gpus = Math.max(0, this.gpus - 1); this.crate.respawn(); this.setStep('grabCrate'); }
-    else if (this.step === 'deliver3') { this.gpus = Math.max(0, this.gpus - 1); this.rackLoot.respawn(); this.setStep('rack'); }
+    const next = stepTransition(this.step, 'captured');
+    if (next === 'grabGPU') { this.gpus = Math.max(0, this.gpus - 1); this.setStep(next); }
+    else if (next === 'grabCrate') { this.gpus = Math.max(0, this.gpus - 1); this.crate.respawn(); this.setStep(next); }
+    else if (next === 'rack') { this.gpus = Math.max(0, this.gpus - 1); this.rackLoot.respawn(); this.setStep(next); }
     g.events.emit('toast', 'BUSTED', lost ? `Security fined you $${lost.toLocaleString('en-US')}` : 'They took the GPU back');
   }
 }
