@@ -39,6 +39,62 @@ class Grid {
   }
 }
 
+/**
+ * Where a bore opens onto a street at a different level: a tunnel endpoint with a drivable surface
+ * street endpoint within `maxDist` metres lying at least `minDrop` above it (the bore is underground
+ * there). Returns the mouth point plus the surface point that stands above it. Shared by the
+ * de-duplication below and the tunnel-mouth barricades in world/props.js.
+ */
+function tunnelMouths(edges, { minDrop = 1.5, maxDist = 22 } = {}) {
+  const surface = [];
+  for (const e of edges) {
+    if (e.tunnel || e.layer || e.bridge || !DRIVABLE.has(e.class) || e.access === false || e.access === 'private') continue;
+    if (!e.polyline || e.polyline.length < 2) continue;
+    surface.push([e.polyline[0], e.polyline[e.polyline.length - 1]]);
+  }
+  const out = [];
+  for (const e of edges) {
+    if (!e.tunnel || !e.polyline || e.polyline.length < 2) continue;
+    for (const q of [e.polyline[0], e.polyline[e.polyline.length - 1]]) {
+      let best = null;
+      for (const ends of surface) for (const p of ends) {
+        // skip only the duplicate that shares the mouth point at the same height; a street directly above counts
+        if (Math.abs(p[0] - q[0]) < 0.1 && Math.abs(p[2] - q[2]) < 0.1 && Math.abs(p[1] - q[1]) < 1) continue;
+        const d = Math.hypot(p[0] - q[0], p[2] - q[2]);
+        if (d > maxDist) continue;
+        const dy = p[1] - q[1];
+        if (dy < minDrop || (best !== null && dy <= best.dy)) continue;
+        best = { dy, p, d };
+      }
+      if (best) out.push({ q, y: q[1], p: best.p, d: best.d, width: e.width_m || 10 });
+    }
+  }
+  return out;
+}
+
+/**
+ * Tunnel mouths a car or player could fall into, with a barricade pose on the surface street just
+ * back from the lip. A duplicated bore stub at the same point is ignored.
+ * @returns {{x:number,z:number,y:number,dx:number,dz:number,width:number,drop:number}[]}
+ */
+export function tunnelPortals(edges, opts = {}) {
+  const seen = [];
+  return tunnelMouths(edges, opts).filter((m) => {
+    if (seen.some((s) => Math.hypot(s[0] - m.q[0], s[2] - m.q[2]) < 1.5)) return false;
+    seen.push(m.q);
+    return true;
+  }).map((m) => {
+    let ux = m.q[0] - m.p[0], uz = m.q[2] - m.p[2];
+    const ul = Math.hypot(ux, uz) || 1;
+    ux /= ul; uz /= ul;
+    return {
+      x: m.p[0] + ux * Math.min(2, m.d * 0.2),
+      z: m.p[2] + uz * Math.min(2, m.d * 0.2),
+      y: m.p[1], dx: ux, dz: uz, width: m.width, drop: +(m.p[1] - m.y).toFixed(1),
+    };
+  });
+}
+
 function segDist(px, pz, ax, az, bx, bz) {
   const dx = bx - ax, dz = bz - az; const l2 = dx * dx + dz * dz || 1;
   let t = ((px - ax) * dx + (pz - az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
