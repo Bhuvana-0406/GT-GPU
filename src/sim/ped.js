@@ -65,6 +65,8 @@ export const PED_TYPES = [
 ];
 export const IDLES = { f: 'f-idle-neutral-02', m: 'm-idle-neutral-02' };
 export const sexOf = (type) => (type.includes('female') ? 'f' : 'm');
+// Loiterer body types: the old fixed idle list now only deals the loiterers' bodies (its sex prefix decides each
+// body's sex). Their standing clips come from the neighbourhood decks in systems/pedMood.js.
 export const LOITER_IDLES = ['m-cell-phone-talk-01', 'f-gestic-talk-neutral-01', 'f-idle-neutral-02', 'm-gestic-listen-neutral-01', 'f-gestic-talk-relaxed-01', 'm-idle-neutral-02'];
 
 /**
@@ -143,6 +145,7 @@ export class Ped {
     const p = new Ped();
     p.type = type;
     p.sex = sexOf(type);
+    p.tags = ['default']; // world/district.js tags, filled in by the crowd (systems/peds.js) for the person's spot
     const tint = crowdTint();
     p.look = lookOf(type, tint); // body + clothing colour: what a player reads as "someone else"
     p.view = await PedView.create(scene, type, { tint, idle: IDLES[p.sex], sex: p.sex });
@@ -206,7 +209,7 @@ export class Ped {
     this.lookAt = { x: fromX, z: fromZ };
     const annoyed = Math.random() < 0.45;
     this.pauseT = annoyed ? 1.7 : 0.7;
-    if (annoyed) this.view.emote('annoyed', 1.5);
+    if (annoyed) this.view.emote('annoyed', 1.5, this.tags);
     return true;
   }
 
@@ -227,7 +230,7 @@ export class Ped {
     this.restYaw ??= this.yaw;
     this.lookAt = { x: fromX, z: fromZ };
     this.pauseT = dist > 0 ? 1.9 : 1.5;
-    this.view.emote('nervous', this.pauseT + 0.3);
+    this.view.emote('nervous', this.pauseT + 0.3, this.tags);
     return true;
   }
 
@@ -253,7 +256,7 @@ export class Ped {
       this.recoverUntil = performance.now() / 1000 + 10; // walking back from wherever they landed (crowd audit)
       this.gotUp = r.kind || 'shove';
       this.pauseT = 2.2; this.lookAt = null;
-      this.view.emote(r.kind === 'car' ? 'recover' : 'annoyed', 2.2);
+      this.view.emote(r.kind === 'car' ? 'recover' : 'annoyed', 2.2, this.tags);
     }
     // not walking, not grounded: the self-test's sole and stride monitors skip people mid-reaction
     this.grounded = false; this.planar = 0;
