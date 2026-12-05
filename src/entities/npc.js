@@ -6,10 +6,22 @@ import { makeContactShadow } from './shadowblob.js';
 import { loadGLTF } from '../core/assets.js';
 import { toonifyObject } from '../core/toon.js';
 import { phys, G, groups, ALL, groundY } from '../core/physics.js';
+import { settings } from '../core/settings.js';
 
 const markerGeo = new THREE.OctahedronGeometry(0.16, 0);
+// Shared dark inverted hull behind every marker: BackSide + a 1.4x scale draws only the silhouette, so the
+// bright gem keeps a contrast ring over pale facades and blown-out sky. Depth-tested like the gem itself
+// (it cannot show through a wall) and texture-free; one extra draw call per visible marker.
+const markerOutlineMat = new THREE.MeshBasicMaterial({ color: 0x171426, side: THREE.BackSide });
+// 1.25 keeps the gem above the bloom threshold but not so far over it that the glow swallows the outline.
+const MARKER_GLOW = 1.25;
 export function makeMarker(color = 0xB6F03C) {
-  const m = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.6) }));
+  const m = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(MARKER_GLOW) }));
+  const outline = new THREE.Mesh(markerGeo, markerOutlineMat);
+  outline.scale.setScalar(1.4);
+  outline.visible = true;
+  m.add(outline);
+  m.userData.outline = outline;
   m.scale.y = 1.5;
   m.userData.marker = true;
   return m;
@@ -151,8 +163,11 @@ export class NPC {
     if (this.avatar.root.visible !== show) this.avatar.root.visible = show;
     if (show) this.avatar.updateLoco(walk, dt);
     this.label.visible = d < 16;
-    this.marker.position.y = 2.6 + Math.sin(performance.now() * 0.004) * 0.08;
-    this.marker.rotation.y += dt * 2;
+    // Reduced motion keeps the marker steady: the bob/spin is decoration, not information.
+    if (!settings.reducedMotion) {
+      this.marker.position.y = 2.6 + Math.sin(performance.now() * 0.004) * 0.08;
+      this.marker.rotation.y += dt * 2;
+    }
   }
 }
 
@@ -200,7 +215,7 @@ export class Loot {
     this.card.rotation.y += dt * 0.9;
     this.card.position.y = (this.card.userData.baseY ??= this.card.position.y) + Math.sin(this.t * 2.2) * 0.06;
     this.card.traverse((o) => { if (/fan.*rotor/i.test(o.name)) o.rotation.y += dt * 20; if (o.userData.rgb) o.material.emissive.setHSL((this.t * 0.2) % 1, 0.9, 0.55); });
-    this.marker.position.y = 1.75 + Math.sin(this.t * 3) * 0.07;
+    if (!settings.reducedMotion) this.marker.position.y = 1.75 + Math.sin(this.t * 3) * 0.07;
   }
   take() {
     this.taken = true;

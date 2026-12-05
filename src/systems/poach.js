@@ -9,6 +9,8 @@ import { makeMarker } from '../entities/npc.js';
 import { LaneAI } from './traffic.js';
 import { groundY } from '../core/physics.js';
 import { MinHeap } from '../utils/heap.js';
+import { updateMarkerVisibility } from './markerOcclusion.js';
+import { settings } from '../core/settings.js';
 
 // Rival labs, in the order they poach her. Parody names only (tools/check bans the real ones).
 const RIVALS = [
@@ -147,9 +149,12 @@ export class Poach {
   update(dt) {
     const g = this.g, v = this.van, M = this.M;
     if (!v) return null;
-    if (this.zone) this.zone.userData.mk.rotation.y += dt * 2;
-    v.marker.position.y = v.tpl.size.y + 0.9 + Math.sin(performance.now() * 0.004) * 0.1;
-    v.marker.rotation.y += dt * 2;
+    if (this.zone) { if (!settings.reducedMotion) this.zone.userData.mk.rotation.y += dt * 2; updateMarkerVisibility(g.net, g.camera.position, this.zone.userData.mk); }
+    if (!settings.reducedMotion) {
+      v.marker.position.y = v.tpl.size.y + 0.9 + Math.sin(performance.now() * 0.004) * 0.1;
+      v.marker.rotation.y += dt * 2;
+    }
+    updateMarkerVisibility(g.net, g.camera.position, v.marker);
     if (this.ramT > 0) this.ramT -= dt;
     const pc = g.player.car;
     if (pc) this.lastCar = pc;
@@ -210,7 +215,7 @@ export class Poach {
     const old = this.rivalDef;
     this.rival++;
     const R = this.rivalDef;
-    v.marker.material.color.set(R.color).multiplyScalar(1.6);
+    v.marker.material.color.set(R.color).multiplyScalar(1.25);
     this.box = 0;
     const node = v.ai.dir > 0 ? v.ai.e.to : v.ai.e.from;
     this.setGoal(node, { x: this.goal.x, z: this.goal.z });

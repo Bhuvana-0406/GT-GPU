@@ -9,6 +9,8 @@ import { groundY } from '../core/physics.js';
 import { Vehicle } from '../entities/vehicle.js';
 import { LaneAI } from './traffic.js';
 import { Poach, BOX_TIME } from './poach.js';
+import { updateMarkerVisibility } from './markerOcclusion.js';
+import { settings } from '../core/settings.js';
 
 export const CAST = {
   vc: { name: 'Vance Capitale · VC', avatar: 'business-male-01', idle: 'm-idle-neutral-03', talk: 'm-gestic-talk-neutral-02', color: '#3EE6FF' },
@@ -434,8 +436,18 @@ export class Missions {
     if (this.ramCool > 0) this.ramCool -= dt;
     for (const n of Object.values(this.npcs)) n.update(dt, f, this.dialog && this.dialog.npc === n);
     for (const l of this.loot) l.update(dt);
-    if (this.hqMarker.visible) this.hqMarker.userData.mk.rotation.y += dt * 2;
-    if (this.escapeNav && this.escapeNav.visible) this.escapeNav.userData.mk.rotation.y += dt * 2;
+    if (!settings.reducedMotion) {
+      if (this.hqMarker.visible) this.hqMarker.userData.mk.rotation.y += dt * 2;
+      if (this.escapeNav && this.escapeNav.visible) this.escapeNav.userData.mk.rotation.y += dt * 2;
+    }
+    // Markers follow the target, not the depth buffer: hide any whose line of sight a building blocks.
+    const cam = g.camera.position;
+    for (const n of Object.values(this.npcs)) if (n.group.visible) updateMarkerVisibility(g.net, cam, n.marker);
+    for (const l of this.loot) if (l.group.visible) updateMarkerVisibility(g.net, cam, l.marker);
+    if (this.hqMarker.visible) updateMarkerVisibility(g.net, cam, this.hqMarker.userData.mk);
+    if (this.escapeNav && this.escapeNav.visible) updateMarkerVisibility(g.net, cam, this.escapeNav.userData.mk);
+    if (this.courier && this.courier.marker) updateMarkerVisibility(g.net, cam, this.courier.marker);
+    if (this.poach && this.poach.van && this.poach.van.marker) updateMarkerVisibility(g.net, cam, this.poach.van.marker);
     // dialogue
     if (this.dialog) {
       const d = this.dialog;
