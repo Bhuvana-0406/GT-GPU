@@ -4,9 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to use
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-04
 
 ### Added
+
+- Kerbs, sidewalk slabs and corner slabs are levelled on the road-ribbon collider instead of
+  `streets.json` y (93,071/93,071 stations, 0 fallbacks); the visible kerb is a constant 0.15 m.
+- Terrain conformance lowers only playable pavement and reports hidden capped samples; runtime
+  self-test compares the physics top surface to the ribbon (0.000 m over 4,631 lane samples).
+- Vehicle contact shadows are world-space, ground-locked and fade when airborne or flipped.
+- Aerial-perspective distant skyline: warm depth-graded band by day, lit by night, plus a
+  38.8k-triangle Kenney City Kit far skyline in one draw with a procedural fallback.
+- Test-mode `LAUNCH`/`BUMP` recorder for the phantom-curb hunt (`?test=1`).
+- Deterministic crowd, vehicle and mission-state-machine tests (68 total), including a headless
+  Rapier chassis drop and table-driven mission transitions.
+- Generated Music credits in `ATTRIBUTION.md` (4 stations / 8 tracks, all resolved).
+- `?debug=1` support; boot-budget and smoke-override docs in README and DEPLOY.
+- Road/kerb height audit and tracked follow-ups in `docs/GOOD_FIRST_ISSUES.md`.
 
 - Unit tests for `utils/math`, `utils/heap` and `utils/events` (`npm test`).
 - Headless Rapier tests for ground rays, generic rays and the fixed-step accumulator.
