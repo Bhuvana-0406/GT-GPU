@@ -23,6 +23,9 @@ const RIDE_SPEC = {
 };
 const PROBE = G.STATIC | G.CAR | G.BOUNDARY | G.PROP;
 const _desired = { x: 0, y: 0, z: 0 };
+// Height of the ankle joint above the sole (m). The IK targets the ankle while the pedal contact is the top
+// face of the plate: without this lift the toes end up buried in the pedal body.
+const ANKLE_UP = 0.07;
 
 // ---- the rider's arms hold the handlebars (temps for the little two-bone IK) ----
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3();
@@ -35,6 +38,7 @@ export class Ride {
     this.speed = 0; this.yaw = 0; this.steer = 0; this.lean = 0; this.onWalk = false;
     this.dockTarget = null; // the empty bike-share dock in reach (Ride.frame finds it)
     this.arm = null; this.armW = 0; // arm IK setup / blend-in weight
+    this.leg = null; this.legW = 0; // leg IK setup / blend-in weight (bikes only)
     this.trip = { dist: 0, t: 0, vmax: 0, road: 0, walk: 0, sprint: 0, thr: 0, blocked: 0, stuck: 0, stuckBy: 0 }; // this trip so far (test-mode proof lines)
   }
   get spec() { return this.item ? RIDE_SPEC[this.item.kind] : null; }
@@ -61,7 +65,7 @@ export class Ride {
     const gy = groundY(it.x, it.z, it.y + 2, 6) ?? it.y;
     f.teleport(it.x, gy, it.z, it.yaw); // the capsule takes the machine's spot (its collider is gone)
     f.kerbPress = null; f.kstep = null; f.rideT = 0; f.visY = undefined;
-    this.item = it; this.yaw = it.yaw; this.speed = 0; this.steer = 0; this.lean = 0; this.armW = 0; this.dockTarget = null;
+    this.item = it; this.yaw = it.yaw; this.speed = 0; this.steer = 0; this.lean = 0; this.armW = 0; this.legW = 0; this.dockTarget = null;
     this.trip = { dist: 0, t: 0, vmax: 0, road: 0, walk: 0, sprint: 0, thr: 0, blocked: 0, stuck: 0, stuckBy: 0 };
     f.ride = this;
     const sp = RIDE_SPEC[it.kind];
@@ -260,6 +264,7 @@ export class Ride {
     this.m.moveRidden(this.item, p.x, p.y, p.z, f.yaw, this.lean);
     this.m.spinRidden(this.item, this.speed, dt);
     this.poseArms(f, dt);
+    this.poseLegs(f, dt);
   }
 
   // ---- the rider's arms hold the handlebars: two-bone IK from each shoulder to the grip the bake captured,
@@ -328,6 +333,75 @@ export class Ride {
       fore.quaternion.slerp(_q6.copy(_q5).invert().multiply(_q2), w);
       // proof: how far the wrist ended up from its grip once fully blended (worst over the trip, metres)
       if (w >= 1 && this.trip.t > 1) this.trip.grip = Math.max(this.trip.grip || 0, a.hand[i].getWorldPosition(_v3).distanceTo(grips[i]));
+    }
+  }
+
+  // ---- the rider's feet follow the pedals: two-bone IK from each hip to the pedal top the crank draws this
+  // frame (hip -> knee -> ankle), then the foot is levelled onto the plate. Same contract as poseArms: it runs
+  // after the mixer write, blends in over ~0.25 s at mount, and hop-off/crash simply stops overriding. Only the
+  // bike has a crank; scooters keep their standing clips. ----
+  legSetup(av) {
+    const T = av.bones.Bip01_L_Thigh, C = av.bones.Bip01_L_Calf, F = av.bones.Bip01_L_Foot, Toe = av.bones.Bip01_L_Toe0;
+    // segment lengths in world metres (the skeleton sits under a scaled root, so local offsets are not metres;
+    // bones never translate, so these are fixed)
+    const wp = (b) => b.getWorldPosition(new THREE.Vector3());
+    this.leg = {
+      lT: wp(T).distanceTo(wp(C)), lC: wp(C).distanceTo(wp(F)),
+      dT: C.position.clone().normalize(), // the bone's own direction (to its child), in its local space
+      dC: F.position.clone().normalize(),
+      dF: Toe.position.clone().normalize(),
+      th: [T, av.bones.Bip01_R_Thigh], ca: [C, av.bones.Bip01_R_Calf], fo: [F, av.bones.Bip01_R_Foot],
+    };
+  }
+
+  poseLegs(f, dt) {
+    if (this.item.kind !== 'bike') return;
+    // pedal tops from the rig, after spinRidden has advanced the crank, so the feet ride the drawn pedals
+    const pedals = this.m.rigPedals(this.item);
+    if (!pedals) return;
+    if (!this.leg) this.legSetup(f.avatar);
+    this.legW = Math.min(1, this.legW + dt * 4);
+    const a = this.leg, w = this.legW;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), rx = -fz, rz = fx;
+    for (let i = 0; i < 2; i++) { // i = 0 the founder's left (+x of the machine), 1 the right
+      const s = i === 0 ? 1 : -1;
+      const th = a.th[i], ca = a.ca[i], fo = a.fo[i];
+      th.getWorldPosition(_v5); // hip (the thigh's own rotation does not move it)
+      // ankle target: the sole rests on the plate, so the joint sits a foot-height above the pedal top
+      _v1.copy(pedals[i]).sub(_v5); _v1.y += ANKLE_UP;
+      let d = _v1.length();
+      const reach = (a.lT + a.lC) * 0.995;
+      if (d > reach) { _v1.multiplyScalar(reach / d); d = reach; }
+      if (d < 0.05) continue;
+      _v2.copy(_v1).multiplyScalar(1 / d); // hip -> ankle, unit
+      // the knee tracks forward over the pedal and a touch outboard; it must never splay sideways
+      _v3.set(fx - s * rx * 0.18, 0.12, fz - s * rz * 0.18).normalize();
+      _v4.crossVectors(_v2, _v3);
+      if (_v4.lengthSq() < 1e-6) _v4.set(1, 0, 0); else _v4.normalize();
+      const c1 = Math.min(1, Math.max(-1, (a.lT * a.lT + d * d - a.lC * a.lC) / (2 * a.lT * d)));
+      _v6.copy(_v2).applyAxisAngle(_v4, Math.acos(c1)); // hip -> knee, unit
+      _v3.copy(_v5).addScaledVector(_v6, a.lT); // knee
+      _v5.add(_v1); // ankle target (hip + hip -> ankle)
+      _v2.copy(_v5).sub(_v3).normalize(); // knee -> ankle, unit
+      // Each bone: the smallest turn from its animated direction onto the IK one, on top of its animated world
+      // rotation (keeps the natural twist), then back into bone-local space - as poseArms does for the arms.
+      th.parent.getWorldQuaternion(_q3); // the pelvis: untouched by us
+      _q5.copy(_q3).multiply(th.quaternion); // the thigh's animated world rotation
+      _q1.setFromUnitVectors(_v4.copy(a.dT).applyQuaternion(_q5), _v6).multiply(_q5);
+      th.quaternion.slerp(_q4.copy(_q3).invert().multiply(_q1), w);
+      _q5.copy(_q3).multiply(th.quaternion); // the thigh's world rotation as blended
+      _q6.copy(_q5).multiply(ca.quaternion); // the calf's world rotation under it
+      _q2.setFromUnitVectors(_v4.copy(a.dC).applyQuaternion(_q6), _v2).multiply(_q6);
+      ca.quaternion.slerp(_q4.copy(_q5).invert().multiply(_q2), w);
+      // level the foot: swing the toe direction onto the bike's forward on top of the blended calf, so the sole
+      // lies on the (level) plate instead of pointing wherever the calf left it
+      _q6.copy(_q5).multiply(ca.quaternion); // the calf's world rotation as blended
+      _q1.copy(_q6).multiply(fo.quaternion); // the foot's animated world rotation
+      _v4.copy(a.dF).applyQuaternion(_q1);
+      _q2.setFromUnitVectors(_v4, _v3.set(fx, -0.05, fz).normalize()).multiply(_q1);
+      fo.quaternion.slerp(_q4.copy(_q6).invert().multiply(_q2), w);
+      // proof: how far the ankle ended up from its pedal target once fully blended (worst over the trip, metres)
+      if (w >= 1 && this.trip.t > 1) this.trip.pedal = Math.max(this.trip.pedal || 0, fo.getWorldPosition(_v3).distanceTo(_v5));
     }
   }
 }

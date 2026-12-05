@@ -670,6 +670,22 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
     return _g;
   }
 
+  // pedal top-face positions in world space (for the rider's feet, Ride.poseLegs): [left, right] or null.
+  // Exactly the transform spinRidden draws the plates with - the bottom bracket, the arm turned by its
+  // crank angle (ph/2.4, the two arms opposed) and the plate kept level by -ang - so the contact patch
+  // matches the visible pedal; +0.01 is the plate's half-thickness. Call after spinRidden.
+  const _pd = [new THREE.Vector3(), new THREE.Vector3()];
+  function rigPedals(it) {
+    const rig = rigs.get(it.kind), t = tpl[it.kind];
+    if (!rig || !rig.group.visible || !t.crank) return null;
+    rig.group.updateMatrixWorld();
+    const k = t.crank, a = rig.phase / 2.4;
+    for (const [i, side, ang] of [[0, 1, a], [1, -1, a + Math.PI]]) {
+      _pd[i].set(k.x + side * k.lat, k.y + Math.cos(ang) * k.arm + 0.01, k.z + Math.sin(ang) * k.arm).applyMatrix4(rig.group.matrixWorld);
+    }
+    return _pd;
+  }
+
   // test placement (key B): move a parked machine to (x, z, yaw)
   function relocate(it, x, z, yaw) {
     dropCollider(it);
@@ -692,5 +708,5 @@ export async function buildMicromobility(net, scene, props, { avoid = [], spawn 
   };
   // wheel turns the ride rig of `kind` has drawn since the last mount (test-mode proof lines)
   const rigTurns = (kind) => { const r = rigs.get(kind); return r ? r.phase / (Math.PI * 2) : 0; };
-  return { items, tpl, mesh, stream, nearest, take, moveRidden, spinRidden, rigGrips, rigTurns, park, relocate, nearestDock, redock, knockCheck, stats, get near() { return near; } };
+  return { items, tpl, mesh, stream, nearest, take, moveRidden, spinRidden, rigGrips, rigPedals, rigTurns, park, relocate, nearestDock, redock, knockCheck, stats, get near() { return near; } };
 }
