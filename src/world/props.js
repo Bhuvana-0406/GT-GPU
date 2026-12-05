@@ -274,7 +274,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   // Park pockets: open paving well back from the carriageway (plazas, wide setbacks) gets a raised lawn bed with a
   // cluster of trees, shrubs and flower beds, and a bench facing out from the bed.
   const parkSites = mapData ? findParkSites(net, mapData, avoid) : [];
-  let nParks = 0;
+  let nParks = 0, nSquares = 0;
   for (const site of parkSites) {
     const y0 = groundY(site.x, site.z, 200);
     if (y0 === null || y0 < 1.6) continue; // no ground, or the shoreline
@@ -285,13 +285,33 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     const r = site.r, h = site.h, top = y0 + 0.16, rot = h * Math.PI * 2;
     const at = (ang, d) => ({ x: site.x + Math.cos(rot + ang) * d * r, z: site.z + Math.sin(rot + ang) * d * r });
     P.lawn.push({ x: site.x, z: site.z, y: y0, yaw: rot, s: r });
-    const palmy = hash01(h * 997) < 0.3;
+    // A big open square reads as a plaza only if it is planted like one: palms, not the usual shade trees.
+    const square = (site.open || 0) >= 8;
+    if (square) nSquares += 1;
+    const palmy = square || hash01(h * 997) < 0.3;
     const pick = (i) => { const q = hash01(h * 131 + i * 17); return palmy ? (q < 0.45 ? 'queen' : q < 0.8 || r < 6 ? 'fan' : 'royal') : (q < 0.4 ? 'oak' : q < 0.72 ? 'sycamore' : 'elm'); };
     const nTrees = r >= 6.5 ? 3 : r >= 5 ? 2 : 1;
     for (let i = 0; i < nTrees; i++) {
       const p = nTrees === 1 ? at(0, 0.1) : at((i / nTrees) * Math.PI * 2, 0.45);
       const g = pick(i);
       (DECIDUOUS.has(g) ? P.tree : P.palm).push({ ...p, y: top, yaw: hash01(h * 7 + i) * 6.28, s: (DECIDUOUS.has(g) ? 0.66 : 0.7) + 0.2 * hash01(h * 19 + i), crown: 2 * r * 0.75, g });
+    }
+    // Squares and plazas: a ring of palms around the bed, on the open paving itself.
+    if (square) {
+      const nRing = 5 + Math.round(hash01(h * 61) * 3); // 5-8
+      const ring = Math.max(r + 1.2, site.open * 0.7);
+      for (let i = 0; i < nRing; i++) {
+        const ang = ((i + 0.5) / nRing) * Math.PI * 2 + rot;
+        const px = site.x + Math.cos(ang) * ring, pz = site.z + Math.sin(ang) * ring;
+        const py = groundY(px, pz, 200);
+        if (py === null) continue;
+        P.palm.push({
+          x: px, z: pz, y: py + 0.02, yaw: ang * 3.1,
+          s: 0.9 + 0.35 * hash01(h * 43 + i),
+          crown: 2 * site.open * 0.5,
+          g: i % 3 === 0 ? 'queen' : 'fan',
+        });
+      }
     }
     for (let i = 0; i < 3; i++) {
       const ang = ((i + 0.5) / 3) * Math.PI * 2 + 0.4;
@@ -308,7 +328,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     const x = it.x + Math.cos(it.yaw) * 2.2, z = it.z - Math.sin(it.yaw) * 2.2;
     if (okSpot(x, z, 0.3)) P.busstop.push({ x, z, yaw: it.yaw, s: 1 });
   }
-  console.info(`[props] ${nParks} park pockets of ${parkSites.length} open sites; ${P.tree.length} broadleaf trees, ${P.palm.length} palms`);
+  console.info(`[props] ${nParks} park pockets (${nSquares} squares) of ${parkSites.length} open sites; ${P.tree.length} broadleaf trees, ${P.palm.length} palms`);
 
   // test mode: where every placed piece stands relative to the carriageway edge (BANDPROPS line, tools/band-audit.mjs
   // covers the same question offline): p10/p50/p90 rowClearance per kind, and how many stand on the asphalt, past the
@@ -457,6 +477,60 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
   let lastC = null;
   const visible = { counts: {} };
+
+  // Greenery streams on its own clock. Calling it from the 60 m furniture restream made trees appear and
+  // disappear in batches at arbitrary moments; here the set only changes when an item crosses its radius,
+  // with a 4 m hysteresis band so an item sitting on the edge cannot flicker in and out.
+  const TREE_R = RADIUS * KIND_R.tree, SHRUB_R = RADIUS * KIND_R.bush, LAWN_R = RADIUS * KIND_R.lawn;
+  const slotOf = new Map(); // item -> BatchedMesh instance id
+  const freeSlots = [];
+  let treeCenter = null;
+  const radiusOf = (it) => (it.g === 'lawn' ? LAWN_R : it.g === 'bush' || it.g === 'flowers' || it.g === 'lady' ? SHRUB_R : TREE_R);
+  function writeTree(it, slot) {
+    const g = it.g;
+    trees.setGeometryIdAt(slot, geoId[g]);
+    _q.setFromAxisAngle(UP, it.yaw);
+    if (it.tilt) _q.premultiply(it.tilt);
+    treeScale(it);
+    _p.set(it.x, it.y, it.z);
+    trees.setMatrixAt(slot, _m.compose(_p, _q, _s));
+    const v = 0.9 + 0.2 * hash01(it.x * 3.1 + it.z * 0.7); // a little per-tree light/dark variety
+    trees.setColorAt(slot, _c.setRGB(v, v * (0.97 + 0.06 * hash01(it.z * 1.7)), v * 0.96));
+    trees.setVisibleAt(slot, true);
+  }
+  function updateTrees(center, force = false) {
+    if (!force && treeCenter && Math.hypot(center.x - treeCenter.x, center.z - treeCenter.z) < 6) return;
+    treeCenter = { x: center.x, z: center.z };
+    const want = [];
+    for (const it of greens) {
+      const d = Math.hypot(it.x - center.x, it.z - center.z);
+      it._d = d;
+      const r = radiusOf(it);
+      if (slotOf.has(it) ? d <= r + 4 : d <= r - 4) want.push(it);
+    }
+    want.sort((a, b) => a._d - b._d);
+    const keep = want.length > TREE_CAP ? want.slice(0, TREE_CAP) : want;
+    const kept = new Set(keep);
+    for (const it of slotOf.keys()) {
+      if (kept.has(it)) continue;
+      const slot = slotOf.get(it);
+      trees.setVisibleAt(slot, false);
+      freeSlots.push(slot);
+      slotOf.delete(it);
+    }
+    let tris = 0;
+    for (const it of keep) {
+      let slot = slotOf.get(it);
+      if (slot === undefined) {
+        slot = freeSlots.pop();
+        if (slot === undefined) { slot = treesUsed++; trees.addInstance(geoId[it.g]); }
+        slotOf.set(it, slot);
+      }
+      writeTree(it, slot);
+      tris += batchGeos[it.g].attributes.position.count / 3;
+    }
+    visible.counts.trees = keep.length; visible.counts.treeTris = tris;
+  }
   function stream(center, force = false) {
     if (!force && lastC && Math.hypot(center.x - lastC.x, center.z - lastC.z) < 60) return;
     lastC = { x: center.x, z: center.z };
@@ -488,33 +562,7 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
       im.computeBoundingSphere();
       visible.counts[k] = n;
     }
-    {
-      const tr = RADIUS * KIND_R.tree, sr = RADIUS * KIND_R.bush, lr = RADIUS * KIND_R.lawn;
-      const items = [];
-      for (const it of greens) {
-        const d = Math.hypot(it.x - center.x, it.z - center.z);
-        if (d < (it.g === 'lawn' ? lr : it.g === 'bush' || it.g === 'flowers' || it.g === 'lady' ? sr : tr)) { it._d = d; items.push(it); }
-      }
-      items.sort((a, b) => a._d - b._d);
-      let n = 0, tris = 0;
-      for (const it of items) {
-        if (n >= TREE_CAP) break;
-        const g = it.g;
-        if (n < treesUsed) trees.setGeometryIdAt(n, geoId[g]); else { trees.addInstance(geoId[g]); treesUsed++; }
-        _q.setFromAxisAngle(UP, it.yaw);
-        if (it.tilt) _q.premultiply(it.tilt);
-        treeScale(it);
-        _p.set(it.x, it.y, it.z);
-        trees.setMatrixAt(n, _m.compose(_p, _q, _s));
-        const v = 0.9 + 0.2 * hash01(it.x * 3.1 + it.z * 0.7); // a little per-tree light/dark variety
-        trees.setColorAt(n, _c.setRGB(v, v * (0.97 + 0.06 * hash01(it.z * 1.7)), v * 0.96));
-        trees.setVisibleAt(n, true);
-        tris += batchGeos[g].attributes.position.count / 3;
-        n++;
-      }
-      for (let i = n; i < treesUsed; i++) trees.setVisibleAt(i, false);
-      visible.counts.trees = n; visible.counts.treeTris = tris;
-    }
+    updateTrees(center, true);
     // rebuild signs near the player (billboards read from further off)
     const near = signs.filter((s) => Math.hypot(s.x - center.x, s.z - center.z) < RADIUS * 0.8);
     for (const s of boards) if (Math.hypot(s.x - center.x, s.z - center.z) < RADIUS * 1.6) near.push(s);
@@ -522,5 +570,5 @@ export async function buildProps(net, scene, avoid = [], mapData = null) {
     visible.counts.signs = near.length;
   }
 
-  return { stream, P, signs, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats };
+  return { stream, updateTrees, P, signs, lampList: P.lamp, knockCheck, pushCheck, flush, loose, packStats: pack.stats };
 }
