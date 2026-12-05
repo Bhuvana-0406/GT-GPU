@@ -45,6 +45,17 @@
         "gpu/graphics-card-light.glb",
         "usdcraft-props/pallet.glb"
       ]
+    },
+    "pages": {
+      "description": "Files a static hosting origin serves itself because CSS or HTML references them by path rather than through the asset origin: HUD font faces, the loading poster. The GitHub Pages build fetches this tier; everything else streams from the Hugging Face dataset via VITE_ASSET_BASE.",
+      "rest": [
+        "google-fonts/anton/Anton-Regular.ttf",
+        "google-fonts/bebasneue/BebasNeue-Regular.ttf",
+        "google-fonts/rajdhani/Rajdhani-SemiBold.ttf",
+        "google-fonts/rajdhani/Rajdhani-Bold.ttf",
+        "google-fonts/sharetechmono/ShareTechMono-Regular.ttf",
+        "gtgpu-poster.jpg"
+      ]
     }
   }
 }

@@ -62,9 +62,19 @@ All three give a preview URL per pull request and a production URL for `main`.
 
 ### GitHub Pages
 
-Possible only after setting a base path; the asset URLs are absolute today. With
-`VITE_BASE=/<repo>/` and assets served from the same origin, it works, but the 1 GB Pages limit
-makes it a poor host for the full asset set. Prefer a CDN for assets.
+`.github/workflows/pages.yml` publishes a playable build on every push to `main`. Set
+Settings → Pages → Source to "GitHub Actions" once.
+
+- Base path: `VITE_BASE=/<repo>/`.
+- Assets: served from the pinned dataset on the Hugging Face CDN via `VITE_ASSET_BASE`
+  (`https://huggingface.co/datasets/<dataset>/resolve/<revision>/`). The 732 MB set never touches
+  the 1 GB Pages limit.
+- Only the `pages` asset tier is fetched onto the origin: the HUD font faces and the loading
+  poster, which CSS/HTML reference by path
+  (`npm run assets:fetch -- --tier pages`).
+- **No play data is collected on Pages.** The Space's instrumentation is a server-side logger
+  injected by `space/session.py`; this workflow builds the same game as a plain static site and
+  fails the job if any `/api/events`, `/api/frame` or `/api/heartbeat` string reaches `dist`.
 
 ## Serving the assets
 
