@@ -4,9 +4,9 @@
 
 This file covers **third-party assets** only. The game source code is licensed under the
 `LICENSE` file in the repository root. Asset files are not distributed in git; they are
-fetched from the pinned dataset `harpreetsahota/grand-theft-gpu-assets@b911572d862e05324da9c20f558189ca7849ebea` documented in the README.
+fetched from the pinned dataset `harpreetsahota/grand-theft-gpu-assets@0710a1166a8f79f432afba62242cf22ea520d346` documented in the README.
 
-Catalog version: 2 · assets: 1326 · generated from `tools/catalog.json`.
+Catalog version: 3 · assets: 1330 · generated from `tools/catalog.json`.
 
 ## License summary
 
@@ -15,8 +15,8 @@ Catalog version: 2 · assets: 1326 · generated from `tools/catalog.json`.
 | CC0-1.0 | 814 | no |
 | MIT | 431 | yes |
 | Apache-2.0 | 52 | yes |
+| CC-BY-3.0 | 15 | yes |
 | CC-BY-4.0 | 13 | yes |
-| CC-BY-3.0 | 11 | yes |
 | OFL-1.1 | 4 | yes |
 | ODbL-1.0 | 1 | yes |
 
@@ -108,6 +108,30 @@ Source: <https://opengameart.org/content/footsteps-on-different-surfaces>
 
 </details>
 
+### CC-BY-3.0 — David Sirera · Poly Pizza (DeLorean DMC-12; credit the artist, see ATTRIBUTION.md) (1 asset)
+
+> Licensed under Creative Commons Attribution 3.0. Credit the named creator and link the license: https://creativecommons.org/licenses/by/3.0/
+
+Source: <https://poly.pizza/m/1uZKezeldGG>
+
+<details><summary>Assets in this group</summary>
+
+- `vehicles-objaverse/wedge-coupe-1uzkezel` — wedge coupe
+
+</details>
+
+### CC-BY-3.0 — David Sirera · Poly Pizza (Nissan GTR; credit the artist, see ATTRIBUTION.md) (1 asset)
+
+> Licensed under Creative Commons Attribution 3.0. Credit the named creator and link the license: https://creativecommons.org/licenses/by/3.0/
+
+Source: <https://poly.pizza/m/a_HKCtYAv2W>
+
+<details><summary>Assets in this group</summary>
+
+- `vehicles-objaverse/grand-tourer-ahkctyav` — grand tourer
+
+</details>
+
 ### CC-BY-3.0 — FiveBrosStopMosYT · OpenGameArt (1 asset)
 
 > Licensed under Creative Commons Attribution 3.0. Credit the named creator and link the license: https://creativecommons.org/licenses/by/3.0/
@@ -117,6 +141,18 @@ Source: <https://opengameart.org/content/facility-alert-siren>
 <details><summary>Assets in this group</summary>
 
 - `audio-opengameart/siren` — wailing siren for police chases
+
+</details>
+
+### CC-BY-3.0 — Grzybek · Poly Pizza (1994 Nissan 180MX; credit the artist, see ATTRIBUTION.md) (1 asset)
+
+> Licensed under Creative Commons Attribution 3.0. Credit the named creator and link the license: https://creativecommons.org/licenses/by/3.0/
+
+Source: <https://poly.pizza/m/c7vlPQ8dlt>
+
+<details><summary>Assets in this group</summary>
+
+- `vehicles-objaverse/retro-coupe-c7vlpq8d` — retro coupe
 
 </details>
 
@@ -148,6 +184,18 @@ Source: <https://opengameart.org/content/car-tire-squeal-skid-loop>
 <details><summary>Assets in this group</summary>
 
 - `audio-opengameart/tire-squeal-loop` — looping tire squeal for skids and hard turns
+
+</details>
+
+### CC-BY-3.0 — sugamo · Poly Pizza (Truck; credit the artist, see ATTRIBUTION.md) (1 asset)
+
+> Licensed under Creative Commons Attribution 3.0. Credit the named creator and link the license: https://creativecommons.org/licenses/by/3.0/
+
+Source: <https://poly.pizza/m/fbDxapxkwY9>
+
+<details><summary>Assets in this group</summary>
+
+- `vehicles-objaverse/wedge-hauler-fbdxapxk` — wedge hauler
 
 </details>
 
