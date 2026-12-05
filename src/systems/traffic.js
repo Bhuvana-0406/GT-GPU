@@ -14,11 +14,11 @@ const PAINTS = [
 ];
 // Fleet mix (weights by repetition): robotaxis and SUVs stay the most common, with vans, a cab, minis, classic
 // sedans and muscle cars, and the odd ambulance. Each kind on screen costs one instanced wheel draw call.
-const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle', 'vintage', 'cab', 'mini', 'muscle', 'cab', 'ambulance', 'kei', 'kei', 'bus', 'fire'];
+const KINDS = ['taxi', 'taxi', 'suv', 'suv', 'van', 'compact', 'mini', 'muscle', 'vintage', 'cab', 'mini', 'muscle', 'cab', 'ambulance', 'kei', 'kei', 'bus', 'fire', 'retro', 'wedge', 'gt', 'hauler'];
 // Night fleet: the kinds that read as night traffic. Cabs (and the patrol sedan, added by patrolKind) carry the
 // scene after dark, and the heavy service vehicles (bus, fire truck, van) thin out. Same models and the same
 // one-police-car rule; only the weights change, and only for cars spawned while the night blend is up.
-const NIGHT_KINDS = ['cab', 'cab', 'cab', 'cab', 'cab', 'taxi', 'taxi', 'suv', 'suv', 'compact', 'compact', 'mini', 'mini', 'mini', 'muscle', 'kei', 'kei', 'kei', 'ambulance', 'bus'];
+const NIGHT_KINDS = ['cab', 'cab', 'cab', 'cab', 'cab', 'taxi', 'taxi', 'suv', 'suv', 'compact', 'compact', 'mini', 'mini', 'mini', 'muscle', 'kei', 'kei', 'kei', 'ambulance', 'bus', 'wedge'];
 // The occasional police sedan on patrol: plain traffic (lane AI, no siren), taking the place of the kind drawn for
 // a car spawned out of sight (the start-up fill included), at most one in the traffic ring at a time.
 const POLICE_SHARE = 1 / 10;

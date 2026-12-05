@@ -34,6 +34,16 @@ export const CAR_MODELS = {
   },
   bus: { url: 'vehicles-objaverse/objects/city-bus-050e8acd/city-bus-050e8acd.glb', paint: null, wheel: 'auto', mass: 1.8, service: 'bus', lamp: [0.35, 0.65] },
   fire: { url: 'vehicles-objaverse/objects/fire-truck-e0fadd42/fire-truck-e0fadd42.glb', paint: null, wheel: /bombllanta|bombrueda|bomrueda/i, mass: 1.6, service: 'fire', lamp: [0.4, 0.65] },
+  // Four Poly Pizza cars prepared to the dataset convention (metres, +z front, tyres on y = 0): authored flat-colour
+  // materials, separate wheel meshes renamed wheel_*, no embedded textures. Lamps are carried by their own
+  // light-named materials; the hauler's lamps are painted into flat faces, so it gets the same lamp patches as the kei.
+  retro: { url: 'vehicles-objaverse/objects/retro-coupe-c7vlpq8d/retro-coupe-c7vlpq8d.glb', paint: /^Body\.001$/, wheel: /^wheel_/, mass: 1.1 },
+  wedge: { url: 'vehicles-objaverse/objects/wedge-coupe-1uzkezel/wedge-coupe-1uzkezel.glb', paint: /^Chasis$/, wheel: /^wheel_/, mass: 1.0 },
+  gt: { url: 'vehicles-objaverse/objects/grand-tourer-ahkctyav/grand-tourer-ahkctyav.glb', paint: /^chasis_NONE$/, wheel: /^wheel_/, mass: 1.2 },
+  hauler: {
+    url: 'vehicles-objaverse/objects/wedge-hauler-fbdxapxk/wedge-hauler-fbdxapxk.glb', paint: /^mat15$/, wheel: /^wheel_/, mass: 0.95,
+    lamp: [0.48, 0.66], tail: [0.45, 0.62, 0.12, 0.05],
+  },
 };
 
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };

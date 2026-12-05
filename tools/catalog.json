@@ -49077,6 +49077,46 @@
     },
     {
       "animations": [],
+      "bytes": 776064,
+      "category": "vehicle",
+      "group": "",
+      "hf_path": "vehicles-objaverse/objects/grand-tourer-ahkctyav/grand-tourer-ahkctyav.glb",
+      "id": "vehicles-objaverse/grand-tourer-ahkctyav",
+      "joints": [],
+      "kind": "coupe",
+      "license": "CC-BY-3.0",
+      "name": "grand tourer",
+      "notes": "Real size in metres, front facing +z, wheels on y = 0, centred on the origin. Flat-colour materials with no embedded textures; the separable wheels are renamed wheel_*.",
+      "parts": [
+        "wheel_rr",
+        "wheel_rr_1",
+        "wheel_rl",
+        "wheel_rl_1",
+        "wheel_fl",
+        "wheel_fl_1",
+        "wheel_fr",
+        "wheel_fr_1"
+      ],
+      "seeded": false,
+      "size_m": {
+        "x": 1.815,
+        "y": 1.379,
+        "z": 4.65
+      },
+      "source": "David Sirera · Poly Pizza (Nissan GTR; credit the artist, see ATTRIBUTION.md)",
+      "source_url": "https://poly.pizza/m/a_HKCtYAv2W",
+      "tags": [
+        "coupe",
+        "drivable",
+        "low-poly",
+        "sports",
+        "vehicle"
+      ],
+      "triangles": 14772,
+      "url": "/assets/gt-gpu/vehicles-objaverse/objects/grand-tourer-ahkctyav/grand-tourer-ahkctyav.glb"
+    },
+    {
+      "animations": [],
       "bytes": 357704,
       "category": "vehicle",
       "group": "",
@@ -49248,6 +49288,50 @@
     },
     {
       "animations": [],
+      "bytes": 365472,
+      "category": "vehicle",
+      "group": "",
+      "hf_path": "vehicles-objaverse/objects/retro-coupe-c7vlpq8d/retro-coupe-c7vlpq8d.glb",
+      "id": "vehicles-objaverse/retro-coupe-c7vlpq8d",
+      "joints": [],
+      "kind": "coupe",
+      "license": "CC-BY-3.0",
+      "name": "retro coupe",
+      "notes": "Real size in metres, front facing +z, wheels on y = 0, centred on the origin. Flat-colour materials with no embedded textures; the separable wheels are renamed wheel_*.",
+      "parts": [
+        "wheel_fr_tyre",
+        "wheel_fr_hub",
+        "wheel_fr_rim",
+        "wheel_rr_tyre",
+        "wheel_rr_hub",
+        "wheel_rr_rim",
+        "wheel_fl_tyre",
+        "wheel_fl_hub",
+        "wheel_fl_rim",
+        "wheel_rl_tyre",
+        "wheel_rl_hub",
+        "wheel_rl_rim"
+      ],
+      "seeded": false,
+      "size_m": {
+        "x": 1.988,
+        "y": 1.299,
+        "z": 4.52
+      },
+      "source": "Grzybek · Poly Pizza (1994 Nissan 180MX; credit the artist, see ATTRIBUTION.md)",
+      "source_url": "https://poly.pizza/m/c7vlPQ8dlt",
+      "tags": [
+        "coupe",
+        "drivable",
+        "low-poly",
+        "retro",
+        "vehicle"
+      ],
+      "triangles": 4965,
+      "url": "/assets/gt-gpu/vehicles-objaverse/objects/retro-coupe-c7vlpq8d/retro-coupe-c7vlpq8d.glb"
+    },
+    {
+      "animations": [],
       "bytes": 172384,
       "category": "vehicle",
       "group": "",
@@ -49284,6 +49368,83 @@
       ],
       "triangles": 1564,
       "url": "/assets/gt-gpu/vehicles-objaverse/objects/taxi-sedan-210f95a0/taxi-sedan-210f95a0.glb"
+    },
+    {
+      "animations": [],
+      "bytes": 267700,
+      "category": "vehicle",
+      "group": "",
+      "hf_path": "vehicles-objaverse/objects/wedge-coupe-1uzkezel/wedge-coupe-1uzkezel.glb",
+      "id": "vehicles-objaverse/wedge-coupe-1uzkezel",
+      "joints": [],
+      "kind": "coupe",
+      "license": "CC-BY-3.0",
+      "name": "wedge coupe",
+      "notes": "Real size in metres, front facing +z, wheels on y = 0, centred on the origin. Flat-colour materials with no embedded textures; the separable wheels are renamed wheel_*.",
+      "parts": [
+        "wheel_fl_Circle-Mesh",
+        "wheel_fl_Circle-Mesh_1",
+        "wheel_rl_Circle001-Mesh",
+        "wheel_rl_Circle001-Mesh_1",
+        "wheel_rr_Circle002-Mesh",
+        "wheel_rr_Circle002-Mesh_1",
+        "wheel_fr_Circle003-Mesh",
+        "wheel_fr_Circle003-Mesh_1"
+      ],
+      "seeded": false,
+      "size_m": {
+        "x": 1.898,
+        "y": 1.233,
+        "z": 4.216
+      },
+      "source": "David Sirera · Poly Pizza (DeLorean DMC-12; credit the artist, see ATTRIBUTION.md)",
+      "source_url": "https://poly.pizza/m/1uZKezeldGG",
+      "tags": [
+        "coupe",
+        "drivable",
+        "low-poly",
+        "retro",
+        "wedge",
+        "vehicle"
+      ],
+      "triangles": 6248,
+      "url": "/assets/gt-gpu/vehicles-objaverse/objects/wedge-coupe-1uzkezel/wedge-coupe-1uzkezel.glb"
+    },
+    {
+      "animations": [],
+      "bytes": 269064,
+      "category": "vehicle",
+      "group": "",
+      "hf_path": "vehicles-objaverse/objects/wedge-hauler-fbdxapxk/wedge-hauler-fbdxapxk.glb",
+      "id": "vehicles-objaverse/wedge-hauler-fbdxapxk",
+      "joints": [],
+      "kind": "truck",
+      "license": "CC-BY-3.0",
+      "name": "wedge hauler",
+      "notes": "Real size in metres, front facing +z, wheels on y = 0, centred on the origin. Flat-colour materials with no embedded textures; the separable wheels are renamed wheel_*.",
+      "parts": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "seeded": false,
+      "size_m": {
+        "x": 1.646,
+        "y": 1.843,
+        "z": 4.5
+      },
+      "source": "sugamo · Poly Pizza (Truck; credit the artist, see ATTRIBUTION.md)",
+      "source_url": "https://poly.pizza/m/fbDxapxkwY9",
+      "tags": [
+        "drivable",
+        "low-poly",
+        "truck",
+        "wedge",
+        "vehicle"
+      ],
+      "triangles": 3084,
+      "url": "/assets/gt-gpu/vehicles-objaverse/objects/wedge-hauler-fbdxapxk/wedge-hauler-fbdxapxk.glb"
     },
     {
       "animations": [],
@@ -49359,9 +49520,9 @@
       "url": "/assets/gt-gpu/vehicles-quaternius/objects/cars__Taxi/cars__Taxi.glb"
     }
   ],
-  "count": 1326,
+  "count": 1330,
   "dataset": "harpreetsahota/grand-theft-gpu-assets",
-  "revision": "b911572d862e05324da9c20f558189ca7849ebea",
+  "revision": "0710a1166a8f79f432afba62242cf22ea520d346",
   "url_prefix": "/assets/gt-gpu",
-  "version": 2
+  "version": 3
 }
