@@ -79,7 +79,7 @@ the visual change is intentional, and review the image.
 - Determinism in `world/`: no wall-clock time, no unseeded randomness.
 - Player-visible text must not contain real-world names or brands; `tools/check` enforces a
   banned list. This is part of the parody setting.
-- Performance budget for the spawn view: **≤300 draw calls, ≤750k triangles, ≤60 asset
+- Performance budget for the spawn view: **≤300 draw calls, ≤800k triangles, ≤60 asset
   textures**; boot under 90 s (smoke enforces both).
 - Do not touch `dist/`, `tools/shots/`, `.scratch/`, `public/assets/gt-gpu/` (generated/local).
 

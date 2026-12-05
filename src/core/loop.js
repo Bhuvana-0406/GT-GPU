@@ -160,7 +160,7 @@ export function startGameLoop(game) {
     game.fx.update(dt);
     TOON.uCamPos.value.copy(camera.position);
     TOON.uFocus.value.copy(focus);
-    game.sky.update(dt, focus);
+    game.sky.update(dt, focus, camera);
     sunV.copy(game.sky.sunDir).transformDirection(camera.matrixWorldInverse);
     SUN_VIEW.value.copy(sunV);
     game.feedback.frame(dt);

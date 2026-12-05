@@ -228,7 +228,10 @@ export function installSelfTest(game) {
     const info = game.renderer.info;
     vals.drawCalls = info.render.calls; vals.triangles = info.render.triangles; vals.textures = info.memory.textures;
     if (info.render.calls > 300) fail('budget_draw_calls', info.render.calls, '<= 300');
-    if (info.render.triangles > 750000) fail('budget_triangles', info.render.triangles, '<= 750000');
+    // The sun's shadow pass over the extended (72 m + look-ahead) box re-renders the nearby
+    // casters every frame; on a busy spawn frame that is tens of thousands of triangles on top
+    // of the main pass, so the ceiling moved 750k -> 800k for that pass.
+    if (info.render.triangles > 800000) fail('budget_triangles', info.render.triangles, '<= 800000');
     const tex = new Set();
     game.scene.traverse((o) => { if (!o.material || !o.visible) return; for (const m of [].concat(o.material)) { for (const k of ['map', 'emissiveMap', 'alphaMap', 'normalMap']) if (m[k]) tex.add(m[k].uuid); const hu = m.userData && m.userData.hookUniforms; if (hu) for (const u of Object.values(hu)) if (u.value && u.value.isTexture) tex.add(u.value.uuid); } });
     vals.assetTextures = tex.size;

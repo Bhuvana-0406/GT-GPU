@@ -16,7 +16,7 @@ executed in small, independently verifiable increments.
 | Largest modules     | `entities/vehicle.js` 1296 ln, `systems/peds.js` 1001 ln                                                                                   | `wc -l`               |
 | Build               | Vite 8 + Three 0.184 + Rapier + Yuka, ~3 s                                                                                                 | `npm run build`       |
 | Existing checks     | `node tools/check` — 5.5 s, green                                                                                                          | repo                  |
-| Browser self-test   | `?test=1` then key `0`; checks draw calls ≤300, tris ≤750k, textures ≤60                                                                   | `harness/selftest.js` |
+| Browser self-test   | `?test=1` then key `0`; checks draw calls ≤300, tris ≤800k, textures ≤60                                                                   | `harness/selftest.js` |
 | Tests / lint / CI   | **none**                                                                                                                                   | repo                  |
 | Docs                | no README, LICENSE, CONTRIBUTING, ARCHITECTURE                                                                                             | repo                  |
 | Assets              | 732 MB, gitignored; pinned HF dataset `harpreetsahota/grand-theft-gpu-assets@2cb6388`                                                      | `tools/catalog.json`  |
