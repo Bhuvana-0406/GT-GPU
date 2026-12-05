@@ -12,6 +12,7 @@ import { addTrimesh, G } from '../core/physics.js';
 import { toonMat } from '../core/toon.js';
 import { PAL } from '../core/config.js';
 import { buildFacades } from './facades.js';
+import { dressBuildings } from './buildingDresser.js';
 import { footprintsFrom } from './setback.js';
 import { DRIVABLE } from './roadnet.js';
 import { cellHash, hash01 } from '../utils/math.js';
@@ -542,7 +543,7 @@ export async function buildCity(scene) {
 
 // After `new RoadNet(streets, city.footprints)`: the kept, set-back footprints become facades and colliders (the
 // collider is the facade mesh itself, so a wall you see is the wall you hit — the GLB walls stood in the street).
-export function finishCity(city, net, scene) {
+export async function finishCity(city, net, scene) {
   city.footprints = net.footprints;
   const fac = buildFacades(city.footprints, scene);
   city.buildingColliders = new Set(); // handles, so a pavement ray can skip walls and cornices (harness/frontage.js)
@@ -552,4 +553,8 @@ export function finishCity(city, net, scene) {
     city.buildingColliders.add(c.handle);
   }
   net.buildingColliders = city.buildingColliders; // props.js: pavement rays under awnings and signs
+  // Quaternius dressing: visual shell over the same parcels; the facade group (and its colliders)
+  // stays in place, only hidden, so walls/props/missions behave exactly as before.
+  city.dressing = (await dressBuildings(city.footprints, scene, fac.group)).stats;
+  return fac;
 }
