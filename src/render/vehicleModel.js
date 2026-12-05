@@ -44,7 +44,9 @@ const templates = new Map();
 // that is most of the headroom, and it also meant a far car's beam stayed at full alpha (a
 // floating blob). Both pools are invisible by day.
 const MAX_BEAMS = 64, MAX_GLOWS = 256;
-const _beamM = new THREE.Matrix4(), _beamLocal = new THREE.Matrix4(), _lightP = new THREE.Vector3();
+const _beamM = new THREE.Matrix4(), _beamLocal = new THREE.Matrix4(), _lightP = new THREE.Vector3(), _lightD = new THREE.Vector3();
+// The same smoothstep the occluder shader uses (core/toon.js): 1 inside the camera->player cylinder, 0 outside.
+const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 let beamPool = null, glowPool = null;
 
 function beamGeometry() {
@@ -150,14 +152,31 @@ export function syncVehicleLights(scene, vehicles, camera, night, pixelHeight) {
   let nb = 0, ng = 0;
   const scale = pixelHeight * 0.5 * camera.projectionMatrix.elements[5];
   glowPool.material.uniforms.uScale.value = scale;
+  // Occluder fade (core/toon.js) is computed from the body's own position in the shader, so a car
+  // dithered out between camera and player leaves no visible body. These light pools live in their
+  // own shaders; read the same test here so a hidden car does not leave two red dots floating.
+  const cam = camera.position, foc = TOON.uFocus.value;
+  const cfx = foc.x - cam.x, cfy = foc.y + 1.2 - cam.y, cfz = foc.z - cam.z;
+  const sightL = Math.hypot(cfx, cfy, cfz) || 1;
+  const dx = cfx / sightL, dy = cfy / sightL, dz = cfz / sightL;
+  const occluded = (p) => {
+    const rx = p.x - cam.x, ry = p.y - cam.y, rz = p.z - cam.z;
+    const t = rx * dx + ry * dy + rz * dz;
+    if (!(t > 0 && t < sightL - 0.8)) return 0;
+    const perp = Math.hypot(rx - dx * t, ry - dy * t, rz - dz * t);
+    return 1 - smoothstep(1.7, 2.6, perp);
+  };
   for (const v of vehicles) {
     if (!v.group.visible || !v.tpl) continue;
     v.group.updateWorldMatrix(true, false);
     const dist = v.group.position.distanceTo(camera.position);
     const mw = v.group.matrixWorld;
+    // the object origin + 1 m is what the occluder shader tests, so the lights match the body
+    const occFade = 1 - occluded(_lightD.set(v.group.position.x, v.group.position.y + 1, v.group.position.z));
+    if (occFade <= 0.01) continue;
     // beam: attached to the nose, full within 30 m, gone by 70 m
     if (nb < MAX_BEAMS) {
-      const fade = clamp(1 - (dist - 30) / 40, 0, 1);
+      const fade = clamp(1 - (dist - 30) / 40, 0, 1) * occFade;
       if (fade > 0.01) {
         _beamLocal.makeTranslation(0, 0.7, v.tpl.size.z * 0.5);
         _beamM.multiplyMatrices(mw, _beamLocal);
@@ -169,7 +188,7 @@ export function syncVehicleLights(scene, vehicles, camera, night, pixelHeight) {
     // unfogged colour, so the fogged body can be almost gone while the red still reads.
     const lamps = v.tpl.lamps && v.tpl.lamps.tail;
     if (lamps && ng + lamps.length <= MAX_GLOWS) {
-      const lampFade = clamp(1 - (dist - 100) / 60, 0, 1);
+      const lampFade = clamp(1 - (dist - 100) / 60, 0, 1) * occFade;
       if (lampFade > 0.01) {
         const brake = v.mat.userData.uBrake.value;
         // Red has a low luminance, so a modest red would never cross the bloom threshold. These
@@ -177,8 +196,13 @@ export function syncVehicleLights(scene, vehicles, camera, night, pixelHeight) {
         // brighten with the brake pedal.
         const cr = 3.5 + brake * 2.0, cg = 0.12 + brake * 0.07, cb = 0.08 + brake * 0.05;
         for (const s of lamps) {
-          // clear of the rear bumper so the depth test does not clip the sprite
-          _lightP.set(s[0], s[1], s[2] - 0.4).applyMatrix4(mw);
+          // Sit on the lamp and pull the sprite a few centimetres toward the camera: enough for its
+          // centre to clear the body's depth test, close enough that the glow stays on the lamp from
+          // every angle. (The old 0.4 m rearward offset read as a second red light floating off the
+          // car whenever you saw it from the side.)
+          _lightP.set(s[0], s[1], s[2]).applyMatrix4(mw);
+          _lightD.copy(cam).sub(_lightP).normalize().multiplyScalar(0.06);
+          _lightP.add(_lightD);
           pos[ng * 3] = _lightP.x; pos[ng * 3 + 1] = _lightP.y; pos[ng * 3 + 2] = _lightP.z;
           col[ng * 3] = cr * lampFade; col[ng * 3 + 1] = cg * lampFade; col[ng * 3 + 2] = cb * lampFade;
           // keep a roughly constant angular size far away: beyond ~30 m the halo stops shrinking,
