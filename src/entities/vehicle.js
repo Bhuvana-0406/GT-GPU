@@ -5,7 +5,7 @@ import { phys, G, groups, ALL, groundY } from '../core/physics.js';
 import { TUNE } from '../core/config.js';
 import { clamp } from '../utils/math.js';
 import { makeContactShadow, releaseContactShadow } from './shadowblob.js';
-import { CAR_MODELS, beam, carMaterial, loadTemplate, puckGeo } from '../render/vehicleModel.js';
+import { CAR_MODELS, carMaterial, loadTemplate, puckGeo } from '../render/vehicleModel.js';
 
 // Collision filter shared by every vehicle controller (set on first makePhysics).
 let wheelFilter = null;
@@ -100,7 +100,6 @@ export class Vehicle {
       puck.position.set(0, tpl.size.y + 0.08, -0.2);
       v.group.add(puck); v.puck = puck;
     }
-    v.beam = beam(); v.beam.position.set(0, 0.7, tpl.size.z * 0.5); v.beam.visible = false; v.group.add(v.beam);
     scene.add(v.group);
     v.makePhysics(x, z, yaw, pos, y);
     v.ctrl = { throttle: 0, brake: 0, steer: 0, drift: false };
@@ -284,7 +283,8 @@ export class Vehicle {
       w.spin.rotation.x = vc.wheelRotation(i) || 0;
     }
     if (this.puck) this.puck.rotation.y += 0.25;
-    this.beam.visible = night > 0.15;
+    // night headlight beams and taillight halos are one batched draw for the whole fleet
+    // (syncVehicleLights, called by the frame loop), not a mesh per car.
     // flat contact shadow on the street under the car: world position from the interpolated chassis, y from the
     // ground ray (frozen while airborne and fading, so it never flies up with the body), yaw only, no pitch/roll.
     const b = this.blob;

@@ -39,27 +39,162 @@ export const CAR_MODELS = {
 export const SUN_VIEW = { value: new THREE.Vector3(0, 1, 0) };
 const templates = new Map();
 
-// Night headlight beams: two soft additive cones, one draw call per car, hidden by day.
-let beamGeo = null, beamMat = null;
-export function beam() {
-  if (!beamGeo) {
-    const parts = [];
-    for (const x of [-0.6, 0.6]) {
-      const g = new THREE.ConeGeometry(2.4, 14, 16, 1, true);
-      g.translate(0, -7, 0); g.rotateX(-Math.PI / 2); g.translate(x, 0, 0);
-      parts.push(g);
-    }
-    beamGeo = mergeGeometries(parts, false);
-    beamMat = new THREE.ShaderMaterial({
-      uniforms: { uNight: TOON.uNight },
-      vertexShader: 'varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ vZ = position.z; vec4 mv = modelViewMatrix * vec4(position,1.0); vV = normalize(-mv.xyz); vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform float uNight; varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ float a = (1.0 - smoothstep(0.0, 14.0, vZ)) * pow(abs(dot(vN, vV)), 1.5) * 0.16 * uNight; gl_FragColor = vec4(vec3(1.0, 0.9, 0.7) * a, a); }',
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    });
+// Night vehicle lights are batched to two draw calls for the whole fleet instead of one mesh per
+// car. A per-car draw call was the old cost (15 visible beams at the spawn view): at this budget
+// that is most of the headroom, and it also meant a far car's beam stayed at full alpha (a
+// floating blob). Both pools are invisible by day.
+const MAX_BEAMS = 64, MAX_GLOWS = 256;
+const _beamM = new THREE.Matrix4(), _beamLocal = new THREE.Matrix4(), _lightP = new THREE.Vector3();
+let beamPool = null, glowPool = null;
+
+function beamGeometry() {
+  const parts = [];
+  for (const x of [-0.6, 0.6]) {
+    const g = new THREE.ConeGeometry(2.4, 14, 16, 1, true);
+    g.translate(0, -7, 0); g.rotateX(-Math.PI / 2); g.translate(x, 0, 0);
+    parts.push(g);
   }
-  const m = new THREE.Mesh(beamGeo, beamMat);
-  m.frustumCulled = false;
-  return m;
+  return mergeGeometries(parts, false);
+}
+
+// Two-in-one: the cones are drawn as one InstancedMesh, and the taillight halos as one Points
+// draw. The point shader keeps its own colour (unfogged), which is what makes a receding car
+// still read red at 40-80 m where the fogged body has faded into the haze.
+function makeLightPools(scene) {
+  const bg = beamGeometry();
+  bg.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array(MAX_BEAMS), 1));
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: { uNight: TOON.uNight },
+    vertexShader: /* glsl */ `
+      attribute float aFade;
+      varying float vZ; varying float vFade; varying vec3 vN; varying vec3 vV;
+      void main() {
+        vZ = position.z; vFade = aFade;
+        mat4 m = modelMatrix;
+        #ifdef USE_INSTANCING
+          m = modelMatrix * instanceMatrix;
+        #endif
+        vec4 wp = m * vec4(position, 1.0);
+        vV = normalize(cameraPosition - wp.xyz);
+        vN = normalize(mat3(m) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uNight;
+      varying float vZ; varying float vFade; varying vec3 vN; varying vec3 vV;
+      void main() {
+        float a = (1.0 - smoothstep(0.0, 14.0, vZ)) * pow(abs(dot(normalize(vN), normalize(vV))), 1.5) * 0.16 * uNight * vFade;
+        gl_FragColor = vec4(vec3(1.0, 0.9, 0.7) * a, a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  beamPool = new THREE.InstancedMesh(bg, beamMat, MAX_BEAMS);
+  beamPool.name = 'carBeams';
+  beamPool.frustumCulled = false; beamPool.castShadow = false; beamPool.receiveShadow = false;
+  beamPool.count = 0; beamPool.visible = false;
+  scene.add(beamPool);
+
+  const gg = new THREE.BufferGeometry();
+  gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_GLOWS * 3), 3));
+  gg.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(MAX_GLOWS * 3), 3));
+  gg.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(MAX_GLOWS), 1));
+  const glowMat = new THREE.ShaderMaterial({
+    uniforms: { uScale: { value: 800 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 aColor; attribute float aSize;
+      uniform float uScale;
+      varying vec3 vColor;
+      void main() {
+        vec4 mv = viewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aSize * uScale / max(-mv.z, 0.1), 1.5, 18.0);
+        vColor = aColor;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        float r = clamp(length(d) * 2.0, 0.0, 1.0);
+        float a = (1.0 - r) * (1.0 - r);
+        gl_FragColor = vec4(vColor * a, a);
+      }`,
+    transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending,
+  });
+  glowPool = new THREE.Points(gg, glowMat);
+  glowPool.name = 'carGlows';
+  glowPool.frustumCulled = false; glowPool.visible = false;
+  scene.add(glowPool);
+}
+
+/**
+ * Per-frame sync of the batched night lights. Beams follow each car and fade out with camera
+ * distance (no floating blob far away); taillight halos are one point per lamp, unfogged and
+ * additive so they survive distance and night fog, with the brake state brightening them.
+ *
+ * Args:
+ *   scene: the game scene (pools are added on first use).
+ *   vehicles: every car (traffic, parked, test row).
+ *   camera: the active camera (distance fade, billboard scale).
+ *   night: 0..1 night blend (TOON.uNight).
+ *   pixelHeight: renderer drawing-buffer height, for gl_PointSize.
+ */
+export function syncVehicleLights(scene, vehicles, camera, night, pixelHeight) {
+  if (!beamPool) makeLightPools(scene);
+  const show = night > 0.15;
+  beamPool.visible = show; glowPool.visible = show;
+  if (!show) { beamPool.count = 0; glowPool.geometry.setDrawRange(0, 0); return; }
+
+  const pos = glowPool.geometry.attributes.position.array;
+  const col = glowPool.geometry.attributes.aColor.array;
+  const siz = glowPool.geometry.attributes.aSize.array;
+  let nb = 0, ng = 0;
+  const scale = pixelHeight * 0.5 * camera.projectionMatrix.elements[5];
+  glowPool.material.uniforms.uScale.value = scale;
+  for (const v of vehicles) {
+    if (!v.group.visible || !v.tpl) continue;
+    v.group.updateWorldMatrix(true, false);
+    const dist = v.group.position.distanceTo(camera.position);
+    const mw = v.group.matrixWorld;
+    // beam: attached to the nose, full within 30 m, gone by 70 m
+    if (nb < MAX_BEAMS) {
+      const fade = clamp(1 - (dist - 30) / 40, 0, 1);
+      if (fade > 0.01) {
+        _beamLocal.makeTranslation(0, 0.7, v.tpl.size.z * 0.5);
+        _beamM.multiplyMatrices(mw, _beamLocal);
+        beamPool.setMatrixAt(nb, _beamM);
+        beamPool.geometry.attributes.aFade.array[nb++] = fade;
+      }
+    }
+    // taillights: the two lamp clusters, offset just behind the body surface. The glow is its own
+    // unfogged colour, so the fogged body can be almost gone while the red still reads.
+    const lamps = v.tpl.lamps && v.tpl.lamps.tail;
+    if (lamps && ng + lamps.length <= MAX_GLOWS) {
+      const lampFade = clamp(1 - (dist - 100) / 60, 0, 1);
+      if (lampFade > 0.01) {
+        const brake = v.mat.userData.uBrake.value;
+        // Red has a low luminance, so a modest red would never cross the bloom threshold. These
+        // values keep the halo compact (a few px at 40-60 m) while still reading as a lamp, and
+        // brighten with the brake pedal.
+        const cr = 3.5 + brake * 2.0, cg = 0.12 + brake * 0.07, cb = 0.08 + brake * 0.05;
+        for (const s of lamps) {
+          // clear of the rear bumper so the depth test does not clip the sprite
+          _lightP.set(s[0], s[1], s[2] - 0.4).applyMatrix4(mw);
+          pos[ng * 3] = _lightP.x; pos[ng * 3 + 1] = _lightP.y; pos[ng * 3 + 2] = _lightP.z;
+          col[ng * 3] = cr * lampFade; col[ng * 3 + 1] = cg * lampFade; col[ng * 3 + 2] = cb * lampFade;
+          // keep a roughly constant angular size far away: beyond ~30 m the halo stops shrinking,
+          // so a receding tail lamp still reads at 60-100 m instead of becoming a sub-pixel dot.
+          siz[ng] = Math.max(0.42, dist * 0.013) * (1 + brake * 0.35);
+          ng++;
+        }
+      }
+    }
+  }
+  beamPool.count = nb;
+  beamPool.instanceMatrix.needsUpdate = true;
+  beamPool.geometry.attributes.aFade.needsUpdate = true;
+  const ga = glowPool.geometry.attributes;
+  ga.position.needsUpdate = true; ga.aColor.needsUpdate = true; ga.aSize.needsUpdate = true;
+  glowPool.geometry.setDrawRange(0, ng);
 }
 
 // One toon program for every car: aKind 0 trim (vertex colour), 1 paint (vertex colour = shading ratio), 2 glass,
@@ -87,7 +222,7 @@ export function carMaterial(paint) {
         else if (vKind > 4.5) diffuseColor.rgb = vec3(0.24, 0.9, 1.0);`,
       emissive: `
         if (vKind > 2.5 && vKind < 3.5) totalEmissiveRadiance += vec3(1.0, 0.88, 0.62) * (0.15 + uNight * 3.2);
-        if (vKind > 3.5 && vKind < 4.5) totalEmissiveRadiance += vec3(1.0, 0.12, 0.15) * (0.2 + uBrake * 2.6 + uNight * 1.3);
+        if (vKind > 3.5 && vKind < 4.5) totalEmissiveRadiance += vec3(1.0, 0.12, 0.15) * (0.2 + uBrake * 2.6 + uNight * 2.2);
         if (vKind > 4.5) totalEmissiveRadiance += vec3(0.5, 2.0, 2.4); // robotaxi lidar ring`,
       // sky: a soft ramp, not a step: on a low-poly body the interpolated normals put a hard step's edge through the
       // middle of the faces, and the robotaxi's flanks read as light and dark facets (the "gemstone" look)
@@ -342,6 +477,31 @@ function buildGeo(S, tris, ox, oy, oz) {
   creaseNormals(g, (50 * Math.PI) / 180);
   g.computeBoundingSphere();
   return g;
+}
+
+/**
+ * Lamp centres (source-frame model space, ground at y = 0) split by side, for the night glow
+ * points. Each side's aKind 3 / 4 vertices are averaged; models with a single centred lamp
+ * cluster still produce one point per side at (nearly) the same place.
+ *
+ * Args:
+ *   g: final body geometry (aKind and position).
+ * Returns:
+ *   { head: [[x, y, z]...], tail: [[x, y, z]...] }.
+ */
+function lampClusters(g) {
+  const P = g.attributes.position.array, K = g.attributes.aKind.array;
+  const out = { head: [], tail: [] };
+  for (const [kind, key] of [[3, 'head'], [4, 'tail']]) {
+    const sides = [{ n: 0, x: 0, y: 0, z: 0 }, { n: 0, x: 0, y: 0, z: 0 }];
+    for (let i = 0; i < K.length; i += 3) {
+      if (K[i] !== kind) continue;
+      const x = P[i * 3], s = sides[x >= 0 ? 0 : 1];
+      s.n++; s.x += x; s.y += P[i * 3 + 1]; s.z += P[i * 3 + 2];
+    }
+    for (const s of sides) if (s.n) out[key].push([s.x / s.n, s.y / s.n, s.z / s.n]);
+  }
+  return out;
 }
 
 /**
@@ -914,7 +1074,7 @@ export async function loadTemplate(kind) {
       } else if (def.tail) bodyGeo = withLamps(bodyGeo, top * def.tail[0], size.x / 2, def.tail[1], true, def.tail[2], def.tail[3]);
     }
     const wheelGeo = shadeWheel(buildGeo(S, pick.tris, wC.x, wC.y, wC.z), r);
-    return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
+    return { kind, bodyGeo, wheelGeo, r, halfTrack, frontZ, rearZ, size, groundLine, lamps: lampClusters(bodyGeo), beltY: bodyBox.min.y - groundLine + size.y * 0.55 };
   })();
   templates.set(kind, p);
   return p;
