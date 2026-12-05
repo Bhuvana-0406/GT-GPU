@@ -8,9 +8,6 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Quaternius Downtown MegaKit building dressing: every parcel keeps its footprint, height and
-  collider, while four merged meshes (wall/trim/glass/roof) replace the procedural facades, LOD'd
-  by ring around the spawn. The kit is pinned in the asset dataset and catalogued (CC0-1.0).
 - A boot asset tier: `npm run assets:fetch -- --tier boot` fetches the 43 spawn-critical files
   (~42 MiB) instead of the full 732 MB set; the manifest is drift-checked against `prefetch.js`.
 - Persisted player settings (`gtgpu.settings.v1`): remappable movement, drive, jump, sprint,
@@ -25,7 +22,6 @@ All notable changes to this project are documented here. The format follows
 
 - Tree LOD is re-evaluated every frame rather than at 60 m restreams, so a tree no longer swaps
   between full geometry and its impostor at an arbitrary moment as the player approaches.
-- The triangle budget moves to 800k to accommodate the fixed ~145k kit triangles; draw calls drop.
 
 ## [0.5.0] - 2026-12-04
 
