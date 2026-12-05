@@ -4,7 +4,7 @@ import { initPhysics, groundY, phys } from '../core/physics.js';
 import { buildCity, finishCity } from '../world/city.js';
 import { createSky } from '../world/sky.js';
 import { startGameLoop } from '../core/loop.js';
-import { TEST_MODE } from '../core/config.js';
+import { TEST_MODE, DEBUG } from '../core/config.js';
 import { input, initInput } from '../core/input.js';
 import { Founder } from '../entities/founder.js';
 import { CameraRig } from '../systems/camera.js';
@@ -104,7 +104,8 @@ const game = {
   net, scene, camera, renderer, composer, city, founder, rig, sky, mode: 'foot', vehicles: [], events: new Events(), pathsData, streetsData, props, bounds,
   phys, groundY, spawn, hitstop: 0,
 };
-window.__game = game;
+// Only test mode and ?debug=1 expose the game object; a normal production load keeps it private.
+if (TEST_MODE || DEBUG) window.__game = game;
 founder.events = game.events; // landing thud / camera settle (feedback.js)
 game.input = input;
 game.player = new PlayerControl(game);

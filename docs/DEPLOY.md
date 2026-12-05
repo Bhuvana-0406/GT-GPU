@@ -12,6 +12,10 @@ redeploy does not re-upload the asset set.
 2. `invariants` — `tools/check` with the asset cache restored.
 3. `smoke` — headless Chrome boots the build and the in-browser self-test passes.
 
+The smoke step fails when the loading card is still up after `SMOKE_BOOT_BUDGET_MS` (default
+90 s), measured from navigation. It also honours `SMOKE_NO_BUILD`, `SMOKE_URL`, `SMOKE_POSES`
+and `SMOKE_UPDATE_BASELINE`; see the header of `tools/smoke.mjs`.
+
 Enable branch protection on `main` and require these three checks before merge.
 
 ## Build once

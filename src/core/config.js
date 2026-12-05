@@ -8,16 +8,19 @@ export { TUNE } from '../content/tuning.js';
 /**
  * Parse runtime flags from a URL query string.
  * @param {string} [search] Query string, with or without the leading `?`.
- * @returns {{ testMode: boolean }} Runtime flags.
+ * @returns {{ testMode: boolean, debug: boolean }} Runtime flags.
  */
 export function createConfig(search = '') {
-  return { testMode: new URLSearchParams(search).get('test') === '1' };
+  const params = new URLSearchParams(search);
+  return { testMode: params.get('test') === '1', debug: params.get('debug') === '1' };
 }
 
-// Test mode remains a module-level constant for the existing call sites. New code should take
-// the flags it needs as a dependency instead of reading the URL again.
+// Test mode and debug remain module-level constants for the existing call sites. New code should
+// take the flags it needs as a dependency instead of reading the URL again.
 const defaultSearch = typeof location !== 'undefined' ? location.search : '';
-export const TEST_MODE = createConfig(defaultSearch).testMode;
+const defaultConfig = createConfig(defaultSearch);
+export const TEST_MODE = defaultConfig.testMode;
+export const DEBUG = defaultConfig.debug;
 
 // Asset origin. `VITE_ASSET_BASE` lets a deployment serve the 732 MB asset set from a CDN or a
 // sibling path instead of next to index.html. Node imports fall back to the default.
