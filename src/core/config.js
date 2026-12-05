@@ -24,4 +24,5 @@ export const DEBUG = defaultConfig.debug;
 
 // Asset origin. `VITE_ASSET_BASE` lets a deployment serve the 732 MB asset set from a CDN or a
 // sibling path instead of next to index.html. Node imports fall back to the default.
-export const ASSET = import.meta.env?.VITE_ASSET_BASE ?? '/assets/gt-gpu/';
+const assetBase = import.meta.env?.VITE_ASSET_BASE ?? '/assets/gt-gpu/';
+export const ASSET = assetBase.endsWith('/') ? assetBase : assetBase + '/';

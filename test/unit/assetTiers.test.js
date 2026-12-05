@@ -38,3 +38,14 @@ test('boot tier has no duplicate files', () => {
   const files = [...boot.city, ...boot.rest];
   assert.equal(new Set(files).size, files.length, 'a boot file is listed more than once');
 });
+
+test('the pages tier serves every asset the HUD stylesheet asks the origin for', () => {
+  // hud.css references /assets/gt-gpu/... by absolute path, so those files must exist on the Pages
+  // origin; everything else goes through VITE_ASSET_BASE. This catches a new @font-face without a
+  // matching tier entry (the Pages build would silently fall back to a system font).
+  const css = readFileSync(path.join(ROOT, 'src/ui/hud.css'), 'utf8');
+  const listed = new Set(tiers.tiers?.pages?.rest ?? []);
+  const refs = [...css.matchAll(/url\('\/(assets\/gt-gpu\/[^']+)'\)/g)].map((m) => m[1].replace('assets/gt-gpu/', ''));
+  assert.ok(refs.length > 0, 'no asset URLs found in hud.css; update this test if the stylesheet changed');
+  for (const ref of refs) assert.ok(listed.has(ref), `hud.css references ${ref}, missing from the pages tier`);
+});
