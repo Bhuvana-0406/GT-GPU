@@ -8,7 +8,9 @@ import { WALK_W } from './roadnet.js';
 import { hash01 } from '../utils/math.js';
 
 // roadClear: past the back of the sidewalk band (WALK_W); parks stand on open paving behind it
-const PARK_RULES = { cell: 3, roadClear: WALK_W + 2.2, maxBack: 32, buildingPad: 1.6, crossClear: 3.5, laneClear: 2.5, footClear: 1.8, spacing: 17, radii: [6.5, 5, 4] };
+// `radii` is the raised lawn bed. `openRadii` measures how much open paving surrounds the site:
+// a big public square (20 m+ across) fits one of these and gets a palm ring around its bed.
+const PARK_RULES = { cell: 3, roadClear: WALK_W + 2.2, maxBack: 32, buildingPad: 1.6, crossClear: 3.5, laneClear: 2.5, footClear: 1.8, spacing: 17, radii: [6.5, 5, 4], openRadii: [13, 10.5, 8] };
 
 export function findParkSites(net, { paths, streets }, avoid = []) {
   const R = PARK_RULES;
@@ -66,7 +68,10 @@ export function findParkSites(net, { paths, streets }, avoid = []) {
     const gi = Math.floor(x / R.spacing), gj = Math.floor(z / R.spacing);
     for (let a = -1; a <= 1 && !clash; a++) for (let b = -1; b <= 1 && !clash; b++) for (const s of near.get((gi + a) + ':' + (gj + b)) || []) if (Math.hypot(s.x - x, s.z - z) < Math.max(R.spacing, s.r + r + 3)) { clash = true; break; }
     if (clash) continue;
-    const site = { x, z, r, h };
+    // how far the open paving reaches beyond the bed: >= 8 m means a square worth a palm ring
+    let open = 0;
+    for (const rr of R.openRadii) if (fits(x, z, rr)) { open = rr; break; }
+    const site = { x, z, r, h, open };
     sites.push(site);
     const k = key(x, z); if (!near.has(k)) near.set(k, []); near.get(k).push(site);
   }

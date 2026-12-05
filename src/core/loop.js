@@ -154,6 +154,7 @@ export function startGameLoop(game) {
     frustum.setFromProjectionMatrix(projM);
     game.traffic.manage(dt, focus);
     game.props.stream(focus);
+    game.props.updateTrees(focus); // greenery has its own hysteresis band; never waits for the 60 m restream
     game.micro.stream(focus);
     game.halos.update(focus);
     game.fx.update(dt);

@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to use
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-05
+
+### Changed
+
+- Greenery streams on its own per-frame clock with a 4 m hysteresis band instead of waiting for the
+  60 m furniture restream, so trees no longer appear or disappear in batches while driving.
+- Big open plazas (93 sites with 20 m+ of open paving) now get a ring of 5-8 palms around the park
+  bed, and their bed trees are palms rather than shade trees.
+
+### Fixed
+
+- Trees no longer change species/footprint as the player approaches: the far-LOD impostor swap is
+  removed, and every placed tree keeps its own geometry.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
