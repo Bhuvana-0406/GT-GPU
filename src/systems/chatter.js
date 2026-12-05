@@ -109,6 +109,19 @@ const LINES = {
     'Nothing broken except the fiction that anyone\'s in control.',
     'I\'m okay! Logging it as deployment complexity.',
   ],
+  // back on their feet after being run over (not just clipped): under the car rather than off the bonnet
+  runover: [
+    'I have been under the bus. Literally. The bus was an SUV.',
+    'That was a full-stack rewrite of my skeleton.',
+    'I got deprecated. In production. On a Tuesday.',
+    'Two-tonnes of go-to-market just did a code review on me.',
+    'I felt the product roadmap. It was all chassis.',
+    'Agents will remember this. I will not.',
+    'That car had more parameters than my whole seed round.',
+    'I am the benchmark now. Adversarial. Flattened.',
+    'My runway just got measured in tyre marks.',
+    'Tell the board I pivoted into the asphalt.',
+  ],
   passFoot: [
     '...so it\'s an agent that books meetings with other agents.',
     'Rent went up again. Landlord says it\'s priced for AI.',

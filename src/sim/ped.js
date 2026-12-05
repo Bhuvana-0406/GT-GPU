@@ -254,9 +254,9 @@ export class Ped {
     if (r.done) {
       this.reacting = null; this.vy = 0; this.rejoin = true;
       this.recoverUntil = performance.now() / 1000 + 10; // walking back from wherever they landed (crowd audit)
-      this.gotUp = r.kind || 'shove';
-      this.pauseT = 2.2; this.lookAt = null;
-      this.view.emote(r.kind === 'car' ? 'recover' : 'annoyed', 2.2, this.tags);
+      this.gotUp = r.runover ? 'runover' : r.kind || 'shove';
+      this.pauseT = r.runover ? 2.8 : 2.2; this.lookAt = null;
+      this.view.emote(r.kind === 'car' ? 'recover' : 'annoyed', r.runover ? 2.8 : 2.2, this.tags);
     }
     // not walking, not grounded: the self-test's sole and stride monitors skip people mid-reaction
     this.grounded = false; this.planar = 0;
