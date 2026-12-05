@@ -8,6 +8,7 @@ import { FootGraph } from '../world/footgraph.js';
 import { findPedPath, snapToPedMesh, pedRegionAt, relaxPath } from '../world/pednav.js';
 import { kerbSummary } from '../sim/kerbstep.js';
 import { crowdTint, lookOf, preloadBodies } from '../render/pedView.js';
+import { NIGHT_DENSITY } from './traffic.js';
 import {
   PED_TYPES, IDLES, sexOf, LOITER_IDLES, TypeDeck,
   RADIUS, PED_FAR_D, MESH_CROWD, PLAN_CAP, spotKey, makeNav, navLeft,
@@ -44,6 +45,42 @@ export class Peds {
     const tags = this.regionTags(p.cur.x, p.cur.z);
     p.tags = tags;
     return pickStopIdle(tags, p.sex);
+  }
+  /** Night blend 0..1 (the sky owns the value); 0 when the game has no sky (unit tests). */
+  night() {
+    return this.g.sky ? Math.min(1, Math.max(0, this.g.sky.state.night)) : 0;
+  }
+  /**
+   * Walkers kept after dark, as a share of the daytime crowd (NIGHT_DENSITY). Counted over every walker in the
+   * list, parked ones included, so the base is the crowd's full size and the target eases with the night blend.
+   * Storefront loiterers are static dressing and are never parked: they are in the spawn view and would pop.
+   */
+  targetWalkers() {
+    return Math.round(this.list.filter((p) => !p.loiter).length * (1 - NIGHT_DENSITY * this.night()));
+  }
+  /**
+   * Take one walker off the street while nobody is looking: hide them, disable the kinematic capsule (a frozen
+   * capsule would still be an obstacle), and keep them for a later night. Reuses the crowd's own out-of-view rule.
+   */
+  park(p) {
+    p.parked = true;
+    p.group.visible = false;
+    p.view.setVisible(false);
+    p.body.setEnabled(false);
+  }
+  /** Put a parked walker back out of view (the same spawn rule as a recycled person) and re-enable their capsule. */
+  unpark(p, center) {
+    const sp = this.pickSpot(center, 30, TUNE.pedRing, true);
+    if (!sp) return false;
+    p.parked = false;
+    p.body.setEnabled(true);
+    p.edge = sp.e; p.s = sp.s;
+    p.place();
+    p.tags = this.regionTags(p.cur.x, p.cur.z); // they may come back on a different block than they left
+    p.nav = null; p.waitPlan = true; p.planAt = 0;
+    p.group.visible = true;
+    p.view.setVisible(true);
+    return true;
   }
   pickSpot(center, minD, maxD, avoidVisible, fwd) {
     const sw = this.graph.sidewalks.filter((e) => {
@@ -546,6 +583,7 @@ export class Peds {
     }
     const cam = this.g.camera.position;
     for (const p of this.list) {
+      if (p.parked) { if (p.view.visible) p.view.setVisible(false); continue; }
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
       const show = d < 50;
       if (p.view.visible !== show) p.view.setVisible(show);
@@ -561,6 +599,7 @@ export class Peds {
     this.timer = 0.4;
     // recycle far pedestrians into the ring around the player, out of view
     for (const p of this.list) {
+      if (p.parked) continue; // off the street for the night: it keeps its body and spot until unpark (below)
       const d = Math.hypot(p.cur.x - center.x, p.cur.z - center.z);
       if (p.reacting || (p.nav && !p.nav.wander)) continue; // a one-off NavMesh walker (key .) finishes its walk first
       if (d > TUNE.pedRing + 25 && !this.g.isVisible(p.cur.x, p.cur.z)) {
@@ -580,6 +619,26 @@ export class Peds {
       } else if (p.lostT > 4 && !this.g.traffic.seen(p.cur.x, p.cur.z)) {
         // stuck off their path for 4 s (a wall between them and it): put them back on it while nobody's looking
         p.lostT = 0; p.place();
+      }
+    }
+    // Night crowd: park the surplus walkers once they are well outside the drawn crowd and out of view (the same
+    // distance/visibility rules the recycle above uses), and bring them back when the day returns. Nothing is
+    // deleted; a parked walker keeps its body for the next night.
+    const target = this.targetWalkers();
+    let walkers = this.list.filter((p) => !p.loiter && !p.parked).length;
+    if (walkers > target) {
+      const cand = this.list
+        // out of view (behind the camera, or outside the drawn 50 m crowd) — never the people on screen
+        .filter((p) => !p.loiter && !p.parked && !p.reacting && (Math.hypot(p.cur.x - center.x, p.cur.z - center.z) > 50 || !this.g.isVisible(p.cur.x, p.cur.z)))
+        .sort((a, b) => Math.hypot(b.cur.x - center.x, b.cur.z - center.z) - Math.hypot(a.cur.x - center.x, a.cur.z - center.z));
+      for (const p of cand) {
+        if (walkers <= target) break;
+        this.park(p); walkers--;
+      }
+    } else if (walkers < target) {
+      for (const p of this.list) {
+        if (walkers >= target) break;
+        if (p.parked && this.unpark(p, center)) walkers++;
       }
     }
   }
