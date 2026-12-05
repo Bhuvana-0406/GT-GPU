@@ -3,7 +3,7 @@
 import { groups, ALL, G, groundY } from '../core/physics.js';
 import { atlasCrowdBodies } from '../entities/avatar.js';
 import { TUNE, TEST_MODE } from '../core/config.js';
-import { HitReaction, launchVelocity } from '../entities/hitreaction.js';
+import { HitReaction, launchVelocity, isRunoverHit } from '../entities/hitreaction.js';
 import { FootGraph } from '../world/footgraph.js';
 import { findPedPath, snapToPedMesh, pedRegionAt, relaxPath } from '../world/pednav.js';
 import { kerbSummary } from '../sim/kerbstep.js';
@@ -514,21 +514,24 @@ export class Peds {
   /**
    * Cars vs people (fixed step). A car striking a person at >= 4 m/s launches them far into the distance (see
    * launchVelocity: backflip, spin, splat on walls, bounce, lie down, get up); slower contact nudges them aside.
-   * Near-misses stay on the ground. Only someone actually in the car's path reacts: their body inside the car's swept
-   * width along its current arc (the turn rate bends the path), and the car < 1.2 s from reaching them at > 5 m/s.
+   * A fast strike near the centre of the swept path is a run-over instead (see HitReaction.stepRunover): scooped
+   * onto the bonnet, low toss, skid, longer lie, shaky get-up. A glancing side clip keeps the old launch. Near-misses
+   * stay on the ground. Only someone actually in the car's path reacts: their body inside the car's swept width along
+   * its current arc (the turn rate bends the path), and the car < 1.2 s from reaching them at > 5 m/s.
    * They roll once per approach: 55 % sidestep out of the path with a small hop (Ped.dodge), the rest flinch where
    * they stand (and get launched if the car keeps coming). People on the pavement beside a passing car are outside
    * its path and stay planted; before, anyone within 0.8 m of the car's side dived 4.5 m sideways through the air.
    * extra: mission characters (NPC.react / NPC.dodge), treated the same way.
-   * onHit(vehicle, person, speed) lets feedback add sound and a small speed toll.
+   * onHit(vehicle, person, speed, kind) lets feedback add sound and a small speed toll; kind is 'runover' or 'launch'.
    */
   hitCheck(vehicles, onHit, dt, extra = []) {
     this.clock = (this.clock || 0) + dt;
-    const st = this.stats ||= { launch: 0, dodge: 0, flinch: 0, log: [] };
+    const st = this.stats ||= { launch: 0, runover: 0, dodge: 0, flinch: 0, log: [] };
     const note = (k, v, ped, sp, lat, hw) => { st[k]++; if (st.log.length < 40) st.log.push({ k, sp: +sp.toFixed(1), gap: +(Math.abs(lat) - hw).toFixed(2), pave: +this.g.net.rowClearance((ped.cur || ped.pos).x, (ped.cur || ped.pos).z).toFixed(2), me: v === this.g.player.car ? 1 : 0 }); };
     const people = extra.length ? this.list.concat(extra) : this.list;
-    // back on their feet after a car launch (or a sprint knockdown): maybe a line about it
-    for (const ped of people) if (ped.gotUp) { this.g.chatter?.react(ped, ped.gotUp === 'car' ? 'hit' : 'bump'); ped.gotUp = null; }
+    // back on their feet after a car launch (or a sprint knockdown): maybe a line about it. A run-over gets its own
+    // "I have been under a car" reactions (chatter 'runover'); both reuse the same got-up slot.
+    for (const ped of people) if (ped.gotUp) { this.g.chatter?.react(ped, ped.gotUp === 'runover' ? 'runover' : ped.gotUp === 'car' ? 'hit' : 'bump'); ped.gotUp = null; }
     for (const v of vehicles) {
       const sp = Math.abs(v.speed);
       if (sp < 0.5) continue;
@@ -540,7 +543,7 @@ export class Peds {
       const bendK = v.speed > 0 ? v.body.angvel().y / sp : 0;
       for (const ped of people) {
         const q = ped.cur || ped.pos;
-        if (ped.reacting || !ped.group.visible) continue;
+        if (ped.reacting || !ped.group.visible || ped.hitCool > this.clock) continue;
         const rx = q.x - p.x, rz = q.z - p.z;
         if (Math.abs(rx) > 14 || Math.abs(rz) > 14 || Math.abs(q.y - p.y) > 2) continue;
         const lon = rx * fx + rz * fz, lat = rx * -fz + rz * fx;
@@ -550,12 +553,30 @@ export class Peds {
           // the cable car's long flank brushes people off sideways (knock / shove) instead of launching them along it,
           // through its own body; only its ends strike
           if (sp >= 4 && !(v.isTram && ahead < hl - 1.2)) {
-            const lvec = launchVelocity(lv.x, lv.z, sp);
-            // face back toward the car, so the fall reads as being knocked backwards
-            const hr = new HitReaction(lvec, lvec.spin, 1.6); hr.kind = 'car';
-            ped.react(hr, Math.atan2(-lv.x, -lv.z));
-            note('launch', v, ped, sp, lat, hw);
-            onHit && onHit(v, ped, sp);
+            // dead-on and quick: run over. Glancing (lat outside the centre window) and slower strikes keep the
+            // clean launch, so a side clip still flicks someone clear rather than scooping them under the car.
+            // The founder keeps their shorter launch: the player is back in control quickly.
+            const runover = !ped.isPlayer && isRunoverHit(sp, lat, hw);
+            let hr, kind;
+            if (runover) {
+              const l = Math.hypot(lv.x, lv.z) || 1;
+              hr = new HitReaction({ vx: 0, vy: 0, vz: 0 }, 0, 0, false, { runover: true, speed: sp, dirX: lv.x / l, dirZ: lv.z / l });
+              // face along travel: the body folds forward over the bonnet and lands face-down, skidding that way
+              hr.kind = 'car';
+              kind = 'runover';
+            } else {
+              const lvec = launchVelocity(lv.x, lv.z, sp);
+              // face back toward the car, so the fall reads as being knocked backwards
+              hr = new HitReaction(lvec, lvec.spin, 1.6);
+              hr.kind = 'car';
+              kind = 'launch';
+            }
+            // one clear hit per approach: the reaction owns them until they are up, and a short cool-down stops the
+            // same chassis re-launching them the frame they get up while still overlapping.
+            ped.hitCool = this.clock + 1.2;
+            ped.react(hr, runover ? Math.atan2(lv.x, lv.z) : Math.atan2(-lv.x, -lv.z));
+            note(kind, v, ped, sp, lat, hw);
+            onHit && onHit(v, ped, sp, kind);
           } else if (ped.knock) ped.knock(lv, lat, fx, fz, sp); // the founder: knocked aside, never carried along
           else if (sp >= 1.5 && ped.shove) ped.shove(lv.x * 0.8, lv.z * 0.8);
         } else if (!ped.isPlayer && sp > 5 && ahead > hl && (ahead - hl) / sp < 1.2 && !(ped.braveUntil > this.clock)) {
@@ -589,6 +610,12 @@ export class Peds {
       if (p.view.visible !== show) p.view.setVisible(show);
       if (show) {
         p.view.render(p, alpha, dt, kerbStats());
+        // run-over skid: a small dust puff off the tarmac while the body slides (a puff every ~70 ms, pooled FX)
+        const r = p.reacting;
+        if (r && r.runover && r.phase === 'scrape' && (r.dustT = (r.dustT || 0) - dt) <= 0) {
+          r.dustT = 0.07; const q = p.group.position;
+          this.g.fx?.smoke({ x: q.x, y: q.y + 0.12, z: q.z });
+        }
         // far body past PED_FAR_D from the camera (2 m of hysteresis so nobody flickers between the two)
         const dc = p.group.position.distanceTo(cam);
         p.view.setFar(p.view.far ? dc > PED_FAR_D - 2 : dc > PED_FAR_D);

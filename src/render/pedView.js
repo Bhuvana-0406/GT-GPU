@@ -83,12 +83,13 @@ export class PedView {
     const group = this.group;
     group.position.lerpVectors(p.prev, p.cur, alpha);
     const r = p.reacting;
-    // hit reaction pose (HitReaction.pitch): tumbling, lying flat, getting up
+    // hit reaction pose (HitReaction.pitch / roll): tumbling, lying flat, getting up; a run-over adds a light roll
+    // while the body skids and a wobble while it pushes itself up
     const pitch = r ? r.pitch() : 0;
     // pitch only the body: the contact shadow (also in the group) must stay flat on the ground
     group.rotation.y = p.yaw;
     this.avatar.root.rotation.x = pitch;
-    if (r) { this.avatar.root.rotation.z = 0; this.avatar.updateLoco(0, dt); p.visY = undefined; return; }
+    if (r) { this.avatar.root.rotation.z = r.roll ? r.roll() : 0; this.avatar.updateLoco(0, dt); p.visY = undefined; return; }
     // visual feet: on the surface under the body centre when grounded (a capsule resting on a kerb edge), climbing
     // and stepping down kerbs at walking-step speed rather than in one frame (kerbVisY)
     group.position.y = kerbVisY(p, group.position.y, dt, groundY);

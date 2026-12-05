@@ -49,14 +49,19 @@ export function wireFeedback(game) {
     }
     fx.sparks(new THREE.Vector3(it.x, it.y + 0.6, it.z), toll > 0.1 ? 22 : 10);
   };
-  // hitting a person: they go flying (Peds.hitCheck); the car barely notices (3 % speed), the player's car gets a thud
+  // hitting a person: they go flying (Peds.hitCheck); the car barely notices (3 % speed), the player's car gets a thud.
+  // A run-over also kicks up tarmac dust where the body went under (the scrape itself dusts in Peds.render).
   game.pedHits = 0;
   game.guide = new Guide(game);
-  const onPedHit = (v, ped, sp) => {
+  const onPedHit = (v, ped, sp, kind) => {
     game.pedHits++;
     const lv = v.body.linvel();
     if (!v.isTram) v.body.applyImpulse({ x: -lv.x * v.mass * 0.03, y: 0, z: -lv.z * v.mass * 0.03 }, true);
     if (v === game.player.car) { audio.play('crash', Math.min(0.8, 0.3 + sp * 0.02)); game.rig.shake(0.08, 0.2); }
+    if (kind === 'runover') {
+      const q = ped.cur || ped.pos;
+      for (let i = 0; i < 3; i++) fx.smoke(new THREE.Vector3(q.x + (Math.random() - 0.5), q.y + 0.15, q.z + (Math.random() - 0.5)));
+    }
   };
   game.feedback = {
     // fixed step: crash detection + collisions
