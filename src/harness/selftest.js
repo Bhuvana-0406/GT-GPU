@@ -174,6 +174,12 @@ export function installSelfTest(game) {
     else if (!ks.stations || !ks.cornerSamples) fail('kerb_stats', `${ks.stations}/${ks.cornerSamples}`, 'stations and corner samples measured');
     if (ks && ks.fallbacks > 0) fail('kerb_fallback', `${ks.fallbacks}/${ks.stations} street-y fallbacks`, '0 (level on the road ribbon)');
     if (ks && ks.cornerFallbacks > 0) fail('kerb_corner_fallback', `${ks.cornerFallbacks}/${ks.cornerSamples}`, '0 (level on the road ribbon)');
+    // zebra stripes are built at boot from ground rays, which need a stepped world: a dead query
+    // BVH silently yields 0 stripes instead of failing, so guard the count.
+    const cs = game.city?.crossingStats;
+    vals.crossings = cs ? cs.count : 'n/a';
+    if (!cs) fail('crossing_stats', 'missing', 'crossingStats exposed by buildCrossings');
+    else if (cs.count < 1000) fail('crossings', `${cs.count} crossing stripes`, '>= 1000 built');
     // the top physics surface over the road matches the road ribbon (terrain conforms to the streets)
     {
       const roads = game.city && game.city.ground && game.city.ground.roads;
