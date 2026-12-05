@@ -232,16 +232,26 @@ export function buildStreets(net, scene, cityGround = null) {
   const kerbStats = { stations: kerbN, onRibbon: kerbOn, fallbacks: kerbN - kerbOn, deltaP50: dq(0.5), deltaP99: dq(0.99), deltaMax: dq(1), cornerSamples: cN, cornerOnRibbon: cOn, cornerFallbacks: cN - cOn };
   // Kerb faces keep their geometric winding (Strip.quad with up=false), so they may face either way: the sidewalk
   // material is double-sided rather than fixing each face (cheap: single material, DoubleSide).
-  const mkMeshes = mk.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { key: 'marks' }));
+  // Road paint gets a small night term: white edge lines, lane dividers and crosswalk stripes stay
+  // readable where the moonlit asphalt has gone dark without turning into neon (0.3 of diffuse is
+  // enough to lift the line out of the asphalt, and bloom does the rest). uNight is 0 by day, so
+  // the day colour is bit-for-bit what it was.
+  const mkMeshes = mk.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, {
+    key: 'marks', hooks: { emissive: 'totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.3;' },
+  }));
   const walkTex = loadTex('polyhaven-textures/hexagonal_concrete_paving/hexagonal_concrete_paving_color_1k.jpg');
   const walkMat = toonMat({ vertexColors: true, side: THREE.DoubleSide }, {
     key: 'walk',
     hooks: {
       uniforms: { uWalkTex: { value: walkTex } },
-      vertPars: 'varying vec3 vWP;', vertWorld: 'vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;',
-      fragPars: 'uniform sampler2D uWalkTex; varying vec3 vWP;',
+      vertPars: 'varying vec3 vWP; varying vec3 vWN;',
+      vertWorld: 'vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
+      fragPars: 'uniform sampler2D uWalkTex; varying vec3 vWP; varying vec3 vWN;',
       afterColor: `{ vec3 t = texture2D(uWalkTex, vWP.xz / 1.6).rgb; float l = sqrt(dot(t, vec3(0.299,0.587,0.114)));
         diffuseColor.rgb *= clamp(mix(1.0, l / 0.62, 0.55), 0.7, 1.2); }`,
+      // vertical faces of the sidewalk band are kerb faces: a faint night lift so the kerb line
+      // reads against the road, while the paving tops keep the moonlit look they had.
+      emissive: '{ float kerbFace = 1.0 - smoothstep(0.3, 0.75, abs(vWN.y)); totalEmissiveRadiance += diffuseColor.rgb * uNight * kerbFace * 0.55; }',
     },
   });
   const walkMeshes = walk.meshes(walkMat);
@@ -452,7 +462,9 @@ export function buildCrossings(paths, net, scene) {
       count++;
     }
   }
-  const ms = s.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { key: 'marks' }));
+  const ms = s.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, {
+    key: 'marks', hooks: { emissive: 'totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.3;' },
+  }));
   if (ms.length) scene.add(...ms);
   return { meshes: ms, count };
 }

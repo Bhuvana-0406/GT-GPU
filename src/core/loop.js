@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { TOON } from './toon.js';
 import { stepPhysics, phys } from './physics.js';
-import { SUN_VIEW, syncWheels } from '../render/vehicleModel.js';
+import { SUN_VIEW, syncVehicleLights, syncWheels } from '../render/vehicleModel.js';
 import { syncContactShadows } from '../entities/shadowblob.js';
 import { settings } from './settings.js';
 
@@ -114,6 +114,7 @@ export function startGameLoop(game) {
     game.peds.render(phys.alpha, dt, focus);
     const night = game.sky.state.night;
     for (const v of game.vehicles) v.render(phys.alpha, night);
+    syncVehicleLights(scene, game.vehicles, camera, night, renderer.domElement.height);
     const car = game.player.car;
     if (car) focus.copy(car.group.position);
     else focus.copy(game.founder.group.position);
