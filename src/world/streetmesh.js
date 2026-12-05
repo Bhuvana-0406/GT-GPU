@@ -1,6 +1,7 @@
 // Lane markings (clipped outside intersection radii), curbed sidewalks with colliders, zebra crossings.
 // Sidewalk tops are WALK: people stand on them, and car wheels ride up the 0.15 m kerb onto them like real ones.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { phys, groundY, addTrimesh, G } from '../core/physics.js';
 import { toonMat } from '../core/toon.js';
 import { loadTex } from '../core/assets.js';
@@ -462,9 +463,15 @@ export function buildCrossings(paths, net, scene) {
       count++;
     }
   }
-  const ms = s.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, {
+  let ms = s.meshes(toonMat({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, {
     key: 'marks', hooks: { emissive: 'totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.3;' },
   }));
+  // One draw for every zebra stripe in the city. The tiled strip splits by 250 m cell, which is
+  // ~40 draws for a set that is only ~15k triangles in total; culling it as a whole is cheaper.
+  if (ms.length > 1) {
+    const merged = mergeGeometries(ms.map((m) => m.geometry), false);
+    if (merged) { for (const m of ms) m.geometry.dispose(); const one = new THREE.Mesh(merged, ms[0].material); one.receiveShadow = true; ms = [one]; }
+  }
   if (ms.length) scene.add(...ms);
   return { meshes: ms, count };
 }

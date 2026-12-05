@@ -63,9 +63,12 @@ const [streetsData, pathsData] = await Promise.all([loadJSON('sf-city/streets.js
 const net = new RoadNet(streetsData, city.footprints);
 city.streetStats = buildStreets(net, scene, city.ground);
 city.fillStats = fillRoadJoins(net, city.meshes.roads, city.ground).fillStats; // asphalt round the outside of bends, in the city's own roads mesh
-buildCrossings(pathsData, net, scene);
+// Refresh the query BVH before the boot-time ground rays. buildCrossings drops a stripe when its
+// ground ray misses, and the world has never stepped by this point, so without this the crossing
+// quads were silently skipped (0 of ~7.6k stripes were ever built).
+phys.world.step();
+city.crossingStats = buildCrossings(pathsData, net, scene);
 await document.fonts.load('64px "Bebas Neue"').catch(() => {});
-phys.world.step(); // refresh the query BVH so ground rays see every static collider
 // facades + building colliders from the set-back footprints: after the step, so each storefront finds the paving in
 // front of its wall (facades.js), then a second step so later ground rays see the buildings as before
 finishCity(city, net, scene);
