@@ -4,15 +4,15 @@
 
 This file covers **third-party assets** only. The game source code is licensed under the
 `LICENSE` file in the repository root. Asset files are not distributed in git; they are
-fetched from the pinned dataset `harpreetsahota/grand-theft-gpu-assets@adc00189993fc81b8342a52c31035b78c15a97ac` documented in the README.
+fetched from the pinned dataset `harpreetsahota/grand-theft-gpu-assets@b911572d862e05324da9c20f558189ca7849ebea` documented in the README.
 
-Catalog version: 2 · assets: 1337 · generated from `tools/catalog.json`.
+Catalog version: 2 · assets: 1326 · generated from `tools/catalog.json`.
 
 ## License summary
 
 | License | Assets | Attribution required |
 |---|---:|---|
-| CC0-1.0 | 825 | no |
+| CC0-1.0 | 814 | no |
 | MIT | 431 | yes |
 | Apache-2.0 | 52 | yes |
 | CC-BY-4.0 | 13 | yes |
@@ -782,7 +782,6 @@ CC0 work requires no attribution. It is listed here for provenance and to make a
 | Ondrosik · freemusicarchive.org — <https://freemusicarchive.org/music/Ondrosik/burnout/city-lights-at-night/> | 1 |
 | PauliusI · Freesound — <https://freesound.org/s/346299/> | 1 |
 | Poly Haven — <https://polyhaven.com/a/belfast_sunset_puresky> | 24 |
-| Quaternius — <https://quaternius.com/packs/downtownmegakit.html> | 11 |
 | Quaternius · Quaternius Cars Pack (web conversion: codepawl) — <https://quaternius.com/packs/cars.html> | 2 |
 | Quaternius Universal Animation Library — <https://quaternius.com/packs/universalanimationlibrary.html> | 3 |
 | TinyWorlds · OpenGameArt — <https://opengameart.org/content/scifi-city-ambient-loop> | 1 |

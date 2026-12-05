@@ -266,8 +266,8 @@
         "texture"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade018A/Facade018A_1K-JPG_Color.jpg"
@@ -311,8 +311,8 @@
         "windows"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade018B/Facade018B_1K-JPG_Color.jpg"
@@ -357,8 +357,8 @@
         "windows"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade018C/Facade018C_1K-JPG_Color.jpg"
@@ -402,8 +402,8 @@
         "texture"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade019A/Facade019A_1K-JPG_Color.jpg"
@@ -447,8 +447,8 @@
         "windows"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade019B/Facade019B_1K-JPG_Color.jpg"
@@ -493,8 +493,8 @@
         "windows"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade019C/Facade019C_1K-JPG_Color.jpg"
@@ -538,8 +538,8 @@
         "texture"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade020A/Facade020A_1K-JPG_Color.jpg"
@@ -583,8 +583,8 @@
         "windows"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade020B/Facade020B_1K-JPG_Color.jpg"
@@ -629,8 +629,8 @@
         "windows"
       ],
       "tile_m": [
-        13,
-        13
+        13.0,
+        13.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/ambientcg-textures/Facade020C/Facade020C_1K-JPG_Color.jpg"
@@ -26483,7 +26483,7 @@
       "animations": [],
       "bytes": 3840626,
       "category": "sound",
-      "duration_s": 160,
+      "duration_s": 160.0,
       "files": [
         "/assets/gt-gpu/music-cc0/credit-cards/credit-cards.mp3"
       ],
@@ -26522,7 +26522,7 @@
       "animations": [],
       "bytes": 3168547,
       "category": "sound",
-      "duration_s": 132,
+      "duration_s": 132.0,
       "files": [
         "/assets/gt-gpu/music-cc0/down-in-the-basement/down-in-the-basement.mp3"
       ],
@@ -26725,7 +26725,7 @@
       "animations": [],
       "bytes": 5616743,
       "category": "sound",
-      "duration_s": 234,
+      "duration_s": 234.0,
       "files": [
         "/assets/gt-gpu/music-cc0/hooptie-with-the-windows-down/hooptie-with-the-windows-down.mp3"
       ],
@@ -26851,7 +26851,7 @@
       "animations": [],
       "bytes": 3913977,
       "category": "sound",
-      "duration_s": 163,
+      "duration_s": 163.0,
       "files": [
         "/assets/gt-gpu/music-cc0/make-funk/make-funk.mp3"
       ],
@@ -26932,7 +26932,7 @@
       "animations": [],
       "bytes": 4608626,
       "category": "sound",
-      "duration_s": 192,
+      "duration_s": 192.0,
       "files": [
         "/assets/gt-gpu/music-cc0/morning-coffee/morning-coffee.mp3"
       ],
@@ -26974,7 +26974,7 @@
       "animations": [],
       "bytes": 5376626,
       "category": "sound",
-      "duration_s": 224,
+      "duration_s": 224.0,
       "files": [
         "/assets/gt-gpu/music-cc0/night-life/night-life.mp3"
       ],
@@ -27203,7 +27203,7 @@
       "animations": [],
       "bytes": 5184155,
       "category": "sound",
-      "duration_s": 216,
+      "duration_s": 216.0,
       "files": [
         "/assets/gt-gpu/music-cc0/street-lights-passing-by/street-lights-passing-by.mp3"
       ],
@@ -27633,8 +27633,8 @@
         "texture"
       ],
       "tile_m": [
-        3,
-        3
+        3.0,
+        3.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/asphalt_02/asphalt_02_color_1k.jpg"
@@ -27672,8 +27672,8 @@
         "wall"
       ],
       "tile_m": [
-        3,
-        3
+        3.0,
+        3.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/beige_wall_001/beige_wall_001_color_1k.jpg"
@@ -27711,8 +27711,8 @@
         "texture"
       ],
       "tile_m": [
-        2,
-        2
+        2.0,
+        2.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/concrete_floor_02/concrete_floor_02_color_1k.jpg"
@@ -27752,8 +27752,8 @@
         "worn"
       ],
       "tile_m": [
-        3,
-        3
+        3.0,
+        3.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/concrete_floor_worn_001/concrete_floor_worn_001_color_1k.jpg"
@@ -27790,8 +27790,8 @@
         "wall"
       ],
       "tile_m": [
-        1,
-        1
+        1.0,
+        1.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/cracked_concrete_wall/cracked_concrete_wall_color_1k.jpg"
@@ -27829,8 +27829,8 @@
         "tiles"
       ],
       "tile_m": [
-        3,
-        3
+        3.0,
+        3.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/floor_tiles_06/floor_tiles_06_color_1k.jpg"
@@ -27984,8 +27984,8 @@
         "texture"
       ],
       "tile_m": [
-        2,
-        2
+        2.0,
+        2.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/leafy_grass/leafy_grass_color_1k.jpg"
@@ -28060,8 +28060,8 @@
         "wall"
       ],
       "tile_m": [
-        2,
-        2
+        2.0,
+        2.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/painted_plaster_wall/painted_plaster_wall_color_1k.jpg"
@@ -28099,8 +28099,8 @@
         "wall"
       ],
       "tile_m": [
-        1,
-        1
+        1.0,
+        1.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/red_brick_03/red_brick_03_color_1k.jpg"
@@ -28137,8 +28137,8 @@
         "texture"
       ],
       "tile_m": [
-        1,
-        1
+        1.0,
+        1.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/rusty_metal_02/rusty_metal_02_color_1k.jpg"
@@ -28175,8 +28175,8 @@
         "texture"
       ],
       "tile_m": [
-        2,
-        2
+        2.0,
+        2.0
       ],
       "triangles": null,
       "url": "/assets/gt-gpu/polyhaven-textures/sparse_grass/sparse_grass_color_1k.jpg"
@@ -45657,7 +45657,7 @@
       "seeded": true,
       "size_m": {
         "x": 7.79,
-        "y": 10,
+        "y": 10.0,
         "z": 7.83
       },
       "source": "Poly by Google · Google Poly (web conversion: codepawl)",
@@ -45691,7 +45691,7 @@
       "seeded": true,
       "size_m": {
         "x": 8.2,
-        "y": 12,
+        "y": 12.0,
         "z": 5.7
       },
       "source": "Poly by Google · Google Poly (web conversion: codepawl)",
@@ -45758,7 +45758,7 @@
       "seeded": true,
       "size_m": {
         "x": 12.3,
-        "y": 10,
+        "y": 10.0,
         "z": 9.49
       },
       "source": "Poly by Google · Google Poly (web conversion: codepawl)",
@@ -45791,7 +45791,7 @@
       "seeded": true,
       "size_m": {
         "x": 6.66,
-        "y": 9,
+        "y": 9.0,
         "z": 5.68
       },
       "source": "Poly by Google · Google Poly (web conversion: codepawl)",
@@ -45824,7 +45824,7 @@
       "seeded": true,
       "size_m": {
         "x": 9.06,
-        "y": 12,
+        "y": 12.0,
         "z": 8.52
       },
       "source": "Poly by Google · Google Poly (web conversion: codepawl)",
@@ -45858,7 +45858,7 @@
       "seeded": true,
       "size_m": {
         "x": 8.5,
-        "y": 15,
+        "y": 15.0,
         "z": 8.5
       },
       "source": "Poly by Google · Google Poly (web conversion: codepawl)",
@@ -45892,7 +45892,7 @@
       "seeded": true,
       "size_m": {
         "x": 12.79,
-        "y": 12,
+        "y": 12.0,
         "z": 11.1
       },
       "source": "Poly by Google · Google Poly (web conversion: codepawl)",
@@ -45955,16 +45955,16 @@
         {
           "axis": "X",
           "child_link": "service_door",
-          "lower": 0,
+          "lower": 0.0,
           "name": "service_door_hinge",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 100
+          "upper": 100.0
         },
         {
           "axis": "X",
           "child_link": "key_1",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_press_1",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -45973,7 +45973,7 @@
         {
           "axis": "X",
           "child_link": "key_2",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_press_2",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -45982,7 +45982,7 @@
         {
           "axis": "X",
           "child_link": "key_3",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_press_3",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -45991,7 +45991,7 @@
         {
           "axis": "X",
           "child_link": "key_4",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_press_4",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -46000,7 +46000,7 @@
         {
           "axis": "X",
           "child_link": "key_5",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_press_5",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -46009,7 +46009,7 @@
         {
           "axis": "X",
           "child_link": "key_6",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_press_6",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -46018,7 +46018,7 @@
         {
           "axis": "X",
           "child_link": "key_7",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_press_7",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -46027,7 +46027,7 @@
         {
           "axis": "X",
           "child_link": "key_8",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_press_8",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -46080,7 +46080,7 @@
         {
           "axis": "X",
           "child_link": "lift_plate",
-          "lower": 0,
+          "lower": 0.0,
           "name": "lift_slide",
           "parent_link": "chassis",
           "type": "prismatic",
@@ -46266,11 +46266,11 @@
         {
           "axis": "X",
           "child_link": "steering",
-          "lower": -45,
+          "lower": -45.0,
           "name": "head_tube_steer",
           "parent_link": "frame",
           "type": "revolute",
-          "upper": 45
+          "upper": 45.0
         },
         {
           "axis": "X",
@@ -46320,11 +46320,11 @@
         {
           "axis": "X",
           "child_link": "brake_lever",
-          "lower": 0,
+          "lower": 0.0,
           "name": "brake_lever_hinge",
           "parent_link": "steering",
           "type": "revolute",
-          "upper": 20
+          "upper": 20.0
         }
       ],
       "kind": "prop",
@@ -46369,11 +46369,11 @@
         {
           "axis": "X",
           "child_link": "locking_jaw",
-          "lower": 0,
+          "lower": 0.0,
           "name": "jaw_hinge",
           "parent_link": "dock_post",
           "type": "revolute",
-          "upper": 70
+          "upper": 70.0
         }
       ],
       "kind": "prop",
@@ -46412,11 +46412,11 @@
         {
           "axis": "X",
           "child_link": "boom",
-          "lower": 0,
+          "lower": 0.0,
           "name": "boom_lift",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         }
       ],
       "kind": "prop",
@@ -46524,16 +46524,16 @@
         {
           "axis": "X",
           "child_link": "panel",
-          "lower": -5,
+          "lower": -5.0,
           "name": "panel_tilt",
           "parent_link": "stand",
           "type": "revolute",
-          "upper": 20
+          "upper": 20.0
         },
         {
           "axis": "X",
           "child_link": "power_button",
-          "lower": 0,
+          "lower": 0.0,
           "name": "power_button_travel",
           "parent_link": "panel",
           "type": "prismatic",
@@ -46576,38 +46576,38 @@
         {
           "axis": "X",
           "child_link": "flap_front",
-          "lower": 0,
+          "lower": 0.0,
           "name": "carton_to_flap_front",
           "parent_link": "carton_body",
           "type": "revolute",
-          "upper": 180
+          "upper": 180.0
         },
         {
           "axis": "X",
           "child_link": "flap_back",
-          "lower": 0,
+          "lower": 0.0,
           "name": "carton_to_flap_back",
           "parent_link": "carton_body",
           "type": "revolute",
-          "upper": 180
+          "upper": 180.0
         },
         {
           "axis": "X",
           "child_link": "flap_left",
-          "lower": 0,
+          "lower": 0.0,
           "name": "carton_to_flap_left",
           "parent_link": "carton_body",
           "type": "revolute",
-          "upper": 180
+          "upper": 180.0
         },
         {
           "axis": "X",
           "child_link": "flap_right",
-          "lower": 0,
+          "lower": 0.0,
           "name": "carton_to_flap_right",
           "parent_link": "carton_body",
           "type": "revolute",
-          "upper": 180
+          "upper": 180.0
         }
       ],
       "kind": "prop",
@@ -46651,7 +46651,7 @@
         {
           "axis": "X",
           "child_link": "power_button",
-          "lower": 0,
+          "lower": 0.0,
           "name": "chassis_to_button",
           "parent_link": "case_body",
           "type": "prismatic",
@@ -46697,16 +46697,16 @@
         {
           "axis": "X",
           "child_link": "stem",
-          "lower": 0,
+          "lower": 0.0,
           "name": "stem_fold",
           "parent_link": "deck",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         },
         {
           "axis": "X",
           "child_link": "latch_lever",
-          "lower": 0,
+          "lower": 0.0,
           "name": "latch_hinge",
           "parent_link": "stem",
           "type": "revolute",
@@ -46715,7 +46715,7 @@
         {
           "axis": "X",
           "child_link": "kickstand",
-          "lower": 0,
+          "lower": 0.0,
           "name": "kickstand_pivot",
           "parent_link": "deck",
           "type": "revolute",
@@ -46781,20 +46781,20 @@
         {
           "axis": "X",
           "child_link": "access_door",
-          "lower": 0,
+          "lower": 0.0,
           "name": "access_door_hinge",
           "parent_link": "housing",
           "type": "revolute",
-          "upper": 100
+          "upper": 100.0
         },
         {
           "axis": "X",
           "child_link": "holster_cover",
-          "lower": 0,
+          "lower": 0.0,
           "name": "holster_cover_hinge",
           "parent_link": "housing",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         }
       ],
       "kind": "prop",
@@ -46846,11 +46846,11 @@
         {
           "axis": "X",
           "child_link": "nozzle_cap_pivot",
-          "lower": 0,
+          "lower": 0.0,
           "name": "cap_pivot_hinge",
           "parent_link": "hydrant_body",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         },
         {
           "axis": "X",
@@ -46910,11 +46910,11 @@
         {
           "axis": "X",
           "child_link": "flap_wing",
-          "lower": 0,
+          "lower": 0.0,
           "name": "wing_hinge",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         }
       ],
       "kind": "prop",
@@ -46958,7 +46958,7 @@
         {
           "axis": "X",
           "child_link": "fork_carriage",
-          "lower": 0,
+          "lower": 0.0,
           "name": "carriage_lift",
           "parent_link": "mast",
           "type": "prismatic",
@@ -47080,16 +47080,16 @@
         {
           "axis": "X",
           "child_link": "toe_plate",
-          "lower": 0,
+          "lower": 0.0,
           "name": "toe_plate_hinge",
           "parent_link": "frame",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         },
         {
           "axis": "X",
           "child_link": "handle",
-          "lower": 0,
+          "lower": 0.0,
           "name": "handle_slide",
           "parent_link": "frame",
           "type": "prismatic",
@@ -47134,11 +47134,11 @@
         {
           "axis": "X",
           "child_link": "door",
-          "lower": 0,
+          "lower": 0.0,
           "name": "door_hinge",
           "parent_link": "body",
           "type": "revolute",
-          "upper": 100
+          "upper": 100.0
         },
         {
           "axis": "X",
@@ -47188,7 +47188,7 @@
         {
           "axis": "X",
           "child_link": "drawer_1",
-          "lower": 0,
+          "lower": 0.0,
           "name": "drawer_1_slide",
           "parent_link": "frame",
           "type": "prismatic",
@@ -47197,7 +47197,7 @@
         {
           "axis": "X",
           "child_link": "drawer_2",
-          "lower": 0,
+          "lower": 0.0,
           "name": "drawer_2_slide",
           "parent_link": "frame",
           "type": "prismatic",
@@ -47206,7 +47206,7 @@
         {
           "axis": "X",
           "child_link": "drawer_3",
-          "lower": 0,
+          "lower": 0.0,
           "name": "drawer_3_slide",
           "parent_link": "frame",
           "type": "prismatic",
@@ -47256,7 +47256,7 @@
       ],
       "seeded": true,
       "size_m": {
-        "x": 3,
+        "x": 3.0,
         "y": 0.8,
         "z": 0.6
       },
@@ -47283,11 +47283,11 @@
         {
           "axis": "X",
           "child_link": "steering",
-          "lower": -30,
+          "lower": -30.0,
           "name": "steering_axis",
           "parent_link": "deck",
           "type": "revolute",
-          "upper": 30
+          "upper": 30.0
         },
         {
           "axis": "X",
@@ -47347,16 +47347,16 @@
         {
           "axis": "X",
           "child_link": "lid",
-          "lower": 0,
+          "lower": 0.0,
           "name": "lid_hinge",
           "parent_link": "base",
           "type": "revolute",
-          "upper": 135
+          "upper": 135.0
         },
         {
           "axis": "X",
           "child_link": "key_power",
-          "lower": 0,
+          "lower": 0.0,
           "name": "power_travel",
           "parent_link": "base",
           "type": "prismatic",
@@ -47365,7 +47365,7 @@
         {
           "axis": "X",
           "child_link": "key_backspace",
-          "lower": 0,
+          "lower": 0.0,
           "name": "backspace_travel",
           "parent_link": "base",
           "type": "prismatic",
@@ -47374,7 +47374,7 @@
         {
           "axis": "X",
           "child_link": "key_enter",
-          "lower": 0,
+          "lower": 0.0,
           "name": "enter_travel",
           "parent_link": "base",
           "type": "prismatic",
@@ -47383,7 +47383,7 @@
         {
           "axis": "X",
           "child_link": "key_space",
-          "lower": 0,
+          "lower": 0.0,
           "name": "space_travel",
           "parent_link": "base",
           "type": "prismatic",
@@ -47437,7 +47437,7 @@
       "size_m": {
         "x": 1.2,
         "y": 0.144,
-        "z": 1
+        "z": 1.0
       },
       "source": "NVIDIA USDCraft-10K (converted)",
       "source_url": "https://huggingface.co/datasets/nvidia/USDCraft-10K",
@@ -47495,11 +47495,11 @@
         {
           "axis": "X",
           "child_link": "tiller",
-          "lower": 0,
+          "lower": 0.0,
           "name": "tiller_pivot",
           "parent_link": "fork_frame",
           "type": "revolute",
-          "upper": 60
+          "upper": 60.0
         }
       ],
       "kind": "prop",
@@ -47547,7 +47547,7 @@
       "seeded": true,
       "size_m": {
         "x": 2.7,
-        "y": 3,
+        "y": 3.0,
         "z": 1.1
       },
       "source": "NVIDIA USDCraft-10K (converted)",
@@ -47605,7 +47605,7 @@
         {
           "axis": "X",
           "child_link": "key_1",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_1_slide",
           "parent_link": "head",
           "type": "prismatic",
@@ -47614,7 +47614,7 @@
         {
           "axis": "X",
           "child_link": "key_2",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_2_slide",
           "parent_link": "head",
           "type": "prismatic",
@@ -47623,7 +47623,7 @@
         {
           "axis": "X",
           "child_link": "key_3",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_3_slide",
           "parent_link": "head",
           "type": "prismatic",
@@ -47632,7 +47632,7 @@
         {
           "axis": "X",
           "child_link": "key_4",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_4_slide",
           "parent_link": "head",
           "type": "prismatic",
@@ -47641,7 +47641,7 @@
         {
           "axis": "X",
           "child_link": "key_5",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_5_slide",
           "parent_link": "head",
           "type": "prismatic",
@@ -47650,7 +47650,7 @@
         {
           "axis": "X",
           "child_link": "key_6",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_6_slide",
           "parent_link": "head",
           "type": "prismatic",
@@ -47659,7 +47659,7 @@
         {
           "axis": "X",
           "child_link": "key_7",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_7_slide",
           "parent_link": "head",
           "type": "prismatic",
@@ -47668,7 +47668,7 @@
         {
           "axis": "X",
           "child_link": "key_8",
-          "lower": 0,
+          "lower": 0.0,
           "name": "key_8_slide",
           "parent_link": "head",
           "type": "prismatic",
@@ -47846,11 +47846,11 @@
         {
           "axis": "X",
           "child_link": "arm_front_right",
-          "lower": 0,
+          "lower": 0.0,
           "name": "fold_front_right",
           "parent_link": "body",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         },
         {
           "axis": "X",
@@ -47864,11 +47864,11 @@
         {
           "axis": "X",
           "child_link": "arm_front_left",
-          "lower": 0,
+          "lower": 0.0,
           "name": "fold_front_left",
           "parent_link": "body",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         },
         {
           "axis": "X",
@@ -47882,11 +47882,11 @@
         {
           "axis": "X",
           "child_link": "arm_rear_right",
-          "lower": 0,
+          "lower": 0.0,
           "name": "fold_rear_right",
           "parent_link": "body",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         },
         {
           "axis": "X",
@@ -47900,11 +47900,11 @@
         {
           "axis": "X",
           "child_link": "arm_rear_left",
-          "lower": 0,
+          "lower": 0.0,
           "name": "fold_rear_left",
           "parent_link": "body",
           "type": "revolute",
-          "upper": 90
+          "upper": 90.0
         },
         {
           "axis": "X",
@@ -47918,11 +47918,11 @@
         {
           "axis": "X",
           "child_link": "camera",
-          "lower": -90,
+          "lower": -90.0,
           "name": "camera_tilt",
           "parent_link": "body",
           "type": "revolute",
-          "upper": 0
+          "upper": 0.0
         }
       ],
       "kind": "prop",
@@ -47970,7 +47970,7 @@
         {
           "axis": "X",
           "child_link": "top_cover",
-          "lower": 0,
+          "lower": 0.0,
           "name": "cover_slide",
           "parent_link": "chassis",
           "type": "prismatic",
@@ -48018,7 +48018,7 @@
         {
           "axis": "X",
           "child_link": "digit_button_1",
-          "lower": 0,
+          "lower": 0.0,
           "name": "digit_button_1_slide",
           "parent_link": "keypad_module",
           "type": "prismatic",
@@ -48027,7 +48027,7 @@
         {
           "axis": "X",
           "child_link": "digit_button_2",
-          "lower": 0,
+          "lower": 0.0,
           "name": "digit_button_2_slide",
           "parent_link": "keypad_module",
           "type": "prismatic",
@@ -48036,7 +48036,7 @@
         {
           "axis": "X",
           "child_link": "digit_button_3",
-          "lower": 0,
+          "lower": 0.0,
           "name": "digit_button_3_slide",
           "parent_link": "keypad_module",
           "type": "prismatic",
@@ -48045,7 +48045,7 @@
         {
           "axis": "X",
           "child_link": "digit_button_4",
-          "lower": 0,
+          "lower": 0.0,
           "name": "digit_button_4_slide",
           "parent_link": "keypad_module",
           "type": "prismatic",
@@ -48054,11 +48054,11 @@
         {
           "axis": "X",
           "child_link": "door",
-          "lower": 0,
+          "lower": 0.0,
           "name": "door_hinge",
           "parent_link": "body",
           "type": "revolute",
-          "upper": 100
+          "upper": 100.0
         }
       ],
       "kind": "prop",
@@ -48103,56 +48103,56 @@
         {
           "axis": "X",
           "child_link": "door_1",
-          "lower": 0,
+          "lower": 0.0,
           "name": "hinge_1",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 120
+          "upper": 120.0
         },
         {
           "axis": "X",
           "child_link": "door_2",
-          "lower": 0,
+          "lower": 0.0,
           "name": "hinge_2",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 120
+          "upper": 120.0
         },
         {
           "axis": "X",
           "child_link": "door_3",
-          "lower": 0,
+          "lower": 0.0,
           "name": "hinge_3",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 120
+          "upper": 120.0
         },
         {
           "axis": "X",
           "child_link": "door_4",
-          "lower": 0,
+          "lower": 0.0,
           "name": "hinge_4",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 120
+          "upper": 120.0
         },
         {
           "axis": "X",
           "child_link": "door_5",
-          "lower": 0,
+          "lower": 0.0,
           "name": "hinge_5",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 120
+          "upper": 120.0
         },
         {
           "axis": "X",
           "child_link": "door_6",
-          "lower": 0,
+          "lower": 0.0,
           "name": "hinge_6",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 120
+          "upper": 120.0
         }
       ],
       "kind": "prop",
@@ -48199,20 +48199,20 @@
         {
           "axis": "X",
           "child_link": "front_door",
-          "lower": 0,
+          "lower": 0.0,
           "name": "front_door_hinge",
           "parent_link": "cabinet_frame",
           "type": "revolute",
-          "upper": 120
+          "upper": 120.0
         },
         {
           "axis": "X",
           "child_link": "rear_door",
-          "lower": 0,
+          "lower": 0.0,
           "name": "rear_door_hinge",
           "parent_link": "cabinet_frame",
           "type": "revolute",
-          "upper": 120
+          "upper": 120.0
         }
       ],
       "kind": "prop",
@@ -48230,7 +48230,7 @@
       "seeded": true,
       "size_m": {
         "x": 0.643,
-        "y": 2,
+        "y": 2.0,
         "z": 1.14
       },
       "source": "NVIDIA USDCraft-10K (converted)",
@@ -48303,7 +48303,7 @@
       "seeded": true,
       "size_m": {
         "x": 1.7,
-        "y": 5,
+        "y": 5.0,
         "z": 0.4
       },
       "source": "NVIDIA USDCraft-10K (converted)",
@@ -48327,11 +48327,11 @@
         {
           "axis": "X",
           "child_link": "slot_flap",
-          "lower": 0,
+          "lower": 0.0,
           "name": "slot_flap_hinge",
           "parent_link": "body",
           "type": "revolute",
-          "upper": 40
+          "upper": 40.0
         }
       ],
       "kind": "prop",
@@ -48519,7 +48519,7 @@
       "seeded": true,
       "size_m": {
         "x": 0.9,
-        "y": 1,
+        "y": 1.0,
         "z": 0.95
       },
       "source": "NVIDIA USDCraft-10K (converted)",
@@ -48543,7 +48543,7 @@
         {
           "axis": "X",
           "child_link": "selection_button_1",
-          "lower": 0,
+          "lower": 0.0,
           "name": "button_1_press",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -48552,7 +48552,7 @@
         {
           "axis": "X",
           "child_link": "selection_button_2",
-          "lower": 0,
+          "lower": 0.0,
           "name": "button_2_press",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -48561,7 +48561,7 @@
         {
           "axis": "X",
           "child_link": "selection_button_3",
-          "lower": 0,
+          "lower": 0.0,
           "name": "button_3_press",
           "parent_link": "cabinet",
           "type": "prismatic",
@@ -48570,11 +48570,11 @@
         {
           "axis": "X",
           "child_link": "dispensing_flap",
-          "lower": 0,
+          "lower": 0.0,
           "name": "dispensing_flap_hinge",
           "parent_link": "cabinet",
           "type": "revolute",
-          "upper": 45
+          "upper": 45.0
         }
       ],
       "kind": "prop",
@@ -48628,7 +48628,7 @@
         {
           "axis": "X",
           "child_link": "power_button",
-          "lower": 0,
+          "lower": 0.0,
           "name": "power_button_travel",
           "parent_link": "body",
           "type": "prismatic",
@@ -48771,7 +48771,7 @@
       "size_m": {
         "x": 1.74,
         "y": 1.51,
-        "z": 4
+        "z": 4.0
       },
       "source": "Daniel Zhabotinsky · Objaverse (credit the artist; see ATTRIBUTION.md)",
       "source_url": "https://sketchfab.com/3d-models/e9dd83b45ce841ac85da3feaa02b9274",
@@ -48876,7 +48876,7 @@
       "size_m": {
         "x": 2.85,
         "y": 3.25,
-        "z": 12
+        "z": 12.0
       },
       "source": "own.guest · Objaverse (credit the artist; see ATTRIBUTION.md)",
       "source_url": "https://sketchfab.com/3d-models/050e8acd0bbc4da0902a8a874ef10fca",
@@ -49267,7 +49267,7 @@
       ],
       "seeded": true,
       "size_m": {
-        "x": 2,
+        "x": 2.0,
         "y": 1.6,
         "z": 4.8
       },
@@ -49357,242 +49357,11 @@
       ],
       "triangles": 3278,
       "url": "/assets/gt-gpu/vehicles-quaternius/objects/cars__Taxi/cars__Taxi.glb"
-    },
-    {
-      "id": "quaternius-downtown/Brick_Plain_3",
-      "name": "plain brick wall module",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Brick_Plain_3.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Brick_Plain_3.gltf",
-      "bytes": 3062,
-      "parts": [
-        "quaternius-downtown/Brick_Plain_3.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Brick_Window_Square_Single",
-      "name": "single square-window brick module",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Brick_Window_Square_Single.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Brick_Window_Square_Single.gltf",
-      "bytes": 24052,
-      "parts": [
-        "quaternius-downtown/Brick_Window_Square_Single.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Metal_Plain_3",
-      "name": "plain metal panel module",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Metal_Plain_3.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Metal_Plain_3.gltf",
-      "bytes": 4767,
-      "parts": [
-        "quaternius-downtown/Metal_Plain_3.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Metal_FullWindow",
-      "name": "full-height metal window module",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Metal_FullWindow.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Metal_FullWindow.gltf",
-      "bytes": 20272,
-      "parts": [
-        "quaternius-downtown/Metal_FullWindow.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Brick_BottomTrim",
-      "name": "brick base course",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Brick_BottomTrim.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Brick_BottomTrim.gltf",
-      "bytes": 9593,
-      "parts": [
-        "quaternius-downtown/Brick_BottomTrim.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Brick_Column_Small",
-      "name": "small brick column",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Brick_Column_Small.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Brick_Column_Small.gltf",
-      "bytes": 4031,
-      "parts": [
-        "quaternius-downtown/Brick_Column_Small.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Door_2",
-      "name": "double door",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Door_2.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Door_2.gltf",
-      "bytes": 18208,
-      "parts": [
-        "quaternius-downtown/Door_2.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Cornice_Brick_Center",
-      "name": "brick centre cornice",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Cornice_Brick_Center.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Cornice_Brick_Center.gltf",
-      "bytes": 2215,
-      "parts": [
-        "quaternius-downtown/Cornice_Brick_Center.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Cornice_Metal_Center",
-      "name": "metal centre cornice",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Cornice_Metal_Center.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Cornice_Metal_Center.gltf",
-      "bytes": 4516,
-      "parts": [
-        "quaternius-downtown/Cornice_Metal_Center.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Cornice_Trim_Center",
-      "name": "trim centre cornice",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Cornice_Trim_Center.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Cornice_Trim_Center.gltf",
-      "bytes": 8586,
-      "parts": [
-        "quaternius-downtown/Cornice_Trim_Center.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
-    },
-    {
-      "id": "quaternius-downtown/Roof_2x2",
-      "name": "flat roof tile",
-      "license": "CC0-1.0",
-      "source": "Quaternius",
-      "source_url": "https://quaternius.com/packs/downtownmegakit.html",
-      "category": "model",
-      "kind": "glb",
-      "hf_path": "quaternius-downtown/Roof_2x2.gltf",
-      "url": "/assets/gt-gpu/quaternius-downtown/Roof_2x2.gltf",
-      "bytes": 1218,
-      "parts": [
-        "quaternius-downtown/Roof_2x2.bin"
-      ],
-      "tags": [
-        "building",
-        "module",
-        "downtown",
-        "quaternius"
-      ]
     }
   ],
-  "count": 1337,
+  "count": 1326,
   "dataset": "harpreetsahota/grand-theft-gpu-assets",
-  "revision": "adc00189993fc81b8342a52c31035b78c15a97ac",
+  "revision": "b911572d862e05324da9c20f558189ca7849ebea",
   "url_prefix": "/assets/gt-gpu",
   "version": 2
 }

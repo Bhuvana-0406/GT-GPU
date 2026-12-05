@@ -228,9 +228,7 @@ export function installSelfTest(game) {
     const info = game.renderer.info;
     vals.drawCalls = info.render.calls; vals.triangles = info.render.triangles; vals.textures = info.memory.textures;
     if (info.render.calls > 300) fail('budget_draw_calls', info.render.calls, '<= 300');
-    // 800k accommodates the Quaternius city dressing, which adds a fixed ~145k triangles (1,938 far
-    // parcels included) while removing the procedural facade draws; measured worst case is ~761k.
-    if (info.render.triangles > 800000) fail('budget_triangles', info.render.triangles, '<= 800000');
+    if (info.render.triangles > 750000) fail('budget_triangles', info.render.triangles, '<= 750000');
     const tex = new Set();
     game.scene.traverse((o) => { if (!o.material || !o.visible) return; for (const m of [].concat(o.material)) { for (const k of ['map', 'emissiveMap', 'alphaMap', 'normalMap']) if (m[k]) tex.add(m[k].uuid); const hu = m.userData && m.userData.hookUniforms; if (hu) for (const u of Object.values(hu)) if (u.value && u.value.isTexture) tex.add(u.value.uuid); } });
     vals.assetTextures = tex.size;
