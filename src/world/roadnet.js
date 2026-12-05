@@ -396,12 +396,15 @@ export class RoadNet {
    * 0.7 of the fitting arc; below that the turn is not clear. Near-straight joins (and joins with no corner in front
    * of both lanes) are the straight line A -> B, held to the same test. A right turn ends up to TURN_SHIFT toward
    * the kerb and eases back into its lane over TURN_RET (see below).
+   * `minR` lets a long vehicle ask for a wider arc than TURN_R (LaneAI passes the bus/fire-truck lock radius). It is
+   * still capped by the arc that fits between the lane lines, so it takes the widest arc the box allows, never a
+   * tighter one than the vehicle can physically follow.
    * Returns { pts: [{x, z, tx, tz}] from the point at sIn on `ea` to the point at sOut on `eb` (s along travel),
    * sIn, sOut, r (arc radius, 0 = straight join), clear } — cached.
    */
-  turnCurve(ea, dirA, ka, eb, dirB, kb) {
+  turnCurve(ea, dirA, ka, eb, dirB, kb, minR = TURN_R) {
     this._curve = this._curve || new Map();
-    const key = `${ea.id}:${dirA}:${ka}:${eb.id}:${dirB}:${kb}`;
+    const key = `${ea.id}:${dirA}:${ka}:${eb.id}:${dirB}:${kb}:${minR}`;
     let c = this._curve.get(key);
     if (c) return c;
     const n = dirA > 0 ? ea.to : ea.from;
@@ -420,15 +423,15 @@ export class RoadNet {
     const den0 = A.fx * B0.fz - A.fz * B0.fx;
     const room = eb.half - (eb.oneway ? this.laneOffset(eb, 1, kb) : this.laneOffset(eb, dirB, kb));
     const shift0 = den0 > 0.5 ? Math.max(0, Math.min(TURN_SHIFT, room - 1.05 - 0.7)) : 0;
-    c = this.turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, shift0, clearOf);
+    c = this.turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, shift0, clearOf, minR);
     // no room to ease back within the first half of the street (short blocks), or off the asphalt: on the lane line
-    if (shift0 > 0 && (!c.clear || c.sOut > eb.len * 0.5 + 1e-6)) c = this.turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, 0, clearOf);
+    if (shift0 > 0 && (!c.clear || c.sOut > eb.len * 0.5 + 1e-6)) c = this.turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, 0, clearOf, minR);
     this._curve.set(key, c);
     return c;
   }
 
   // turnCurve's arc with the exit line `shift` m right of the exit lane (see there)
-  turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, shift, clearOf) {
+  turnArc(ea, sA, A, eb, dirB, kb, rOut, B0, shift, clearOf, minR = TURN_R) {
     let c;
     const B = { x: B0.x - B0.fz * shift, z: B0.z + B0.fx * shift, fx: B0.fx, fz: B0.fz };
     // after the curve: ease back from the shifted line to the lane centre (smoothstep over TURN_RET, shortened to
@@ -458,7 +461,9 @@ export class RoadNet {
     const sg = Math.sign(den), nx = -A.fz * sg, nz = A.fx * sg; // toward the inside of the turn
     const rFit = Math.min(t, u) / tanH;
     const eIn = Math.max(0, Math.min(TURN_EXT, sA - ea.len * 0.5)), eOut = Math.max(0, Math.min(TURN_EXT, eb.len * 0.5 - rOut));
-    const rTop = Math.min(Math.max(TURN_R, 0.85 * rFit), Math.min(t + eIn, u + eOut) / tanH);
+    // a long vehicle asks for minR; the arc still cannot exceed what fits between A and B (then it is the widest
+    // possible, which is the best a long body can do in that box)
+    const rTop = Math.min(Math.max(minR, 0.85 * rFit), Math.min(t + eIn, u + eOut) / tanH);
     const build = (r) => {
       const L = r * tanH, pts = [];
       const T1 = { x: cx - A.fx * L, z: cz - A.fz * L };
