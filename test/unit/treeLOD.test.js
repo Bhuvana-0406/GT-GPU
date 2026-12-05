@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { treeLODFar } from '../../src/world/props.js';
 
-const NEAR = 55, FAR = 70; // must match LOD_NEAR / LOD_FAR in props.js
+const NEAR = 55,
+  FAR = 70; // must match LOD_NEAR / LOD_FAR in props.js
 
 test('a tree far outside the band uses the impostor', () => {
   assert.equal(treeLODFar(FAR + 0.01, false), true);
