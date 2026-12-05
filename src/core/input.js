@@ -1,4 +1,8 @@
 // Keyboard + mouse input. Mouse look uses raw movementX/Y (never scaled by dt).
+// Movement resolves through the remappable keymap in core/settings.js; every other verb keeps
+// reading input.down(code) / input.hit(code) directly.
+import { settings } from './settings.js';
+
 export const input = {
   keys: new Set(), pressed: new Set(), mouseDX: 0, mouseDY: 0, locked: false, sim: new Set(),
   down(code) { return this.keys.has(code) || this.sim.has(code); },
@@ -7,6 +11,9 @@ export const input = {
   listeners: [],
   onKey(fn) { this.listeners.push(fn); },
 };
+
+// The settings store owns the keymap; let its action helpers read this input source.
+settings.bindInput(input);
 
 export function initInput(canvas) {
   window.addEventListener('keydown', (e) => {
@@ -31,12 +38,13 @@ export function initInput(canvas) {
 }
 
 // Normalized WASD/arrow move vector (length <= 1). x = right, y = forward.
+// actionDown adds the fixed arrow aliases and reads input.sim as well as real keys.
 export function moveVector(out) {
   let x = 0, y = 0;
-  if (input.down('KeyW') || input.down('ArrowUp')) y += 1;
-  if (input.down('KeyS') || input.down('ArrowDown')) y -= 1;
-  if (input.down('KeyD') || input.down('ArrowRight')) x += 1;
-  if (input.down('KeyA') || input.down('ArrowLeft')) x -= 1;
+  if (settings.actionDown('forward')) y += 1;
+  if (settings.actionDown('back')) y -= 1;
+  if (settings.actionDown('right')) x += 1;
+  if (settings.actionDown('left')) x -= 1;
   const l = Math.hypot(x, y);
   if (l > 1) { x /= l; y /= l; }
   out.x = x; out.y = y;

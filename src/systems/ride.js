@@ -7,7 +7,7 @@
 // Street rules: full speed on the carriageway, walking pace on the sidewalk; traffic brakes for the rider as it does
 // for anyone in its lane. A car striking the rider throws them off (the founder's hit reaction) and the machine falls.
 import * as THREE from 'three';
-import { input } from '../core/input.js';
+import { settings } from '../core/settings.js';
 import { rayToi, G, groundY } from '../core/physics.js';
 import { HitReaction } from '../entities/hitreaction.js';
 import { kerbStepMove, STEP } from '../sim/kerbstep.js';
@@ -145,12 +145,12 @@ export class Ride {
   step(dt, f) {
     const g = this.g, sp = RIDE_SPEC[this.item.kind];
     const ctl = g.mode !== 'talk';
-    const thr = ctl && (input.down('KeyW') || input.down('ArrowUp'));
-    const brk = ctl && (input.down('KeyS') || input.down('ArrowDown'));
-    const st = ctl ? (input.down('KeyA') || input.down('ArrowLeft') ? 1 : 0) - (input.down('KeyD') || input.down('ArrowRight') ? 1 : 0) : 0;
+    const thr = ctl && settings.actionDown('forward');
+    const brk = ctl && settings.actionDown('back');
+    const st = ctl ? (settings.actionDown('left') ? 1 : 0) - (settings.actionDown('right') ? 1 : 0) : 0;
     // Shift rides harder, as it sprints on foot (no stamina): a higher cap on the carriageway and a modestly
     // higher walking-pace cap on the sidewalk — the street rules themselves are unchanged
-    const sprint = ctl && (input.down('ShiftLeft') || input.down('ShiftRight'));
+    const sprint = ctl && settings.actionDown('sprint');
     // street rules: the carriageway is for riding; on the sidewalk it's walking pace
     this.onWalk = g.net.rowClearance(f.cur.x, f.cur.z) > 0.25;
     const vmax = this.onWalk ? (sprint ? sp.walkBoost : sp.walkMax) : (sprint ? sp.sprintMax : sp.max);

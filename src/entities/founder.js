@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { phys, G, groups, ALL, groundY, rayToi } from '../core/physics.js';
 import { HitReaction } from './hitreaction.js';
 import { TUNE, PAL } from '../core/config.js';
-import { input, moveVector } from '../core/input.js';
+import { moveVector } from '../core/input.js';
+import { settings } from '../core/settings.js';
 import { Avatar } from './avatar.js';
 import { angDiff } from '../utils/math.js';
 import { makeContactShadow } from './shadowblob.js';
@@ -95,7 +96,7 @@ export class Founder {
   // camYaw: camera heading; dt fixed step
   fixedUpdate(dt, camYaw, moveOverride) {
     // Space edge, tracked even while disabled so a key held from the car seat doesn't fire a jump on exit
-    const space = input.down('Space'), press = space && !this.spaceWas;
+    const space = settings.actionDown('jump'), press = space && !this.spaceWas;
     this.spaceWas = space;
     if (!this.enabled) return;
     if (this.reacting) {
@@ -112,7 +113,7 @@ export class Founder {
     if (this.ride) { this.ride.step(dt, this); return; } // on a bike/scooter: systems/ride.js steers the capsule
     if (this.mantle) { this.stepMantle(dt); return; }
     const mv = moveOverride || moveVector(_mv);
-    const sprint = input.down('ShiftLeft') || input.down('ShiftRight');
+    const sprint = settings.actionDown('sprint');
     const air = !this.grounded;
     // in the air the top speed is at least the take-off speed: a sprint jump carries its pace across the gap
     const max = Math.max(this.walkMode ? TUNE.walkSpeed : sprint ? TUNE.sprintSpeed : TUNE.runSpeed, air ? this.takeoffSpd : 0);

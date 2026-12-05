@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { phys, G, groups, ALL, rayToi } from '../core/physics.js';
 import { TUNE } from '../core/config.js';
 import { input } from '../core/input.js';
+import { settings } from '../core/settings.js';
 import { clamp, damp, angDiff } from '../utils/math.js';
 
 const _pivot = new THREE.Vector3(), _dir = new THREE.Vector3(), _want = new THREE.Vector3(), _look = new THREE.Vector3(), _fwd = new THREE.Vector3();
@@ -23,7 +24,10 @@ export class CameraRig {
   static yawDelta(dx) { return -dx * TUNE.mouseSens; }
   // ease the view toward a world point (e.g. the next objective after a conversation)
   turnToward(x, z, from) { this.yawGoal = Math.atan2(x - from.x, z - from.z); }
-  shake(amp, dur = 0.3) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.min(0.3, Math.max(this.shakeT, dur)); }
+  shake(amp, dur = 0.3) {
+    if (settings.reducedMotion) { this.shakeAmp = 0; this.shakeT = 0; return; } // reduced motion: never shake
+    this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.min(0.3, Math.max(this.shakeT, dur));
+  }
 
   castArm(px, py, pz, dx, dy, dz, maxLen) {
     const R = phys.R;
@@ -100,7 +104,7 @@ export class CameraRig {
     _look.copy(_pivot);
     if (ctx.mode === 'drive') _look.addScaledVector(_fwd.set(Math.sin(ctx.heading), 0, Math.cos(ctx.heading)), 3);
     this.cam.position.copy(this.pos);
-    if (this.shakeT > 0) {
+    if (this.shakeT > 0 && !settings.reducedMotion) {
       this.shakeT -= dt;
       const a = this.shakeAmp * Math.max(0, this.shakeT / 0.3);
       this.cam.position.x += (Math.random() - 0.5) * a; this.cam.position.y += (Math.random() - 0.5) * a;

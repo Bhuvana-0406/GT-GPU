@@ -1,6 +1,7 @@
 // Player verbs: on foot <-> driving (walk to the door, exit with clearance raycast), R reset to lane, C camera.
 import * as THREE from 'three';
 import { input } from '../core/input.js';
+import { settings } from '../core/settings.js';
 import { rayToi, G, groundY } from '../core/physics.js';
 import { camRelative } from '../utils/math.js';
 
@@ -49,13 +50,13 @@ export class PlayerControl {
     if (g.ride && g.ride.approach) return g.ride.approachStep(dt); // walking up to a bike/scooter
     if (this.car) {
       const c = this.car.ctrl;
-      c.throttle = input.down('KeyW') || input.down('ArrowUp') ? 1 : 0;
-      c.brake = input.down('KeyS') || input.down('ArrowDown') ? 1 : 0;
-      c.steer = (input.down('KeyA') || input.down('ArrowLeft') ? 1 : 0) - (input.down('KeyD') || input.down('ArrowRight') ? 1 : 0);
-      c.drift = input.down('Space');
+      c.throttle = settings.actionDown('forward') ? 1 : 0;
+      c.brake = settings.actionDown('back') ? 1 : 0;
+      c.steer = (settings.actionDown('left') ? 1 : 0) - (settings.actionDown('right') ? 1 : 0);
+      c.drift = settings.actionDown('drift');
       // Shift boost, as the on-foot sprint: more engine force and a higher top speed while held (vehicle physics
       // only — the vehicle AI never sets it)
-      c.boost = input.down('ShiftLeft') || input.down('ShiftRight');
+      c.boost = settings.actionDown('boost');
       // this drive so far, in game time (test-mode proof lines): top speed, Shift held on the throttle, time from
       // the first throttle to 15 and 20 m/s
       const tr = this.trip, v = this.car.speed;
@@ -75,7 +76,7 @@ export class PlayerControl {
   frame() {
     const g = this.g;
     if (g.founder.reacting) return; // knocked down: no verbs until back on their feet
-    if (input.hit('KeyF') || input.hit('Enter') || (input.hit('KeyE') && this.car)) {
+    if (settings.actionHit('interact') || input.hit('Enter') || (input.hit('KeyE') && this.car)) {
       const ride = g.ride;
       if (this.car) this.exitCar();
       else if (ride && ride.item) { if (!ride.tryDock()) ride.dismount(); } // an empty dock in reach takes it first
@@ -86,9 +87,9 @@ export class PlayerControl {
         else if (c) { this.entering = { car: c, t: 0 }; c.mat.userData.uFadeOff.value = 1; g.events.emit('enterStart', c); }
       }
     }
-    if (input.hit('KeyR') && this.car) this.resetCar();
+    if (settings.actionHit('reset') && this.car) this.resetCar();
     if (input.hit('KeyZ') || input.hit('CapsLock')) g.founder.walkMode = !g.founder.walkMode;
-    if (input.hit('KeyC') && this.car) g.rig.driveCam = (g.rig.driveCam + 1) % 2;
+    if (settings.actionHit('camera') && this.car) g.rig.driveCam = (g.rig.driveCam + 1) % 2;
   }
 
   enterCar(car) {
