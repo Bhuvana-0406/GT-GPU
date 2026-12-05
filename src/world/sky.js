@@ -48,9 +48,18 @@ export function createSky(scene) {
 
   const sun = new THREE.DirectionalLight(0xffffff, 1);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  const S = 55;
-  Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: 600 });
+  // The sun sits 30 deg above the horizon, so its ortho box's ground footprint stretches along
+  // the sun azimuth (~S / sin(elev)) but is only S across it: a box centred on the player ran
+  // out of shadow as close as 55 m in the worst heading, which showed as a hard pop line while
+  // driving across the light. Size 72 pushes that worst edge to ~73 m, and the 34 m look-ahead
+  // (see update) moves the coverage down the view, so 100 m+ is shadowed ahead of the player in
+  // every heading (fog starts at 100 m). 3072 keeps the texel density slightly better than the
+  // old box (0.047 m vs 0.054 m) rather than stretching a 2048 map over the bigger area.
+  const SHADOW = { size: 72, mapSize: 3072, lookahead: 34, distance: 200 };
+  sun.shadow.mapSize.set(SHADOW.mapSize, SHADOW.mapSize);
+  Object.assign(sun.shadow.camera, {
+    left: -SHADOW.size, right: SHADOW.size, top: SHADOW.size, bottom: -SHADOW.size, near: 1, far: 600,
+  });
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
@@ -93,15 +102,37 @@ export function createSky(scene) {
   return {
     sunDir, state,
     toggleNight() { state.target = state.target > 0.5 ? 0 : 1; },
-    update(dt, focus) {
+    update(dt, focus, camera) {
       if (state.night !== state.target) {
         state.night += Math.sign(state.target - state.night) * Math.min(Math.abs(state.target - state.night), dt * 1.5);
         apply(state.night);
       }
       dome.position.copy(focus);
       const lightDir = state.night > 0.5 ? NIGHT_DIR : sunDir;
-      sun.position.set(focus.x + lightDir.x * 200, focus.y + lightDir.y * 200, focus.z + lightDir.z * 200);
-      sun.target.position.copy(focus);
+      // Aim the box along the camera's ground-plane forward, so the shadowed region surrounds the
+      // player and reaches up the street the player is facing. When the view is straight down or
+      // up there is no horizontal forward: fall back to the player-centred box.
+      let ax = 0, az = 0;
+      if (camera) {
+        const e = camera.matrixWorld.elements;
+        ax = -e[8]; az = -e[10]; // camera world -Z
+        const len = Math.hypot(ax, az);
+        if (len > 1e-4) { ax = (ax / len) * SHADOW.lookahead; az = (az / len) * SHADOW.lookahead; } else ax = az = 0;
+      }
+      let cx = focus.x + ax, cy = focus.y, cz = focus.z + az;
+      // Snap the box centre to whole shadow texels in the light camera's plane (three's lookAt:
+      // right = up x lightDir, up = lightDir x right). Without this the box slides continuously
+      // with the player and every shadow edge shimmers while driving; snapping moves it only in
+      // whole texels, which is invisible.
+      const rx = lightDir.z, rz = -lightDir.x; // cross((0,1,0), lightDir) on the ground plane
+      const rl = Math.hypot(rx, rz) || 1, nx = rx / rl, nz = rz / rl;
+      const ux = lightDir.y * nz, uy = lightDir.z * nx - lightDir.x * nz, uz = -lightDir.y * nx;
+      const texel = (2 * SHADOW.size) / SHADOW.mapSize;
+      const u = cx * nx + cz * nz, v = cx * ux + cy * uy + cz * uz;
+      const du = Math.round(u / texel) * texel - u, dv = Math.round(v / texel) * texel - v;
+      cx += nx * du + ux * dv; cy += uy * dv; cz += nz * du + uz * dv;
+      sun.position.set(cx + lightDir.x * SHADOW.distance, cy + lightDir.y * SHADOW.distance, cz + lightDir.z * SHADOW.distance);
+      sun.target.position.set(cx, cy, cz);
       skyMat.uniforms.uSunDir.value.copy(sunDir);
     },
   };
