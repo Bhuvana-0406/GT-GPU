@@ -68,7 +68,7 @@ await document.fonts.load('64px "Bebas Neue"').catch(() => {});
 phys.world.step(); // refresh the query BVH so ground rays see every static collider
 // facades + building colliders from the set-back footprints: after the step, so each storefront finds the paving in
 // front of its wall (facades.js), then a second step so later ground rays see the buildings as before
-finishCity(city, net, scene);
+await finishCity(city, net, scene);
 phys.world.step();
 // Spawn: the sidewalk of 2nd Street between Natoma and Minna, facing up toward downtown.
 const sEdge = net.nearestEdge(8, -84, 60);
