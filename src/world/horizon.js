@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { clamp, seeded } from '../utils/math.js';
 import { toonMat, TOON } from '../core/toon.js';
+import { attachFarCity } from './farCity.js';
 
 // ---------------------------------------------------------------------------------------------
 // Tweak these first.
@@ -335,8 +336,30 @@ export function buildHorizon(scene, opts = {}) {
   const group = new THREE.Group();
   group.name = 'horizon';
   group.add(buildLand());
+
+  // The instanced boxes stay as the immediate (and failure-only) fallback; the Kenney far city
+  // loads asynchronously during boot and swaps them out when it is attached.
   const { mesh, lights } = buildSkyline(count, scale);
   group.add(mesh, lights);
   scene.add(group);
+
+  scene.userData.farCityReady = false;
+  scene.userData.farCityMode = 'fallback';
+  group.userData.farCity = { ready: false, mode: 'loading' };
+  scene.userData.farCityPromise = attachFarCity(scene, group, {
+    fallback: mesh,
+    aerialMat,
+    aerial: AERIAL.skyline,
+    bodyDay: BODY.towerDay,
+    bodyNight: BODY.towerNight,
+    yaw: BRIDGE_YAW,
+    skylineScale: scale,
+    plan: opts.farCity,
+    toWorld: (u, v) => ({
+      x: CENTER.x + SIDE.x * u + DIR.x * v,
+      z: CENTER.z + SIDE.z * u + DIR.z * v,
+    }),
+    groundAt: (u, v) => hillHeight(u, v) + LAND.base,
+  });
   return group;
 }

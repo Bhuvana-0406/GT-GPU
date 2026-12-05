@@ -787,6 +787,56 @@ CC0 work requires no attribution. It is listed here for provenance and to make a
 | TinyWorlds · OpenGameArt — <https://opengameart.org/content/scifi-city-ambient-loop> | 1 |
 | Zane Little Music · opengameart.org — <https://opengameart.org/content/wednesday-night-funk-fusion> | 1 |
 
+## Music
+
+The radio stations in `src/systems/audio.js` load tracks by file path. Each track below is matched
+to its `tools/catalog.json` entry; metadata that appears only in the catalog is marked.
+
+4 stations · 8 tracks · 8 resolved to catalog entries · 0 unresolved.
+
+### SYNTH 101.3
+
+- **City Lights at Night** — Ondrosik · CC0-1.0 · <https://freemusicarchive.org/music/Ondrosik/burnout/city-lights-at-night/> · catalog `music-cc0/city-lights-at-night`
+- **High Technologic Beat Explosion** — Loyalty Freak Music · CC0-1.0 · <https://freemusicarchive.org/music/Loyalty_Freak_Music/ROBOT_DANCE_/Loyalty_Freak_Music_-_ROBOT_DANCE__-_02_High_Technologic_Beat_Explosion/> · catalog `music-cc0/high-technologic-beat-explosion`
+
+### LOFI FOG FM
+
+- **Foggy Headed** — HoliznaCC0 · CC0-1.0 · <https://freemusicarchive.org/music/holiznacc0/lo-fi-and-chill/foggy-headed/> · catalog `music-cc0/foggy-headed`
+- **Dreamers** — HoliznaCC0 · CC0-1.0 · <https://freemusicarchive.org/music/holiznacc0/forager/dreamers/> · catalog `music-cc0/dreamers`
+
+### CHASE RADIO
+
+- **50 Over the Speed Limit** — HoliznaCC0 · CC0-1.0 · <https://freemusicarchive.org/music/holiznacc0/power-pop/50-over-the-speed-limit/> · catalog `music-cc0/50-over-the-speed-limit`
+- **City in the Rearview** — HoliznaCC0 · CC0-1.0 · <https://freemusicarchive.org/music/holiznacc0/we-drove-all-night/city-in-the-rearview/> · catalog `music-cc0/city-in-the-rearview`
+
+### HOOPTIE HITS
+
+- **Hooptie with the Windows Down** — HoliznaCC0 · CC0-1.0 · <https://freemusicarchive.org/music/holiznacc0/city-slacker/hooptie-with-the-windows-down/> · catalog `music-cc0/hooptie-with-the-windows-down`
+- **Funky Pop** — HoliznaCC0 · CC0-1.0 · <https://freemusicarchive.org/music/holiznacc0/power-pop/funky-pop/> · catalog `music-cc0/funky-pop`
+
+### Catalog music not referenced by a station (16)
+
+<details><summary>Show tracks</summary>
+
+- `music-cc0/credit-cards` — Credit Cards — HoliznaCC0 · CC0-1.0
+- `music-cc0/down-in-the-basement` — Down In The Basement — HoliznaCC0 · CC0-1.0
+- `music-cc0/lost-on-the-freeway` — Lost On The Freeway — HoliznaCC0 · CC0-1.0
+- `music-cc0/lucid-dreaming` — Lucid Dreaming — HoliznaCC0 · CC0-1.0
+- `music-cc0/make-funk` — Make Funk — HoliznaCC0 · CC0-1.0
+- `music-cc0/make-money` — Make Money — HoliznaCC0 · CC0-1.0
+- `music-cc0/morning-coffee` — Morning Coffee — HoliznaCC0 · CC0-1.0
+- `music-cc0/night-life` — Night Life — HoliznaCC0 · CC0-1.0
+- `music-cc0/nocturnal` — Nocturnal — HoliznaCC0 · CC0-1.0
+- `music-cc0/pantheon` — Pantheon — HoliznaCC0 · CC0-1.0
+- `music-cc0/phonk-ish` — Phonk ish — HoliznaCC0 · CC0-1.0
+- `music-cc0/sky-scrapers` — Sky Scrapers — HoliznaCC0 · CC0-1.0
+- `music-cc0/slampe` — Slampe (Synthwave House) — Fupi · CC0-1.0
+- `music-cc0/street-lights-passing-by` — Street Lights Passing By — HoliznaCC0 · CC0-1.0
+- `music-cc0/wednesday-night` — Wednesday Night [Funk Fusion] — Zane Little Music · CC0-1.0
+- `music-cc0/wolf` — WOLF — HoliznaCC0 · CC0-1.0
+
+</details>
+
 ## Adding an asset
 
 Every catalog entry must carry `license` and `source_url`. Permitted licenses are CC0-1.0,

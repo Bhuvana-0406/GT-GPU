@@ -105,6 +105,16 @@ scenarios, `9` records telemetry and `\`, `-`, `Home` run geometry and animation
 A change is ready to review when `npm run verify` and `npm run smoke` pass. The browser smoke
 test uses your installed Google Chrome; no browser download is required.
 
+The smoke run fails when the loading card is still up after the boot budget,
+`SMOKE_BOOT_BUDGET_MS` (default 90 s). Other environment overrides:
+
+| Variable                  | Effect                                                                      |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `SMOKE_NO_BUILD=1`        | reuse an existing `dist/` instead of building                               |
+| `SMOKE_URL=<url>`         | run against an already-serving URL instead of starting `vite preview`       |
+| `SMOKE_POSES=1`           | capture the scenario pose screenshots; skips the static baseline comparison |
+| `SMOKE_UPDATE_BASELINE=1` | rewrite `test/baselines/spawn-city.png` from the current build              |
+
 ## Project layout
 
 ```

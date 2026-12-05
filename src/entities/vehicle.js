@@ -10,6 +10,57 @@ import { CAR_MODELS, beam, carMaterial, loadTemplate, puckGeo } from '../render/
 // Collision filter shared by every vehicle controller (set on first makePhysics).
 let wheelFilter = null;
 
+// Chassis collider shape from the visual model bounds. Pure: the headless vehicle tests build the
+// same round cuboid without loading GLB models.
+export function chassisColliderShape(size, beltY = size.beltY) {
+  const hx = size.x / 2 - 0.05, hz = size.z / 2 - 0.05;
+  const y0 = 0.26, y1 = Math.max(y0 + 0.5, beltY);
+  const hy = (y1 - y0) / 2, rr = 0.12;
+  return { hx, hy, hz, rr, y0, offsetY: y0 + hy };
+}
+
+// Mass, centre of mass and principal inertias for the chassis. Pure so tests can reconstruct the
+// same body; the z-offset centre of mass and long inertia are what keep the car planted.
+export function chassisMassProps(mass) {
+  return {
+    centerOfMass: { x: 0, y: 0.42, z: 0.05 },
+    principalAngularInertia: { x: mass * 1.1, y: mass * 1.6, z: mass * 0.55 },
+    angularInertiaLocalFrame: { x: 0, y: 0, z: 0, w: 1 },
+  };
+}
+
+// Suspension connection height above the chassis origin: the wheel radius plus the rest length,
+// less the static sag under a quarter of the car's weight.
+export function suspensionConnectionY(wheelRadius, tune = TUNE) {
+  const sag = 9.81 / (4 * tune.suspStiffness);
+  return { y: wheelRadius + tune.suspRest - sag, sag };
+}
+
+// Speed-sensitive steering lock: full lock when parked, tapering to the high-speed limit by 32 m/s.
+export function steeringAngleLimit(speed, tune = TUNE) {
+  return tune.maxSteer + (tune.maxSteerHighSpeed - tune.maxSteer) * clamp(Math.abs(speed) / 32, 0, 1);
+}
+
+// Engine and brake forces for one fixed step. Pure: no controller or body needed, so the drive
+// curve (throttle taper, reverse-on-brake, coast braking, boost) can be tested directly.
+// `topSpeed`/`power` are the car's per-model overrides; falsy falls back to the generic car.
+export function driveForces({ speed, throttle, brake, drift, hold, boost, topSpeed, power, tune = TUNE }) {
+  let eng = 0, brk = 0;
+  const boostForce = boost ? tune.boostForce : 1;
+  const top = (topSpeed || 42) * (boost ? tune.boostTop : 1);
+  if (throttle > 0) {
+    if (speed < -1) brk = tune.brakeForce * 0.6;
+    else eng = tune.engineForce * boostForce * throttle * clamp(1 - speed / top, 0, 1) * (power || 1);
+  }
+  if (brake > 0) {
+    if (speed > 1 || hold) brk = tune.brakeForce * brake;
+    else eng = -tune.engineForce * 0.45 * brake * clamp(1 + speed / 12, 0, 1);
+  }
+  // off-throttle: engine braking + rolling resistance (~2-3 m/s^2) so a released car comes to rest.
+  if (throttle === 0 && brake === 0) brk = Math.abs(speed) < 2 ? 12 : (drift ? 0.8 : 18);
+  return { eng, brk };
+}
+
 export class Vehicle {
   // y: the street height there when known (lane poses carry it). The ground ray then starts just above the street,
   // so a lane under an overhang, a roof edge or a bridge deck never puts the car on top of it.
@@ -66,25 +117,24 @@ export class Vehicle {
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     this.body = phys.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, gy, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
       .setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.6).setCanSleep(false));
-    const hx = tpl.size.x / 2 - 0.05, hz = tpl.size.z / 2 - 0.05;
-    const y0 = 0.26, y1 = Math.max(y0 + 0.5, tpl.beltY);
-    const hy = (y1 - y0) / 2, rr = 0.12;
+    const { hx, hy, hz, rr, offsetY } = chassisColliderShape(tpl.size, tpl.beltY);
     const mass = TUNE.carMass * (CAR_MODELS[this.kind].mass || 1);
-    const cd = R.ColliderDesc.roundCuboid(hx - rr, hy - rr, hz - rr, rr).setTranslation(0, y0 + hy, 0)
+    const mp = chassisMassProps(mass);
+    const cd = R.ColliderDesc.roundCuboid(hx - rr, hy - rr, hz - rr, rr).setTranslation(0, offsetY, 0)
       .setFriction(0.04).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0.15) // bodywork glances off walls instead of sticking
       // Chassis ignores WALK sidewalk tops (the wheels carry the car; its floor at 0.26 m clears the 0.15 m kerb).
       .setCollisionGroups(groups(G.CAR, ALL & ~G.WALK))
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS)
-      .setMassProperties(mass, { x: 0, y: 0.42, z: 0.05 }, { x: mass * 1.1, y: mass * 1.6, z: mass * 0.55 }, { x: 0, y: 0, z: 0, w: 1 });
+      .setMassProperties(mass, mp.centerOfMass, mp.principalAngularInertia, mp.angularInertiaLocalFrame);
     this.collider = phys.world.createCollider(cd, this.body);
     this.body.recomputeMassPropertiesFromColliders();
     this.mass = mass;
     const vc = phys.world.createVehicleController(this.body);
     vc.indexUpAxis = 1;
     vc.setIndexForwardAxis = 2;
-    const k = TUNE.suspStiffness, sag = 9.81 / (4 * k);
+    const k = TUNE.suspStiffness;
     const rest = TUNE.suspRest, r = tpl.r;
-    const connY = r + rest - sag;
+    const connY = suspensionConnectionY(r, TUNE).y;
     for (let i = 0; i < 4; i++) {
       vc.addWheel({ x: pos[i][0], y: connY, z: pos[i][1] }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, rest, r);
       vc.setWheelSuspensionStiffness(i, k);
@@ -113,8 +163,7 @@ export class Vehicle {
     const vc = this.vc, c = this.ctrl;
     const fwdSpeed = vc.currentVehicleSpeed();
     this.speed = fwdSpeed;
-    const as = Math.abs(fwdSpeed);
-    let maxSteer = TUNE.maxSteer + (TUNE.maxSteerHighSpeed - TUNE.maxSteer) * clamp(as / 32, 0, 1);
+    let maxSteer = steeringAngleLimit(fwdSpeed, TUNE);
     if (c.drift || this.slip > 0.2) maxSteer = Math.max(maxSteer, 0.42); // countersteer authority while sliding
     let target = c.steer * maxSteer;
     // while sliding, the front wheels can't steer past the direction of travel by more than ~9 deg:
@@ -129,23 +178,16 @@ export class Vehicle {
     vc.setWheelSteering(0, this.steer); vc.setWheelSteering(1, this.steer);
     // engine/brake. Shift held by the player (PlayerControl sets ctrl.boost; the AI never does): more engine force
     // and a higher top speed while it is held — physics only, nothing else changes.
-    let eng = 0, brk = 0;
-    const boost = c.boost ? TUNE.boostForce : 1;
-    const top = (this.topSpeed || 42) * (c.boost ? TUNE.boostTop : 1);
-    if (c.throttle > 0) {
-      if (fwdSpeed < -1) brk = TUNE.brakeForce * 0.6; else eng = TUNE.engineForce * boost * c.throttle * clamp(1 - fwdSpeed / top, 0, 1) * (this.power || 1);
-    }
     // Below 1 m/s the brake pedal doubles as reverse (how the player and a stuck pursuer back up). A lane-AI car
     // stopping for a queue/junction/person sets `hold` instead: brake only, at any speed, so it settles and stays
     // put rather than getting a reverse shove on the step it crosses 1 m/s. `hold` is per step (drive() sets it
     // every step), so a car the player or a pursuer takes over drives normally from the next step.
-    this.held = !!c.hold; c.hold = false;
-    if (c.brake > 0) {
-      if (fwdSpeed > 1 || this.held) brk = TUNE.brakeForce * c.brake;
-      else eng = -TUNE.engineForce * 0.45 * c.brake * clamp(1 + fwdSpeed / 12, 0, 1);
-    }
-    // off-throttle: engine braking + rolling resistance (~2-3 m/s^2) so a released car actually comes to rest; parked on hills
-    if (c.throttle === 0 && c.brake === 0) brk = Math.abs(fwdSpeed) < 2 ? 12 : (c.drift ? 0.8 : 18);
+    this.held = !!c.hold;
+    const { eng, brk } = driveForces({
+      speed: fwdSpeed, throttle: c.throttle, brake: c.brake, drift: c.drift, hold: this.held,
+      boost: c.boost, topSpeed: this.topSpeed, power: this.power, tune: TUNE,
+    });
+    c.hold = false;
     for (let i = 0; i < 4; i++) vc.setWheelBrake(i, brk * (i < 2 ? 0.6 : 0.4));
     vc.setWheelEngineForce(2, eng / 2); vc.setWheelEngineForce(3, eng / 2);
     // handbrake drift: rear side friction to ~1/3, restore over ~0.3 s

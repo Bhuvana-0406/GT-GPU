@@ -10,6 +10,51 @@ import { FootGraph } from '../world/footgraph.js';
 import { pedRegionAt, pedRegionNear } from '../world/pednav.js';
 import { kerbStepMove, kerbEdgeHold, kerbVisY, kerbWatch, kerbVisWatch, KERB_STATS_EMPTY } from './kerbstep.js';
 
+// Steering: how fast a walker can turn toward a new heading (rad/s), and the time constant of a shove's decay (s).
+export const TURN_RATE = 6, PUSH_TAU = 0.2;
+
+/**
+ * The pure movement core of Ped.fixedUpdate: from (ox, oz), turn p.yaw toward (tx, tz) at most TURN_RATE rad/s,
+ * easing any sidestep offset in or out, then take one walking step along the new heading plus the shove (px, pz).
+ * Mutates p.yaw / p.avoidOff / p.avoidT; returns the planar move and the (avoid-adjusted) heading it was taken along.
+ * allowOff(x, z): false when a mesh walker would sidestep off the mesh (the offset eases back instead).
+ * No THREE, Rapier or randomness, so the headless crowd test drives it directly.
+ */
+export function steer(p, ox, oz, tx, tz, px, pz, dt, allowOff = null) {
+  let dx = tx - ox, dz = tz - oz, d = Math.hypot(dx, dz) || 1;
+  // sidestep to pass someone ahead: aim off the path to that side, eased in and out
+  const wantOff = p.avoidT > 0 ? p.avoidSide * (p.avoidMag || 0.8) : 0;
+  p.avoidOff = (p.avoidOff || 0) + Math.max(-1.6 * dt, Math.min(1.6 * dt, wantOff - (p.avoidOff || 0)));
+  if (p.avoidT > 0) p.avoidT -= dt;
+  if (Math.abs(p.avoidOff) > 0.01) {
+    const rx = -dz / d, rz = dx / d;
+    // a mesh walker sidesteps only onto the mesh: aimed off it (into the road, at a wall), they ease back and pass
+    // on the other side. Unchecked, a 2 m sidestep round a parked bike took people into the kerb lane.
+    if (allowOff && !allowOff(tx + rx * p.avoidOff, tz + rz * p.avoidOff)) {
+      p.avoidOff -= Math.sign(p.avoidOff) * Math.min(Math.abs(p.avoidOff), 3 * dt);
+      if (p.avoidT > 0 && p.avoidSide * p.avoidOff >= 0) p.avoidSide = -p.avoidSide;
+    }
+    dx += rx * p.avoidOff; dz += rz * p.avoidOff; d = Math.hypot(dx, dz) || 1;
+  }
+  const want = Math.atan2(dx, dz);
+  p.yaw += Math.max(-TURN_RATE * dt, Math.min(TURN_RATE * dt, angDiff(p.yaw, want)));
+  const speed = p.speed * (p.avoidT > 0 ? 0.85 : 1);
+  const x = Math.sin(p.yaw) * speed * dt + px, z = Math.cos(p.yaw) * speed * dt + pz;
+  return { x, z, speed, dx, dz, d };
+}
+
+/**
+ * The shove displacement for one fixed step, then decays the shove (a stumble step: most of it in the first 0.2 s).
+ * Pure apart from p.push; used by Ped.fixedUpdate and the headless crowd test.
+ */
+export function decayPush(p, dt) {
+  if (!p.push) return { x: 0, z: 0 };
+  const x = p.push.x * dt, z = p.push.z * dt, k = Math.exp(-dt / PUSH_TAU);
+  p.push.x *= k; p.push.z *= k;
+  if (Math.hypot(p.push.x, p.push.z) < 0.05) p.push = null;
+  return { x, z };
+}
+
 export const PED_TYPES = [
   'female-adult-01', 'female-adult-02', 'female-adult-04', 'female-adult-05', 'female-adult-06',
   'female-adult-08', 'female-adult-12', 'female-adult-13', 'female-adult-15', 'female-adult-17',
@@ -246,13 +291,7 @@ export class Ped {
     }
     const e = this.edge;
     // current shove displacement this step, then decay it
-    let px = 0, pz = 0;
-    if (this.push) {
-      px = this.push.x * dt; pz = this.push.z * dt;
-      const k = Math.exp(-dt / 0.2); // a stumble step: most of it in the first 0.2 s
-      this.push.x *= k; this.push.z *= k;
-      if (Math.hypot(this.push.x, this.push.z) < 0.05) this.push = null;
-    }
+    const shove = decayPush(this, dt), px = shove.x, pz = shove.z;
     if (this.lean) { this.lean.t += dt; if (this.lean.t > 0.8) this.lean = null; }
     if (this.hop && (this.hop.t += dt) > 0.3) this.hop = null;
     // after a bump: stand for a beat, turned toward whoever did it (loiterers then turn back to what they were doing)
@@ -345,24 +384,10 @@ export class Ped {
         }
       }
     } else target = graph.sample(e, this.s + this.dir * 1.2, _t);
-    let dx = target.x - t.x, dz = target.z - t.z, d = Math.hypot(dx, dz) || 1;
-    // sidestep to pass someone ahead (see Peds.avoid): aim off the path to that side, eased in and out
-    this.avoidOff = (this.avoidOff || 0) + Math.max(-1.6 * dt, Math.min(1.6 * dt, (this.avoidT > 0 ? this.avoidSide * (this.avoidMag || 0.8) : 0) - (this.avoidOff || 0)));
-    if (this.avoidT > 0) this.avoidT -= dt;
-    if (Math.abs(this.avoidOff) > 0.01) {
-      const rx = -dz / d, rz = dx / d;
-      // a mesh walker sidesteps only onto the mesh: aimed off it (into the road, at a wall), they ease back and pass
-      // on the other side. Unchecked, a 2 m sidestep round a parked bike took people into the kerb lane.
-      if (nav && mesh && !pedRegionAt(mesh, target.x + rx * this.avoidOff, target.z + rz * this.avoidOff)) {
-        this.avoidOff -= Math.sign(this.avoidOff) * Math.min(Math.abs(this.avoidOff), 3 * dt);
-        if (this.avoidT > 0 && this.avoidSide * this.avoidOff >= 0) this.avoidSide = -this.avoidSide;
-      }
-      dx += rx * this.avoidOff; dz += rz * this.avoidOff; d = Math.hypot(dx, dz) || 1;
-    }
-    const want = Math.atan2(dx, dz);
-    this.yaw += Math.max(-6 * dt, Math.min(6 * dt, angDiff(this.yaw, want)));
-    const sp = this.speed * (this.avoidT > 0 ? 0.85 : 1);
-    let mx = Math.sin(this.yaw) * sp * dt + px, mz = Math.cos(this.yaw) * sp * dt + pz;
+    // steering and the walking step (pure: see steer). A mesh walker only sidesteps onto the mesh.
+    const move = steer(this, t.x, t.z, target.x, target.z, px, pz, dt, nav && mesh ? (x, z) => pedRegionAt(mesh, x, z) : null);
+    const sp = move.speed, dx = move.dx, dz = move.dz, d = move.d;
+    let mx = move.x, mz = move.z;
     // Kerb step-up (kerbstep.js). Rapier's autostep doesn't climb at walking pace (an isolated Rapier test with the
     // game's kerb geometry: a capsule at 0.9-1.1 m/s never got up a 0.15 m kerb, at 3.6 m/s it always did). A kerb
     // seen ahead or pressed against: up to its top in one move, held there (gravity and snap-to-ground off) until
