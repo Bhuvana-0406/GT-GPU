@@ -15,12 +15,7 @@
 // Tiers are recorded in tools/asset-tiers.json. The full set stays the default;
 // --tier full is accepted as an explicit spelling of it.
 
-import {
-  existsSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -38,9 +33,7 @@ export function run({
   const TARGET = path.join(root, 'public/assets/gt-gpu');
   const FULL_FETCH_MARKER = path.join(TARGET, '.full-fetch-complete');
 
-  const catalog = JSON.parse(
-    fs.readFileSync(path.join(root, 'tools/catalog.json'), 'utf8'),
-  );
+  const catalog = JSON.parse(fs.readFileSync(path.join(root, 'tools/catalog.json'), 'utf8'));
 
   const { dataset, revision } = catalog;
 
@@ -91,11 +84,7 @@ export function run({
     }
 
     for (const f of files) {
-      if (
-        typeof f !== 'string' ||
-        path.isAbsolute(f) ||
-        f.split('/').includes('..')
-      ) {
+      if (typeof f !== 'string' || path.isAbsolute(f) || f.split('/').includes('..')) {
         throw new Error(`tier "${name}" has an invalid path: ${f}`);
       }
     }
@@ -114,9 +103,7 @@ export function run({
     return 1;
   }
 
-  const missing = tier
-    ? tier.files.filter((f) => !fs.existsSync(path.join(TARGET, f)))
-    : [];
+  const missing = tier ? tier.files.filter((f) => !fs.existsSync(path.join(TARGET, f))) : [];
 
   // The full-fetch marker is created only after a successful full dataset download.
   // A tier check independently tests every file the tier actually needs.
@@ -132,9 +119,7 @@ export function run({
   if (has('--check')) {
     if (tier) {
       if (missing.length === 0) {
-        log(
-          `status:   present — tier ${tier.name} complete (${tier.files.length}/${tier.files.length} files)`,
-        );
+        log(`status:   present — tier ${tier.name} complete (${tier.files.length}/${tier.files.length} files)`);
         return 0;
       }
 
@@ -192,8 +177,7 @@ export function run({
       { cwd: root, stdio: 'inherit' },
     );
 
-  const cliHas = (cmd) =>
-    spawn(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
+  const cliHas = (cmd) => spawn(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
 
   function runDownload(cmd) {
     // Invalidate an old full-fetch marker before attempting a new full download.
@@ -218,9 +202,7 @@ export function run({
   }
 
   error('\nThe Hugging Face CLI is required. Install it, then re-run:\n');
-  error(
-    '  python3 -m pip install -U "huggingface_hub[cli]"\n  npm run assets:fetch\n',
-  );
+  error('  python3 -m pip install -U "huggingface_hub[cli]"\n  npm run assets:fetch\n');
 
   return 1;
 }

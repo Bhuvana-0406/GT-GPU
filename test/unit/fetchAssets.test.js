@@ -5,14 +5,9 @@ import { run } from '../../tools/fetch-assets.mjs';
 
 function makeFs(files = {}) {
   const existing = new Set(Object.keys(files).map((p) => path.join('/fake', p)));
-  const contents = new Map(
-    Object.entries(files).map(([p, content]) => [
-      path.join('/fake', p),
-      content,
-    ]),
-  );
+  const contents = new Map(Object.entries(files).map(([p, content]) => [path.join('/fake', p), content]));
 
-    return {
+  return {
     existsSync(p) {
       return existing.has(p);
     },
@@ -93,77 +88,41 @@ function bootOnlyFiles() {
   };
 }
 test('--check --tier boot on a boot-only install returns 0', () => {
-  const { code } = makeRun(
-    bootOnlyFiles(),
-    ['--check', '--tier', 'boot'],
-  );
+  const { code } = makeRun(bootOnlyFiles(), ['--check', '--tier', 'boot']);
 
   assert.equal(code, 0);
 });
 test('default --check on a boot-only install returns 1', () => {
-  const { code } = makeRun(
-    bootOnlyFiles(),
-    ['--check'],
-  );
+  const { code } = makeRun(bootOnlyFiles(), ['--check']);
 
   assert.equal(code, 1);
 });
 test('default fetch on a boot-only install starts a download without --force', () => {
-  const { calls } = makeRun(
-    bootOnlyFiles(),
-    [],
-  );
+  const { calls } = makeRun(bootOnlyFiles(), []);
 
-  const downloadCalls = calls.filter(
-    ({ args }) => args[0] === 'download',
-  );
+  const downloadCalls = calls.filter(({ args }) => args[0] === 'download');
 
   assert.equal(downloadCalls.length, 1);
 });
 test('--tier boot on a complete boot install does not call download', () => {
-  const { calls } = makeRun(
-    bootOnlyFiles(),
-    ['--tier', 'boot'],
-  );
+  const { calls } = makeRun(bootOnlyFiles(), ['--tier', 'boot']);
 
-  const downloadCalls = calls.filter(
-    ({ args }) => args[0] === 'download',
-  );
+  const downloadCalls = calls.filter(({ args }) => args[0] === 'download');
 
   assert.equal(downloadCalls.length, 0);
 });
 test('successful full download creates the completion marker', () => {
-  const { code, fs } = makeRun(
-    bootOnlyFiles(),
-    [],
-    0,
-  );
+  const { code, fs } = makeRun(bootOnlyFiles(), [], 0);
 
-  const marker = path.join(
-    '/fake',
-    'public',
-    'assets',
-    'gt-gpu',
-    '.full-fetch-complete',
-  );
+  const marker = path.join('/fake', 'public', 'assets', 'gt-gpu', '.full-fetch-complete');
 
   assert.equal(code, 0);
   assert.equal(fs.existsSync(marker), true);
 });
 test('failed full download does not create the completion marker', () => {
-  const { code, fs } = makeRun(
-    bootOnlyFiles(),
-    [],
-    1,
-  );
+  const { code, fs } = makeRun(bootOnlyFiles(), [], 1);
 
-  const marker = path.join(
-    '/fake',
-    'public',
-    'assets',
-    'gt-gpu',
-    '.full-fetch-complete',
-  );
+  const marker = path.join('/fake', 'public', 'assets', 'gt-gpu', '.full-fetch-complete');
 
   assert.equal(code, 1);
   assert.equal(fs.existsSync(marker), false);
@@ -171,23 +130,12 @@ test('failed full download does not create the completion marker', () => {
 test('failed forced full download removes an old completion marker', () => {
   const files = {
     ...bootOnlyFiles(),
-    [path.join(
-      'public',
-      'assets',
-      'gt-gpu',
-      '.full-fetch-complete',
-    )]: '',
+    [path.join('public', 'assets', 'gt-gpu', '.full-fetch-complete')]: '',
   };
 
   const { code, fs } = makeRun(files, ['--force'], 1);
 
-  const marker = path.join(
-    '/fake',
-    'public',
-    'assets',
-    'gt-gpu',
-    '.full-fetch-complete',
-  );
+  const marker = path.join('/fake', 'public', 'assets', 'gt-gpu', '.full-fetch-complete');
 
   assert.equal(code, 1);
   assert.equal(fs.existsSync(marker), false);
